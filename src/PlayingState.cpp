@@ -7,6 +7,7 @@
 // See COPYING for license information
 
 #include "PlayingState.h"
+#include "Appearance.h"
 #include "TrackSelectionState.h"
 #include "StatsState.h"
 #include "Renderer.h"
@@ -696,7 +697,7 @@ void PlayingState::Draw(Renderer &renderer) const {
     renderer.DrawQuad(0, GetStateHeight() / 3 - 40, GetStateWidth(), 80);
     const SDL_Color c = Renderer::ToColor(255, 255, 255, int(alpha * 0xFF));
     TextWriter title(GetStateWidth()/2, GetStateHeight()/3 - 15, renderer, true, Layout::TitleFontSize);
-    title << Text(title_text, c);
+    title.keep_colors() << Text(title_text, c);
 
     // While we're at it, show the key legend
     renderer.SetColor(c);
@@ -779,7 +780,7 @@ void PlayingState::Draw(Renderer &renderer) const {
   const int pb_x = Layout::ScreenMarginX;
   const int pb_y = CalcKeyboardHeight() + 25;
 
-  renderer.SetColor(0x50, 0x50, 0x50);
+  renderer.SetColor(Appearance::Map(Renderer::ToColor(0x70, 0x70, 0x70)));
   renderer.DrawQuad(pb_x, pb_y, time_pb_width, 16);
 
   if (m_look_ahead_you_play_note_count > 0) {
@@ -808,7 +809,7 @@ void PlayingState::Draw(Renderer &renderer) const {
     int combo_y = GetStateHeight() - CalcKeyboardHeight() + 30 - (combo_font_size/2);
 
     TextWriter combo_text(combo_x, combo_y, renderer, true, combo_font_size);
-    combo_text << STRING(m_current_combo << " Combo!");
+    combo_text.keep_colors() << STRING(m_current_combo << " Combo!");
   }
 }
 

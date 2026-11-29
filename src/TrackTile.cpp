@@ -135,9 +135,9 @@ void TrackTile::Draw(Renderer &renderer, const Midi *midi, Tga *buttons, Tga *bo
 
   // Write song info to the tile
   TextWriter instrument(95, 14, renderer, false, 14);
-  instrument << track.InstrumentName();
+  instrument.keep_colors() << track.InstrumentName();
   TextWriter note_count(95, 35, renderer, false, 14);
-  note_count << static_cast<const unsigned int>(track.Notes().size());
+  note_count.keep_colors() << static_cast<const unsigned int>(track.Notes().size());
 
   int color_offset = GraphicHeight * static_cast<int>(m_color);
   if (gray_out_buttons)
@@ -173,7 +173,7 @@ void TrackTile::Draw(Renderer &renderer, const Midi *midi, Tga *buttons, Tga *bo
 
   // Draw mode text
   TextWriter mode(42, 81, renderer, false, 12);
-  mode << ModeText[m_mode];
+  mode.keep_colors() << ModeText[m_mode];
 
   renderer.ResetOffset();
 }

@@ -150,7 +150,7 @@ void KeyboardDisplay::DrawWhiteKeys(Renderer &renderer, bool active_only, int ke
       const SDL_Color text_color1 (Renderer::ToColor(0x50,0x50,0x50));
       int font_size = GetNoteNameFontSize(key_width);
       TextWriter title(key_x + (key_width - font_size) / 2, y_offset + key_height - font_size - 8, renderer, false, font_size);
-      title << Text(note_name.c_str(), text_color1);
+      title.keep_colors() << Text(note_name.c_str(), text_color1);
     }
 
     current_white++;
@@ -342,7 +342,7 @@ void KeyboardDisplay::DrawBars(Renderer &renderer, int x, int y, int y_offset,
 
       // Add a label with a bar number
       TextWriter bar_writer(x+4, y_bar_offset-14, renderer, false, Layout::BarFontSize);
-      bar_writer << Text(STRING(i+1), text_color);
+      bar_writer.keep_colors() << Text(STRING(i+1), text_color);
    }
 }
 

@@ -50,6 +50,8 @@ void TitleState::Init() {
       GetStateHeight() - Layout::ScreenMarginY/2 - Layout::ButtonHeight/2,
       Layout::ButtonWidth, Layout::ButtonHeight);
 
+   m_appearance.Resize(GetStateWidth(), GetStateHeight());
+
    string last_output_device = UserSetting::Get(OUTPUT_DEVICE_KEY, "");
    string last_input_device = UserSetting::Get(INPUT_DEVICE_KEY, "");
    m_keyboard_size = KeyboardSize(UserSetting::Get(KEYBOARD_SIZE_KEY, ""));
@@ -152,6 +154,8 @@ void TitleState::Init() {
 }
 
 void TitleState::Resize() {
+    m_appearance.Resize(GetStateWidth(), GetStateHeight());
+
     const bool compress_height = (GetStateHeight() < 750);
     const int initial_y = (compress_height ? 230 : 360);
     const int each_y = (compress_height ? 94 : 100);
@@ -186,6 +190,22 @@ void TitleState::Update() {
   if (m_skip_next_mouse_up) {
     mouse.released.left = false;
     m_skip_next_mouse_up = false;
+  }
+
+  const bool list_was_open = m_appearance.IsFontListOpen();
+  m_appearance.Update(mouse);
+
+  if (m_appearance.IsFontListOpen() || list_was_open) {
+
+    if (!list_was_open && m_state.midi_out) {
+      m_state.midi_out->Reset();
+      m_output_tile->TurnOffPreview();
+    }
+
+    if (IsKeyPressed(KeyEscape)) m_appearance.CloseFontList();
+    if (IsKeyPressed(KeyLeft)) m_appearance.TurnPage(-1);
+    if (IsKeyPressed(KeyRight)) m_appearance.TurnPage(1);
+    return;
   }
 
   m_continue_button.Update(mouse);
@@ -351,7 +371,7 @@ void TitleState::Update() {
      return;
    }
 
-   m_tooltip = "";
+   m_tooltip = m_appearance.Tooltip();
 
    if (m_back_button.hovering)
      m_tooltip = "Click to exit Linthesia.";
@@ -412,6 +432,11 @@ void TitleState::PlayDevicePreview(microseconds_t delta_microseconds) {
 
 void TitleState::Draw(Renderer &renderer) const {
 
+  if (m_appearance.IsFontListOpen()) {
+    m_appearance.DrawFontList(renderer);
+    return;
+  }
+
   const bool compress_height = (GetStateHeight() < 750);
   const bool compress_width = (GetStateWidth() < 850);
 
@@ -436,6 +461,8 @@ void TitleState::Draw(Renderer &renderer) const {
 
   Layout::DrawButton(renderer, m_continue_button, GetTexture(ButtonChooseTracks));
   Layout::DrawButton(renderer, m_back_button, GetTexture(ButtonExit));
+
+  m_appearance.Draw(renderer);
 
   m_output_tile->Draw(renderer);
   m_input_tile->Draw(renderer);
@@ -462,7 +489,7 @@ void TitleState::Draw(Renderer &renderer) const {
                          renderer, true, Layout::TitleFontSize);
 
     Widen<char> w;
-    last_note << w(m_last_input_note_name);
+    last_note.keep_colors() << w(m_last_input_note_name);
   }
 
   const int tooltip_font_size = (compress_width ? Layout::ButtonFontSize : Layout::TitleFontSize);

@@ -16,6 +16,7 @@
 #include "DeviceTile.h"
 #include "StringTile.h"
 #include "EnumTile.h"
+#include "AppearancePanel.h"
 
 
 // class Midi;
@@ -62,6 +63,8 @@ private:
 
   EnumTile *m_keyboard_size_tile;
   StringTile *m_file_tile;
+
+  AppearancePanel m_appearance;
 
   bool m_skip_next_mouse_up;
 };

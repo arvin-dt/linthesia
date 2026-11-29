@@ -18,6 +18,8 @@ dependencies = [
 
 executable('linthesia',
            config,
+           'Appearance.cpp',
+           'AppearancePanel.cpp',
            'MenuLayout.cpp',
            'CompatibleSystem.cpp',
            'StringTile.cpp',

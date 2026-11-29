@@ -9,6 +9,7 @@
 #include "MenuLayout.h"
 #include "TextWriter.h"
 #include "Renderer.h"
+#include "Appearance.h"
 
 using namespace std;
 
@@ -30,8 +31,9 @@ namespace Layout {
 
   void DrawHorizontalRule(Renderer &renderer, int state_width, int y) {
 
-    renderer.SetColor(0x50, 0x50, 0x50);
+    renderer.SetColor(Appearance::Map(Renderer::ToColor(0x50, 0x50, 0x50)));
     renderer.DrawQuad(ScreenMarginX, y - 1, state_width - 2*ScreenMarginX, 3);
+    renderer.SetColor(White);
   }
 
   void DrawButton(Renderer &renderer, const ButtonState &button, const Tga *tga) {

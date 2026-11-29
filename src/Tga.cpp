@@ -10,11 +10,51 @@
 #include <fstream>
 #include <string>
 #include "Tga.h"
+#include "Appearance.h"
+#include <set>
 #include "OSGraphics.h"
 #include "StringUtil.h"
 #include "LinthesiaError.h"
 
 using namespace std;
+
+// Textures which follow the appearance. Keys, notes and the (already colored)
+// track tiles keep their own look.
+static set<Tga*> themed;
+
+static bool IsThemed(const string &name) {
+  if (name.compare(0, 11, "play_Status") == 0)
+    return true;
+
+  return name.compare(0, 5, "play_") != 0 &&
+    name != "trackbox" && name != "InterfaceButtons";
+}
+
+void Tga::Recolor() const {
+
+  vector<unsigned char> pixels(m_pixels);
+  for (size_t i = 0; i + m_bytes_per_pixel <= pixels.size(); i += m_bytes_per_pixel) {
+    const SDL_Color in = { pixels[i], pixels[i+1], pixels[i+2], 0xFF };
+    const SDL_Color out = Appearance::Map(in);
+    pixels[i] = out.r;
+    pixels[i+1] = out.g;
+    pixels[i+2] = out.b;
+  }
+
+  // Leave the binding as we found it, since Renderer keeps track of it
+  GLint bound = 0;
+  glGetIntegerv(GL_TEXTURE_BINDING_2D, &bound);
+  glBindTexture(GL_TEXTURE_2D, m_texture_id);
+  glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+  glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, m_width, m_height,
+                  m_bytes_per_pixel == 4 ? GL_RGBA : GL_RGB, GL_UNSIGNED_BYTE, pixels.data());
+  glBindTexture(GL_TEXTURE_2D, bound);
+}
+
+void Tga::RecolorAll() {
+  for (Tga *tga : themed)
+    tga->Recolor();
+}
 
 Tga* Tga::Load(const string &resource_name) {
 
@@ -37,6 +77,11 @@ Tga* Tga::Load(const string &resource_name) {
   delete[] bytes;
 
   ret->SetSmooth(false);
+
+  if (IsThemed(resource_name)) {
+    themed.insert(ret);
+    ret->Recolor();
+  }
   return ret;
 }
 
@@ -44,6 +89,7 @@ void Tga::Release(Tga *tga) {
   if (!tga)
     return;
 
+  themed.erase(tga);
   glDeleteTextures(1, &tga->m_texture_id);
   delete tga;
 }
@@ -222,6 +268,8 @@ Tga *Tga::BuildFromParameters(const unsigned char *raw, unsigned int width,
   Tga *t = new Tga();
   t->m_width = width;
   t->m_height = height;
+  t->m_bytes_per_pixel = bpp / 8;
+  t->m_pixels.assign(raw, raw + width * height * (bpp / 8));
   t->m_texture_id = id;
 
   return t;

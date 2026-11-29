@@ -12,6 +12,7 @@
 #include "OSGraphics.h"
 #include "UserSettings.h"
 #include "CompatibleSystem.h"
+#include "Appearance.h"
 
 #include <map>
 #include <cmath>
@@ -31,8 +32,34 @@ static TTF_Font* get_font(int size, string fontname) {
   TTF_Font* font = font_map[key];
 
   if (!font) {
-    std::string font_path = GRAPHDIR + std::string("/") + fontname;
+    const bool bundled = (fontname[0] != '/');
+    std::string font_path = bundled ? GRAPHDIR + std::string("/") + fontname : fontname;
     font = TTF_OpenFont(font_path.c_str(), size);
+
+    // The layout is sized for FreeSans, so shrink system fonts to match it
+    if (font && !bundled) {
+      const char *sample = "The quick brown fox jumps over 0123456789";
+      TTF_Font *reference = get_font(size, "FreeSans.ttf");
+      int w = 0, ref_w = 0;
+      TTF_SizeUTF8(font, sample, &w, nullptr);
+      TTF_SizeUTF8(reference, sample, &ref_w, nullptr);
+
+      double fit = 1.0;
+      if (w > 0)
+        fit = min(fit, 1.1 * ref_w / w);
+      if (TTF_FontHeight(font) > 0)
+        fit = min(fit, 1.2 * TTF_FontHeight(reference) / TTF_FontHeight(font));
+
+      if (fit < 1.0) {
+        TTF_CloseFont(font);
+        font = TTF_OpenFont(font_path.c_str(), max(1, static_cast<int>(size * fit)));
+      }
+    }
+
+    // A system font can disappear while we're running
+    if (!font && !bundled)
+      font = get_font(size, "FreeSans.ttf");
+
     if (!font)
       throw LinthesiaSDLTTFError("unable to load font " + fontname + " from " + font_path);
     
@@ -49,6 +76,7 @@ TextWriter::TextWriter(int in_x, int in_y, Renderer &in_renderer,
   original_x(0),
   last_line_height(0),
   centered(in_centered),
+  themed(true),
   renderer(in_renderer) {
 
   x += renderer.m_xoffset;
@@ -56,6 +84,12 @@ TextWriter::TextWriter(int in_x, int in_y, Renderer &in_renderer,
 
   y += renderer.m_yoffset;
   point_size = size;
+
+  // Only the default font is user selectable
+  if (fontname.empty())
+    fontname = Appearance::GetFont().path;
+  if (fontname.empty())
+    fontname = "FreeSans.ttf";
 
   // Rasterize at the on-screen size, so scaled text stays sharp
   const int pixel_size = static_cast<int>(lround(in_size * Compatible::GetUIScale()));
@@ -77,6 +111,13 @@ TextWriter& TextWriter::next_line() {
 
 void Text::DrawText(TextWriter& tw, SDL_Color color, int draw_x, int draw_y) const
 {
+  if (tw.themed) {
+    // Surfaces are uploaded with red and blue swapped (see the color constants)
+    const SDL_Color swapped = { color.b, color.g, color.r, color.a };
+    const SDL_Color mapped = Appearance::Map(swapped);
+    color = { mapped.b, mapped.g, mapped.r, mapped.a };
+  }
+
   SDL_Surface* sFont = TTF_RenderText_Blended(tw.font, m_text.c_str(), color);
   if (sFont == nullptr)
     throw LinthesiaSDLTTFError("error rendering text");
@@ -112,6 +153,9 @@ void Text::DrawText(TextWriter& tw, SDL_Color color, int draw_x, int draw_y) con
   glDeleteTextures(1, &texture);
 
   SDL_FreeSurface(sFont);
+
+  // We changed the bound texture behind the renderer's back
+  tw.renderer.ForceTexture(0);
 }
 
 TextWriter& Text::operator<<(TextWriter& tw) const {

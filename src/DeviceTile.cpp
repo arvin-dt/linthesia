@@ -9,6 +9,7 @@
 #include "DeviceTile.h"
 #include "TextWriter.h"
 #include "Renderer.h"
+#include "Appearance.h"
 #include "Tga.h"
 
 const static int GraphicWidth = 36;
@@ -94,6 +95,10 @@ void DeviceTile::Draw(Renderer &renderer) const {
   renderer.SetColor(whole_tile.hovering ? hover : no_hover);
   renderer.DrawTga(m_frame_graphics, 0, 0);
 
+  // The arrows are light gray, so darken them on light backgrounds
+  if (Appearance::IsLight())
+    renderer.SetColor(0x60, 0x60, 0x60);
+
   // Choose the last (gray) color in the TrackTile bitmap
   int color_offset = GraphicHeight * Track::UserSelectableColorCount;
 
@@ -112,6 +117,8 @@ void DeviceTile::Draw(Renderer &renderer) const {
   renderer.DrawTga(m_button_graphics, BUTTON_RECT(button_preview),
                    LookupGraphic(preview_graphic, button_preview.hovering),
                    color_offset);
+
+  renderer.SetColor(White);
 
   // Draw mode text
   TextWriter mode(44, 49, renderer, false, 14);

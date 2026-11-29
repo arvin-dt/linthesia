@@ -10,6 +10,7 @@
 #define __TGA_H
 
 #include <string>
+#include <vector>
 
 typedef unsigned int TextureId;
 
@@ -33,11 +34,20 @@ public:
 
   void SetSmooth(bool smooth);
 
+  // Re-colors every loaded interface texture to match the current appearance
+  static void RecolorAll();
+
 private:
 
   TextureId m_texture_id;
   unsigned int m_width;
   unsigned int m_height;
+  unsigned int m_bytes_per_pixel;
+
+  // Original pixels, so they can be re-colored
+  std::vector<unsigned char> m_pixels;
+
+  void Recolor() const;
 
   Tga() { }
   ~Tga() { }

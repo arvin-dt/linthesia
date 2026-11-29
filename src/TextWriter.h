@@ -31,11 +31,18 @@ public:
   // lines can only be 1 color.
   TextWriter(int in_x, int in_y,
 	     Renderer &in_renderer, bool in_centered = false,
-	     int in_size = 12, std::string fontname = "FreeSans.ttf");
+	     int in_size = 12, std::string fontname = "");
 
   // Skips at least 1 line, or the height of the last write... whichever
   // is greater (so that you can skip down past a multiline write)
   TextWriter& next_line();
+
+  // Draw colors exactly as given, ignoring the appearance. For text on
+  // surfaces which don't change with it (like the keyboard).
+  TextWriter& keep_colors() {
+    themed = false;
+    return *this;
+  }
 
   // Allow manipulators
   TextWriter& operator<<(TextWriter& (__cdecl *_Pfn)(TextWriter&)) {
@@ -53,6 +60,7 @@ private:
   int x, y, size, original_x;
   int last_line_height;
   bool centered;
+  bool themed;
   Renderer renderer;
   TTF_Font* font;
 

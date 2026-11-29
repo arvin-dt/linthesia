@@ -19,6 +19,7 @@
 #include "LinthesiaError.h"
 #include "Tga.h"
 #include "Renderer.h"
+#include "Appearance.h"
 #include "SharedState.h"
 #include "GameState.h"
 #include "TitleState.h"
@@ -632,6 +633,8 @@ int main(int argc, char *argv[]) {
 
     if (TTF_Init() == -1)
       throw LinthesiaSDLTTFError(_("error in TTF_Init"));
+
+    Appearance::Load();
 
     std::string path = GRAPHDIR + std::string("/linthesia.png");
     SDL_Surface* image = IMG_Load(path.c_str());

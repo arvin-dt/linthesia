@@ -11,6 +11,7 @@
 #include "Textures.h"
 #include "CompatibleSystem.h"
 #include "Tga.h"
+#include "Appearance.h"
 #include "OSGraphics.h"
 
 // For FPS display
@@ -304,8 +305,8 @@ void GameStateManager::Draw(Renderer &renderer) {
   // the previous state *and* the current state during some transition
   // would be really easy.
 
-  const static float gray = 64.0f / 255.0f;
-  glClearColor(gray, gray, gray, 1.0f);
+  const SDL_Color background = Appearance::Map(Renderer::ToColor(64, 64, 64));
+  glClearColor(background.r / 255.0f, background.g / 255.0f, background.b / 255.0f, 1.0f);
   glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 
   glMatrixMode(GL_MODELVIEW);

@@ -28,7 +28,15 @@ namespace Compatible {
   // Shows an error box with an OK button
   void ShowError(const std::string &err);
 
+  // Window height in logical (unscaled) units
   int GetWindowHeight();
+
+  // The whole interface is laid out in logical units, each of which covers
+  // GetUIScale() window pixels. The requested scale is reduced when the window
+  // is too small to hold the layout at that size.
+  void SetRequestedUIScale(double scale);
+  double GetUIScale();
+  void UpdateUIScale();
 
   void HideMouseCursor();
   void ShowMouseCursor();

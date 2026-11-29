@@ -182,7 +182,9 @@ void DrawingArea::on_window_event(SDL_WindowEvent& event)
 
 bool DrawingArea::on_motion_notify(SDL_MouseMotionEvent& event) {
 
-  state_manager->MouseMove(event.x, event.y);
+  const double scale = Compatible::GetUIScale();
+  state_manager->MouseMove(static_cast<int>(event.x / scale),
+                           static_cast<int>(event.y / scale));
   return true;
 }
 
@@ -341,12 +343,17 @@ void DrawingArea::on_configure_event() {
 
   glShadeModel(GL_SMOOTH);
 
+  Compatible::UpdateUIScale();
+  const double scale = Compatible::GetUIScale();
+  const int logical_width = static_cast<int>(get_width() / scale);
+  const int logical_height = static_cast<int>(get_height() / scale);
+
   glViewport(0, 0, get_width(), get_height());
   glMatrixMode(GL_PROJECTION);
   glLoadIdentity();
-  glOrtho(0, get_width(), 0, get_height(), -1, 1);
+  glOrtho(0, logical_width, 0, logical_height, -1, 1);
 
-  state_manager->SetStateDimensions(get_width(), get_height());
+  state_manager->SetStateDimensions(logical_width, logical_height);
   state_manager->Update(window_state.JustActivated());
 
   glEnd();
@@ -414,6 +421,7 @@ void show_help() {
      << "\t" << "--max-key" << " " << _("to define max key") << endl
      << "\t" << "--lib-path" << " " << _("to define directory for music library") << endl
      << "\t" << "--reset-lib-path" << " " << _("reset directory for music library to "MUSICDIR) << endl
+     << "\t" << "--scale" << " " << _("to set the interface and text scale, from 1 to 4 (default 2)") << endl
      << "\t" << "-h, --help" << " " << _("show this help") << endl
      << "\t" << "-v, --version" << " " << _("show linthesia version") << endl
      << endl;
@@ -431,6 +439,7 @@ bool has_invalid_options(int argc, char *argv[]) {
                        strcmp(j, "-min-key") != 0 &&
                        strcmp(j, "-max-key") != 0 &&
                        strcmp(j, "-help") != 0 &&
+                       strcmp(j, "-scale") != 0 &&
                        strcmp(j, "-lib-path") != 0 &&
                        strcmp(j, "-reset-lib-path") != 0 &&
                        strcmp(j, "-version") != 0)) {
@@ -549,8 +558,26 @@ int main(int argc, char *argv[]) {
       sqlite3_close(db);
     }
 
-    const int default_sw = 1280;
-    const int default_sh = 720;
+    double scale = 2.0;
+    if (cmdOptionExists(argv, argv+argc, "--scale")) {
+      const char *scale_opt = getCmdOption(argv, argv+argc, "--scale");
+      istringstream iss(scale_opt ? scale_opt : "");
+      iss.imbue(locale::classic());
+      if (!(iss >> scale) || !(scale >= 1.0 && scale <= 4.0)) {
+        cout << _("--scale needs a number from 1 to 4") << endl;
+        return 1;
+      }
+    }
+    Compatible::SetRequestedUIScale(scale);
+
+    // Grow the window along with the interface, as far as the screen allows
+    int default_sw = static_cast<int>(1280 * scale);
+    int default_sh = static_cast<int>(720 * scale);
+    SDL_Rect usable;
+    if (SDL_GetDisplayUsableBounds(0, &usable) == 0) {
+      default_sw = min(default_sw, usable.w);
+      default_sh = min(default_sh, usable.h);
+    }
     Uint32 flags = SDL_WINDOW_OPENGL;
 
     // Lauch fullscreen if asked for it OR if neither fullllscreen and windowed is asked AND we are not in jail.
@@ -586,7 +613,10 @@ int main(int argc, char *argv[]) {
     {
       int w,h;
       SDL_GetWindowSize(sdl_window, &w, &h);
-      state_manager = new GameStateManager(w, h);
+      Compatible::UpdateUIScale();
+      const double ui_scale = Compatible::GetUIScale();
+      state_manager = new GameStateManager(static_cast<int>(w / ui_scale),
+                                           static_cast<int>(h / ui_scale));
     }
     struct stat st;
     chdir (getExePath().c_str());  

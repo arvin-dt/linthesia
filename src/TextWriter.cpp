@@ -11,8 +11,11 @@
 #include "LinthesiaError.h"
 #include "OSGraphics.h"
 #include "UserSettings.h"
+#include "CompatibleSystem.h"
 
 #include <map>
+#include <cmath>
+#include <algorithm>
 #include <iostream>
 
 #include <SDL_ttf.h>
@@ -54,7 +57,9 @@ TextWriter::TextWriter(int in_x, int in_y, Renderer &in_renderer,
   y += renderer.m_yoffset;
   point_size = size;
 
-  font = get_font(in_size, fontname);
+  // Rasterize at the on-screen size, so scaled text stays sharp
+  const int pixel_size = static_cast<int>(lround(in_size * Compatible::GetUIScale()));
+  font = get_font(max(1, pixel_size), fontname);
 }
 
 
@@ -89,12 +94,17 @@ void Text::DrawText(TextWriter& tw, SDL_Color color, int draw_x, int draw_y) con
 
   glPushMatrix();
 
+  // The surface is in window pixels, but we draw in logical units
+  const double scale = Compatible::GetUIScale();
+  const float w = static_cast<float>(sFont->w / scale);
+  const float h = static_cast<float>(sFont->h / scale);
+
   glBegin(GL_QUADS);
   {
     glTexCoord2f(0,0); glVertex2f(draw_x, draw_y);
-    glTexCoord2f(1,0); glVertex2f(draw_x + sFont->w, draw_y);
-    glTexCoord2f(1,1); glVertex2f(draw_x + sFont->w, draw_y + sFont->h);
-    glTexCoord2f(0,1); glVertex2f(draw_x, draw_y + sFont->h);
+    glTexCoord2f(1,0); glVertex2f(draw_x + w, draw_y);
+    glTexCoord2f(1,1); glVertex2f(draw_x + w, draw_y + h);
+    glTexCoord2f(0,1); glVertex2f(draw_x, draw_y + h);
   }
   glEnd();
 
@@ -127,6 +137,9 @@ void Text::calculate_position_and_advance_cursor(TextWriter &tw, int *out_x, int
   if(TTF_SizeUTF8(tw.font, m_text.c_str(), &w, &h)) {
     throw LinthesiaSDLTTFError("TTF_SizeUTF8 returned an error");
   }
+
+  w = static_cast<int>(ceil(w / Compatible::GetUIScale()));
+
   if (tw.centered) {
     *out_x = tw.x - w / 2;
   }

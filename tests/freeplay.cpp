@@ -304,7 +304,10 @@ static void TestButtons() {
   const string folder = MyMusic::Path() + "/Recordings";
   REQUIRE(folder.find(getenv("HOME")) == 0);
   Click(s_free->m_save);
-  CHECK(FreePlayState::s_saved);
+  CHECK(s_free->m_naming && !FreePlayState::s_saved);
+  Screenshot("freeplay-name");
+  Press(KeyEnter);
+  CHECK(!s_free->m_naming && FreePlayState::s_saved);
 
   int files = 0;
   DIR *dir = opendir(folder.c_str());
@@ -330,6 +333,155 @@ static void TestButtons() {
   // Beside each other, up to the right corner
   CHECK(s_free->m_beats.x + s_free->m_beats.w + 12 + 6 * 18 <= s_free->m_speed_down.x - 18 - VolumeSlider::Width);
   CHECK(s_free->m_speed_up.x + s_free->m_speed_up.w == state_manager->GetStateWidth() - Layout::ScreenMarginX);
+}
+
+// Like the window gives them
+static void Type(const char *text) {
+  SDL_Event event;
+  SDL_zero(event);
+  event.type = SDL_TEXTINPUT;
+  SDL_strlcpy(event.text.text, text, sizeof(event.text.text));
+  CHECK(TextInput::HandleEvent(event));
+}
+
+static bool TypeKey(SDL_Keycode key) {
+  SDL_Event event;
+  SDL_zero(event);
+  event.type = SDL_KEYDOWN;
+  event.key.keysym.sym = key;
+  return TextInput::HandleEvent(event);
+}
+
+static void TestNaming() {
+  const string folder = MyMusic::Path() + "/Recordings/";
+  const auto exists = [&](const string &name) { return ifstream(folder + name).good(); };
+  const Tape tape = T();
+  REQUIRE(!tape.Notes().empty());
+  FreePlayState::s_saved = false;
+  Frame();
+
+  // Canceling, in both ways
+  Click(s_free->m_save);
+  REQUIRE(s_free->m_naming);
+  Press(KeyEscape);
+  CHECK(!s_free->m_naming && !FreePlayState::s_saved && Is<FreePlayState>());
+  CHECK(!TypeKey(SDLK_a));
+  Click(s_free->m_save);
+  Click(s_free->m_name_cancel);
+  CHECK(!s_free->m_naming && !FreePlayState::s_saved);
+
+  // Nothing below reacts, and the first letter replaces the suggestion
+  Click(s_free->m_save);
+  CHECK(TextInput::IsSelected());
+  Press(KeySpace);
+  Click(s_free->m_play);
+  Click(s_free->m_back);
+  CHECK(Is<FreePlayState>() && s_free->m_naming && s_free->m_mode == FreePlayState::Stopped);
+  CHECK(TypeKey(SDLK_q) && TypeKey(SDLK_SPACE));
+  Type("M");
+  Type("y take");
+  CHECK(TextInput::Text() == "My take");
+  CHECK(TypeKey(SDLK_BACKSPACE) && TextInput::Text() == "My tak");
+  Type("e 1.mid ");
+  Click(s_free->m_name_ok);
+  CHECK(!s_free->m_naming && FreePlayState::s_saved && exists("My take 1.mid"));
+  CHECK(FreePlayState::s_saved_path == folder + "My take 1.mid");
+
+  // What can't be used
+  FreePlayState::s_saved = false;
+  Click(s_free->m_save);
+  for (const char *name : { "My take 1", " ", ".hidden", "../outside", "a/b" }) {
+    TextInput::Begin(name, 50, false);
+    Press(KeyEnter);
+    CHECK(s_free->m_naming && !s_free->m_name_error.empty() && !FreePlayState::s_saved);
+  }
+  Screenshot("freeplay-name-error");
+  CHECK(!exists(".hidden.mid") && !exists("../outside.mid"));
+  TextInput::Begin("Caf\xC3\xA9", 50, false);
+  Press(KeyEnter);
+  CHECK(FreePlayState::s_saved && exists("Caf\xC3\xA9.mid"));
+
+  // Not if the file is gone
+  Frame();
+  CHECK(s_free->CanPractice());
+  Screenshot("freeplay-practice");
+  const string path = FreePlayState::s_saved_path;
+  remove(path.c_str());
+  Click(s_free->m_save);
+  CHECK(Is<FreePlayState>() && !s_free->CanPractice() && !FreePlayState::s_saved);
+
+  Click(s_free->m_save);
+  TextInput::Begin("Practice", 50, false);
+  Press(KeyEnter);
+  Click(s_free->m_save);
+  REQUIRE(Is<TitleState>());
+  CHECK(Is<TitleState>()->m_state.song_title == "Practice");
+  CHECK(Is<TitleState>()->m_state.midi->Notes().size() == tape.Notes().size());
+  Press(KeyEscape);
+
+  // Another tape isn't what was saved
+  OpenFreePlay();
+  CHECK(T().Notes().size() == tape.Notes().size() && s_free->CanPractice());
+  s_free->Clear();
+  CHECK(!s_free->CanPractice());
+  s_free->Undo();
+  CHECK(!s_free->CanPractice() && T().Notes().size() == tape.Notes().size());
+}
+
+static void TestPlayPart() {
+  const Tape kept = T();
+  Tape tape;
+  tape.Overwrite(0, 4000000, { { 0, 500000, 60, 80 }, { 1000000, 1500000, 62, 80 }, { 2500000, 3000000, 64, 80 } });
+  T() = tape;
+  s_free->m_speed = 100;
+  s_free->Stop();
+
+  const auto select = [](microseconds_t start, microseconds_t end) {
+    s_free->m_selection_start = start;
+    s_free->m_selection_end = end;
+  };
+
+  // Begins and ends with the part, again and again
+  select(1000000, 2000000);
+  s_free->Seek(0);
+  for (int i = 0; i < 2; ++i) {
+    s_free->Play();
+    CHECK(s_free->m_position == 1000000);
+    Run(300000);
+    CHECK(s_free->m_sounding.size() == 1 && s_free->m_sounding.count(62));
+    Run(5000000);
+    CHECK(s_free->m_mode == FreePlayState::Stopped && s_free->m_position == 2000000 && s_free->m_sounding.empty());
+  }
+
+  // Goes on from inside of it
+  s_free->Seek(1400000);
+  s_free->Play();
+  CHECK(s_free->m_position == 1400000);
+
+  // Without it, or beyond it, up to the end
+  s_free->Seek(2200000);
+  Run(1000000);
+  CHECK(s_free->m_mode == FreePlayState::Playing && s_free->m_position == 3200000);
+  Run(5000000);
+  CHECK(s_free->m_mode == FreePlayState::Stopped && s_free->m_position == 4000000);
+  select(0, 0);
+  s_free->Play();
+  CHECK(s_free->m_position == 0);
+  Run(5000000);
+  CHECK(s_free->m_position == 4000000);
+
+  // A part that was erased is as good as none
+  select(3500000, 4000000);
+  T().EraseFrom(3000000);
+  s_free->Seek(0);
+  s_free->Play();
+  CHECK(s_free->m_position == 0);
+  Run(5000000);
+  CHECK(s_free->m_mode == FreePlayState::Stopped && s_free->m_position == 3000000);
+
+  select(0, 0);
+  T() = kept;
+  s_free->Seek(0);
 }
 
 static void TestLeaving() {
@@ -373,6 +525,8 @@ int main(int argc, char **argv) {
   TestCountIn();
   TestTapeBar();
   TestButtons();
+  TestPlayPart();
+  TestNaming();
   TestLeaving();
   Finish();
 }

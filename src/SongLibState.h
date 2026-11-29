@@ -32,6 +32,12 @@ public:
     m_state(state){
     }
 
+    // Null, after telling the user, if it can't be read
+    static Midi *ReadSong(const std::string &path);
+
+    // Makes it the current song
+    static void UseSong(SharedState &state, Midi *midi, const std::string &path);
+
 protected:
     virtual void Init();
     virtual void Update();
@@ -45,9 +51,6 @@ private:
     void OpenTitleState(string path);
     void PlaySong(const std::string &path);
 
-    // Null, after telling the user, if it can't be read
-    Midi *ReadSong(const std::string &path);
-    void UseSong(Midi *midi, const std::string &path);
     void UpdateSongTilesPage();
     void LoadNextDuration();
     void PlaceControls();

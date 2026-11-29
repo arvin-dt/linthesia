@@ -16,9 +16,14 @@
 
 union SDL_Event;
 
-// Typing a name.  While active, letters don't play notes.
+// Typing a name. While active, letters don't play notes.
 namespace TextInput {
-  void Begin(const std::string &text);
+  const static size_t ProfileLength = 20;
+
+  // Selected text is replaced by the first thing typed
+  void Begin(const std::string &text, size_t max_length = ProfileLength, bool selected = false);
+  const std::string &Text();
+  bool IsSelected();
   void End();
 
   // Returns true if the event was used up

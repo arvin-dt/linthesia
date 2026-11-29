@@ -18,9 +18,9 @@
 using namespace std;
 
 namespace TextInput {
-  const static size_t MaxLength = 20;
-
+  static size_t max_length = ProfileLength;
   static bool active = false;
+  static bool selected = false;
   static string text;
 
   static bool IsContinuation(char c) {
@@ -35,7 +35,7 @@ namespace TextInput {
   static string CopyName(const string &name) {
     const string suffix = " copy";
     string result = name;
-    while (result.size() - count_if(result.begin(), result.end(), IsContinuation) + suffix.size() > MaxLength) {
+    while (result.size() - count_if(result.begin(), result.end(), IsContinuation) + suffix.size() > ProfileLength) {
       while (result.size() > 1 && IsContinuation(result[result.size() - 1]))
         result.erase(result.size() - 1);
       result.erase(result.size() - 1);
@@ -43,8 +43,13 @@ namespace TextInput {
     return result + suffix;
   }
 
-  void Begin(const string &initial) {
+  const string &Text() { return text; }
+  bool IsSelected() { return selected; }
+
+  void Begin(const string &initial, size_t length, bool select) {
     active = true;
+    max_length = length;
+    selected = select;
     text = initial;
     SDL_StartTextInput();
   }
@@ -59,13 +64,17 @@ namespace TextInput {
       return false;
 
     if (event.type == SDL_TEXTINPUT) {
+      if (selected)
+        text.clear();
+      selected = false;
+
       // Only what the fonts are drawn with (Latin-1)
       for (const char *c = event.text.text; *c; ++c) {
         const unsigned char b = static_cast<unsigned char>(*c);
-        if (b >= 0x20 && b < 0x7F && Length() < MaxLength)
+        if (b >= 0x20 && b < 0x7F && Length() < max_length)
           text += *c;
         else if ((b == 0xC2 || b == 0xC3) && c[1]) {
-          if (Length() < MaxLength) {
+          if (Length() < max_length) {
             text += c[0];
             text += c[1];
           }
@@ -81,6 +90,15 @@ namespace TextInput {
     const SDL_Keycode key = event.key.keysym.sym;
     if (key == SDLK_RETURN || key == SDLK_ESCAPE)
       return false;
+
+    if (key == SDLK_BACKSPACE && selected) {
+      text.clear();
+      selected = false;
+    }
+
+    // To change only some of it
+    if (key == SDLK_RIGHT || key == SDLK_END)
+      selected = false;
 
     if (key == SDLK_BACKSPACE && !text.empty()) {
       while (text.size() > 1 && IsContinuation(text[text.size() - 1]))

@@ -7,6 +7,7 @@
 #include "FreePlayState.h"
 #include "Appearance.h"
 #include "MyMusic.h"
+#include "ProfilePanel.h"
 #include "ProfileSettings.h"
 #include "Renderer.h"
 #include "SongLibState.h"
@@ -25,6 +26,7 @@ using namespace std;
 const static int PanelHeight = 148;
 const static int TapeBarHeight = 18;
 const static size_t MaxUndo = 20;
+const static size_t MaxNameLength = 50;
 
 const static char *SplitFile = "freeplay.ini";
 const static char *SplitGroup = "split";
@@ -38,6 +40,7 @@ const static microseconds_t EndWindow = 500000;
 Tape FreePlayState::s_tape;
 vector<Tape> FreePlayState::s_undo;
 bool FreePlayState::s_saved = true;
+string FreePlayState::s_saved_path;
 
 FreePlayState::~FreePlayState() {
   delete m_keyboard;
@@ -375,9 +378,9 @@ void FreePlayState::Advance(microseconds_t delta) {
     break;
 
   case Playing: {
-    m_position = min(from + delta * m_speed / 100, s_tape.Length());
+    m_position = min(from + delta * m_speed / 100, m_play_end);
     PlayTape(from, m_position);
-    if (m_position >= s_tape.Length())
+    if (m_position >= m_play_end)
       Stop();
     break;
   }
@@ -397,10 +400,24 @@ void FreePlayState::Play() {
   if (s_tape.Empty())
     return;
 
-  if (m_position >= s_tape.Length())
+  // Only the selected part, if there is one. It may have been erased.
+  const microseconds_t end = min(m_selection_end, s_tape.Length());
+  if (end > m_selection_start) {
+    if (m_position < m_selection_start || m_position >= end)
+      m_position = m_selection_start;
+  }
+  else if (m_position >= s_tape.Length())
     m_position = 0;
+
+  UpdatePlayEnd();
   m_message = "";
   m_mode = Playing;
+}
+
+void FreePlayState::UpdatePlayEnd() {
+  const microseconds_t end = min(m_selection_end, s_tape.Length());
+  const bool in_part = (m_position >= m_selection_start && m_position < end);
+  m_play_end = in_part ? end : s_tape.Length();
 }
 
 void FreePlayState::Record() {
@@ -494,6 +511,7 @@ void FreePlayState::ResumeRecording() {
 void FreePlayState::Seek(microseconds_t position) {
   Silence();
   m_position = max<microseconds_t>(0, min(position, s_tape.Length()));
+  UpdatePlayEnd();
 }
 
 void FreePlayState::Remember() {
@@ -548,14 +566,23 @@ void FreePlayState::Clear() {
   UpdateShownNotes();
 }
 
+static string RecordingsFolder() {
+  const string music = MyMusic::Path();
+  const string folder = music + "/Recordings";
+  return (music.empty() || g_mkdir_with_parents(folder.c_str(), 0755) != 0) ? "" : folder;
+}
+
+static bool Exists(const string &path) {
+  return g_file_test(path.c_str(), G_FILE_TEST_EXISTS);
+}
+
 void FreePlayState::Save() {
   Stop();
   if (s_tape.Notes().empty())
     return;
 
-  const string music = MyMusic::Path();
-  const string folder = music + "/Recordings";
-  if (music.empty() || g_mkdir_with_parents(folder.c_str(), 0755) != 0) {
+  const string folder = RecordingsFolder();
+  if (folder.empty()) {
     m_message = "The music folder can't be used";
     return;
   }
@@ -565,18 +592,92 @@ void FreePlayState::Save() {
   strftime(date, sizeof(date), "%Y-%m-%d %H.%M.%S", localtime(&now));
 
   // Another one may have the same second
-  for (int i = 1; i <= 9; ++i) {
-    const string name = STRING("Recording " << date << (i > 1 ? STRING(" (" << i << ")") : ""));
-    const string path = folder + "/" + name + ".mid";
-    if (g_file_test(path.c_str(), G_FILE_TEST_EXISTS))
-      continue;
+  string name = STRING("Recording " << date);
+  for (int i = 2; i <= 9 && Exists(folder + "/" + name + ".mid"); ++i)
+    name = STRING("Recording " << date << " (" << i << ")");
 
-    s_saved = s_tape.Save(path, m_metronome.bpm, m_metronome.beats, m_split_on ? m_split : 0);
-    m_message = s_saved ? "Saved in My Music, Recordings" : "It couldn't be saved";
+  // Fingers that are still on the keys
+  for (const KeyId &key : m_on_keys)
+    ReleaseKey(key);
+  m_on_keys.clear();
+
+  m_naming = true;
+  m_name_error = "";
+  TextInput::Begin(name, MaxNameLength, true);
+}
+
+void FreePlayState::CloseNaming() {
+  if (m_naming)
+    TextInput::End();
+  m_naming = false;
+}
+
+void FreePlayState::SaveNamed() {
+  string name = TextInput::Text();
+  while (!name.empty() && name[name.size() - 1] == ' ')
+    name.erase(name.size() - 1);
+  name.erase(0, name.find_first_not_of(' '));
+  if (name.size() > 4 && MyMusic::IsMidiName(name))
+    name.erase(name.find_last_of('.'));
+
+  if (name.empty()) {
+    m_name_error = "It needs a name.";
     return;
   }
 
-  m_message = "It couldn't be saved";
+  // Files that begin with a dot are hidden
+  if (name[0] == '.' || name.find('/') != string::npos) {
+    m_name_error = "It can't begin with a dot, or have a slash in it.";
+    return;
+  }
+
+  const string folder = RecordingsFolder();
+  const string path = folder + "/" + name + ".mid";
+  if (!folder.empty() && Exists(path)) {
+    m_name_error = "There's already a recording with that name.";
+    return;
+  }
+
+  if (folder.empty() || !s_tape.Save(path, m_metronome.bpm, m_metronome.beats, m_split_on ? m_split : 0)) {
+    m_name_error = "It couldn't be saved.";
+    return;
+  }
+
+  s_saved = true;
+  s_saved_path = path;
+  m_message = "Saved in My Music, Recordings";
+  CloseNaming();
+}
+
+void FreePlayState::UpdateNaming() {
+  const int x = GetStateWidth() / 2, y = GetStateHeight() / 2;
+  m_name_ok = ButtonState(x - 120, y + 30, 110, 32);
+  m_name_cancel = ButtonState(x + 10, y + 30, 110, 32);
+  m_name_ok.Update(Mouse());
+  m_name_cancel.Update(Mouse());
+
+  if (m_name_cancel.hit || IsKeyPressed(KeyEscape))
+    CloseNaming();
+  else if (m_name_ok.hit || IsKeyPressed(KeyEnter))
+    SaveNamed();
+}
+
+// The saved recording, like a song chosen in the library
+void FreePlayState::Practice() {
+  if (!Exists(s_saved_path)) {
+    s_saved = false;
+    m_message = "The recording isn't there any more";
+    return;
+  }
+
+  Midi *midi = SongLibState::ReadSong(s_saved_path);
+  if (!midi)
+    return;
+
+  CleanUp();
+  m_left = true;
+  SongLibState::UseSong(m_state, midi, s_saved_path);
+  ChangeState(new TitleState(m_state));
 }
 
 void FreePlayState::UpdateShownNotes() {
@@ -599,6 +700,12 @@ void FreePlayState::UpdateShownNotes() {
 }
 
 void FreePlayState::Leave(bool home) {
+  CleanUp();
+  ChangeState(new SongLibState(m_state, home));
+}
+
+void FreePlayState::CleanUp() {
+  CloseNaming();
   Stop();
   m_metronome.Stop();
 
@@ -612,8 +719,6 @@ void FreePlayState::Leave(bool home) {
     delete m_state.midi_in;
     m_state.midi_in = 0;
   }
-
-  ChangeState(new SongLibState(m_state, home));
 }
 
 void FreePlayState::UpdateTapeBar() {
@@ -631,8 +736,10 @@ void FreePlayState::UpdateTapeBar() {
     m_drag_x = mouse.x;
   }
 
-  if (m_bar.hovering && mouse.newPress.right)
+  if (m_bar.hovering && mouse.newPress.right) {
     m_selection_start = m_selection_end = 0;
+    UpdatePlayEnd();
+  }
 
   if (!m_dragging)
     return;
@@ -680,7 +787,8 @@ void FreePlayState::UpdateButtons() {
   if (m_erase.hit) Erase();
   if (m_clear.hit) Clear();
   if (m_undo.hit) Undo();
-  if (m_save.hit && !s_saved) Save();
+  if (m_save.hit && CanPractice()) Practice();
+  else if (m_save.hit && !s_saved) Save();
 
   if (!IsRecording() && (IsKeyPressed(KeyForward) || IsKeyPressed(KeyBackward)))
     Seek(m_position + (IsKeyPressed(KeyForward) ? 5000000 : -5000000));
@@ -710,11 +818,8 @@ void FreePlayState::UpdateButtons() {
   if (IsKeyPressed(KeyGreater)) m_note_offset = min(48, m_note_offset + 12);
   if (IsKeyPressed(KeyLess)) m_note_offset = max(-48, m_note_offset - 12);
 
-  const double step = IsKeyPressed(KeyVolumeUp) ? 0.1 : IsKeyPressed(KeyVolumeDown) ? -0.1 : 0;
-  if (step != 0) {
-    m_state.base_volume = max(0.0, min(2.0, m_state.base_volume + step));
-    VolumeSlider::Save(m_state.base_volume);
-  }
+  if (IsKeyPressed(KeyVolumeUp)) VolumeSlider::Change(m_state.base_volume, 1);
+  if (IsKeyPressed(KeyVolumeDown)) VolumeSlider::Change(m_state.base_volume, -1);
 }
 
 void FreePlayState::Update() {
@@ -727,7 +832,8 @@ void FreePlayState::Update() {
     Advance(chrono::duration_cast<chrono::microseconds>(now - m_last_update).count());
   m_last_update = now;
   Listen();
-  UpdatePointers();
+  if (!m_naming)
+    UpdatePointers();
   m_first_update = false;
 
   if (m_mode == Recording && m_record_end > 0 && m_position >= m_record_end) {
@@ -738,12 +844,34 @@ void FreePlayState::Update() {
   m_fullscreen.Update(Mouse());
   m_home_button.Update(Mouse());
   m_volume.Update(Mouse(), m_state.base_volume);
+  // The library imports what's dropped
+  if (MyMusic::HasDrops()) {
+    Leave(false);
+    return;
+  }
+
+  // Nothing else reacts meanwhile
+  if (m_naming) {
+    UpdateNaming();
+    SyncMetronome();
+    return;
+  }
+
   UpdateSplit();
   UpdateTapeBar();
   UpdateButtons();
 
-  // The library imports what's dropped
-  if (MyMusic::HasDrops() || m_back.hit) {
+  // Opened another screen
+  if (m_left)
+    return;
+
+  // What was opened by it can't have been meant to be closed
+  if (m_naming) {
+    SyncMetronome();
+    return;
+  }
+
+  if (m_back.hit) {
     Leave(false);
     return;
   }
@@ -765,10 +893,14 @@ void FreePlayState::Update() {
     }
   }
 
+  SyncMetronome();
+}
+
+void FreePlayState::SyncMetronome() {
   // Not past the end of what it's playing
   const bool own = (m_mode == Stopped || m_mode == Armed);
   const microseconds_t end = m_mode == Paused ? m_position - 1 :
-                             m_mode == Playing ? s_tape.Length() : numeric_limits<microseconds_t>::max();
+                             m_mode == Playing ? m_play_end : numeric_limits<microseconds_t>::max();
   m_metronome.Sync(own ? max<microseconds_t>(0, m_metronome_time) : m_position,
                    m_mode == Playing ? m_speed / 100.0 : 1.0, end, m_state.base_volume);
 }
@@ -783,24 +915,6 @@ string FreePlayState::StatusText() const {
   case Stopped: break;
   }
   return m_message;
-}
-
-const static int LabelPadding = 8;
-
-// Notes and bar lines pass behind the text, and they're the same in every theme
-static void DrawLabel(Renderer &renderer, const string &text, int x, int text_y, int size) {
-  if (text.empty())
-    return;
-
-  const unsigned char back = Appearance::IsLight() ? 0xFF : 0x00;
-  const unsigned char front = 0xFF - back;
-  renderer.ForceTexture(0);
-  renderer.SetColor(back, back, back);
-  renderer.DrawQuad(x, 12, TextWriter::Width(text, size) + 2*LabelPadding, 26);
-  renderer.SetColor(White);
-
-  TextWriter writer(x + LabelPadding, text_y, renderer, false, size);
-  writer.keep_colors() << Text(text, Renderer::ToColor(front, front, front));
 }
 
 void FreePlayState::Draw(Renderer &renderer) const {
@@ -852,9 +966,9 @@ void FreePlayState::Draw(Renderer &renderer) const {
   const string status = StatusText();
   const int status_x = m_back.x + m_back.w + 6;
   int status_size = Layout::ButtonFontSize;
-  while (status_size > 10 && status_x + TextWriter::Width(status, status_size) + 2*LabelPadding > m_split_button.x - 6)
+  while (status_size > 10 && status_x + TextWriter::Width(status, status_size) + 2*Layout::LabelPadding > m_split_button.x - 6)
     --status_size;
-  DrawLabel(renderer, status, status_x, 16 + (Layout::ButtonFontSize - status_size) / 2, status_size);
+  Layout::DrawLabel(renderer, status, status_x, 16 + (Layout::ButtonFontSize - status_size) / 2, status_size);
 
   // Tape
   renderer.ForceTexture(0);
@@ -887,7 +1001,7 @@ void FreePlayState::Draw(Renderer &renderer) const {
                          HasSelection() || m_position < s_tape.Length());
   Layout::DrawTextButton(renderer, m_clear, "Clear tape", false, !s_tape.Empty());
   Layout::DrawTextButton(renderer, m_undo, "Undo", false, !s_undo.empty());
-  Layout::DrawTextButton(renderer, m_save, s_saved && !s_tape.Empty() ? "Saved" : "Save", false, !s_saved && !s_tape.Notes().empty());
+  Layout::DrawTextButton(renderer, m_save, CanPractice() ? "Practice" : "Save", false, CanPractice() || (!s_saved && !s_tape.Notes().empty()));
 
   const long long shown = max<long long>(0, m_position) / 100000;
   const long long length = (IsRecording() && m_mode != Armed ? max(m_position, s_tape.Length()) : s_tape.Length()) / 100000;
@@ -895,8 +1009,8 @@ void FreePlayState::Draw(Renderer &renderer) const {
     return STRING(tenths / 600 << ":" << setfill('0') << setw(2) << (tenths / 10) % 60 << "." << tenths % 10);
   };
   const string time = clock(shown) + " / " + clock(length);
-  const int time_width = TextWriter::Width(time, Layout::TimeFontSize) + 2*LabelPadding;
-  DrawLabel(renderer, time, GetStateWidth() - Layout::ScreenMarginX - time_width, 17, Layout::TimeFontSize);
+  const int time_width = TextWriter::Width(time, Layout::TimeFontSize) + 2*Layout::LabelPadding;
+  Layout::DrawLabel(renderer, time, GetStateWidth() - Layout::ScreenMarginX - time_width, 17, Layout::TimeFontSize);
 
   // Metronome and speed
   Layout::DrawTextButton(renderer, m_click, "Metronome", m_metronome.on, !IsRecording());
@@ -922,4 +1036,46 @@ void FreePlayState::Draw(Renderer &renderer) const {
 
   renderer.SetColor(White);
   m_volume.Draw(renderer, m_state.base_volume);
+
+  if (m_naming)
+    DrawNaming(renderer);
+}
+
+void FreePlayState::DrawNaming(Renderer &renderer) const {
+  const int x = GetStateWidth() / 2, y = GetStateHeight() / 2;
+  const ButtonState panel(x - 250, y - 110, 500, 210);
+  const ButtonState box(x - 220, y - 36, 440, 40);
+
+  renderer.ForceTexture(0);
+  renderer.SetColor(0, 0, 0, 0x80);
+  renderer.DrawQuad(0, 0, GetStateWidth(), GetStateHeight());
+
+  const auto shade = [](int v) { return Appearance::Map(Renderer::ToColor(v, v, v)); };
+  renderer.SetColor(shade(0xA0));
+  renderer.DrawQuad(panel.x, panel.y, panel.w, panel.h);
+  renderer.SetColor(shade(0x40));
+  renderer.DrawQuad(panel.x + 2, panel.y + 2, panel.w - 4, panel.h - 4);
+  renderer.SetColor(White);
+
+  Layout::DrawFitted(renderer, "Name of the recording", panel.x, panel.x + panel.w, panel.y + 24, Layout::TitleFontSize);
+  Layout::DrawButtonBox(renderer, box, true);
+
+  const string text = TextInput::Text();
+  int size = 16;
+  while (size > 9 && TextWriter::Width(text + "_", size) > box.w - 24)
+    --size;
+
+  // Like selected text elsewhere, it goes away when typing
+  if (TextInput::IsSelected()) {
+    const int width = TextWriter::Width(text, size);
+    renderer.SetColor(114, 159, 207, 0x80);
+    renderer.DrawQuad(x - width/2 - 3, box.y + 8, width + 6, box.h - 16);
+    renderer.SetColor(White);
+  }
+  TextWriter writer(x, box.y + box.h/2 - size * 2 / 3, renderer, true, size);
+  writer << (TextInput::IsSelected() ? text : text + "_");
+
+  Layout::DrawTextButton(renderer, m_name_ok, "Save");
+  Layout::DrawTextButton(renderer, m_name_cancel, "Cancel");
+  Layout::DrawFitted(renderer, m_name_error, panel.x + 10, panel.x + panel.w - 10, panel.y + panel.h - 18, 14);
 }

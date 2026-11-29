@@ -56,6 +56,37 @@ namespace Layout {
     writer << text;
   }
 
+  void DrawLabel(Renderer &renderer, const string &text, int x, int text_y, int size) {
+    if (text.empty())
+      return;
+
+    const unsigned char back = Appearance::IsLight() ? 0xFF : 0x00;
+    const unsigned char front = 0xFF - back;
+    renderer.ForceTexture(0);
+    renderer.SetColor(back, back, back);
+    renderer.DrawQuad(x, 12, TextWriter::Width(text, size) + 2*LabelPadding, 26);
+    renderer.SetColor(White);
+
+    TextWriter writer(x + LabelPadding, text_y, renderer, false, size);
+    writer.keep_colors() << Text(text, Renderer::ToColor(front, front, front));
+  }
+
+  string Fit(const string &text, int width, int &size, int smallest) {
+    while (size > smallest && TextWriter::Width(text, size) > width)
+      --size;
+    if (TextWriter::Width(text, size) <= width)
+      return text;
+
+    // Whole characters, which may be several bytes
+    string shorter = text;
+    while (!shorter.empty() && TextWriter::Width(shorter + "..", size) > width) {
+      while (shorter.size() > 1 && (static_cast<unsigned char>(shorter[shorter.size() - 1]) & 0xC0) == 0x80)
+        shorter.erase(shorter.size() - 1);
+      shorter.erase(shorter.size() - 1);
+    }
+    return shorter + "..";
+  }
+
   static SDL_Color Shade(int v) {
     return Appearance::Map(Renderer::ToColor(v, v, v));
   }

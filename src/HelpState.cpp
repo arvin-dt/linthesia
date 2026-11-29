@@ -78,13 +78,13 @@ static const vector<HelpTopic> &Topics() {
       { "Pause", "Space pauses the recording, and resumes it at the same place, after a bar if the metronome is on. "
                  "While waiting for it to start, Space cancels it. Esc ends it, like Enter." },
       { "Play", "Space plays or pauses the tape, when not recording. Rewind goes to the start, Page Up and Down move 5 seconds, and a click on the tape goes there." },
-      { "Part", "Drag over the tape to select a part. Record and Erase then only change that part. Right click to deselect." },
+      { "Part", "Drag over the tape to select a part. Play, Record and Erase then only use that part. Right click to deselect." },
       { "Split", "Drag the handle above the keys to where the hands meet. The left one is orange, and Save makes a track "
                  "for each. It can be moved after recording. The button at the top turns it off." },
       { "Erase", "Erase rest ends the tape at the marker, Erase part leaves silence, and Clear tape removes everything. "
                  "Undo takes back each of these, and recordings." },
-      { "Save", "Adds a MIDI file to My Music, in Recordings, to practice like any song. The tape stays "
-                "when you leave, but not when you close the game." },
+      { "Save", "Asks for a name, and adds a MIDI file to My Music, in Recordings. Practice, in its place, then opens it "
+                "like any song, with sections to repeat. The tape stays until you close the game." },
       { "Metronome", "Left and Right change its tempo, and the button beside it the beats of a bar. It keeps the beat in the background." },
       { "Speed", "At the bottom right. How fast the tape plays. It doesn't change the recording." } } },
 
@@ -103,6 +103,9 @@ static const vector<HelpTopic> &Topics() {
                     "Click on one to see what songs and drills were done." },
       { "Songs, drills", "Your tries, best result and practice time for each. "
                          "One is learned once it's completed with 90 % good notes." },
+      { "Score", "While playing, the points of both hands together, and of each if you play both as tracks of their own." },
+      { "Streaks", "Playing 5 notes or chords in a row without a mistake starts fireworks, then 7 more, 9 more and so on. "
+                   "Beating your best in the song makes them bigger. In Learning, 3 seconds of waiting end a streak." },
       { "Practice time", "Leaves out pauses, and anything after a minute without pressing a key." } } },
 
     { "Looks", {
@@ -122,7 +125,7 @@ static const vector<HelpTopic> &Topics() {
       { "F4, F5", "Repeat the section or play it once, and go back to the whole song." },
       { "Enter", "Start the section again. In Free Play, start or end recording." },
       { ", and .", "Move what you play an octave down or up." },
-      { "Keypad - and +", "Quieter or louder." },
+      { "- and +", "Quieter or louder. If you play on the computer's keyboard they're notes, so use Ctrl or the keypad." },
       { "Esc", "Same as Back, but while playing it first goes from a section that isn't remembered to the whole song. "
                "In Free Play it first stops, then deselects. Only the Exit button leaves the game." },
       { "Home", "Song library." },

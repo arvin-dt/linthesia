@@ -141,6 +141,9 @@ protected:
   // Should it go on while the window is hidden?
   virtual bool RunsHidden() const { return false; }
 
+  // Whether - and + on the computer's keyboard are notes, or change the volume
+  virtual bool TypesNotes() const { return true; }
+
   // Called each frame.  Drawing bounds are [0,
   // GetStateWidth()) and [0, GetStateHeight())
   virtual void Draw(Renderer &renderer) const = 0;
@@ -239,6 +242,7 @@ public:
   bool IsMouseTouch() const { return m_mouse_touch; }
 
   bool RunsHidden() const { return m_current_state && m_current_state->RunsHidden(); }
+  bool TypesNotes() const { return !m_current_state || m_current_state->TypesNotes(); }
 
   void Update(bool skip_this_update);
   void Draw(Renderer &renderer);

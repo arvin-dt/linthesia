@@ -253,6 +253,14 @@ static void DragSplit(int note) {
   CHECK(s_free->m_split == note);
 }
 
+// With the suggested name
+static void SaveTape() {
+  Click(s_free->m_save);
+  REQUIRE(s_free->m_naming);
+  Press(KeyEnter);
+  CHECK(!s_free->m_naming);
+}
+
 static void TestFreePlay(const SharedState &shared, const Tape &tape) {
   RemoveSetting("freeplay.ini");
   Start(new FreePlayState(shared));
@@ -273,14 +281,14 @@ static void TestFreePlay(const SharedState &shared, const Tape &tape) {
   CHECK(LeftNotes() == 5);
 
   // Moved after saving, it can be saved again
-  Click(s_free->m_save);
+  SaveTape();
   CHECK(FreePlayState::s_saved);
   DragSplit(52);
   CHECK(!FreePlayState::s_saved);
 
   Click(s_free->m_split_button);
   CHECK(!s_free->m_split_on && LeftNotes() == 0);
-  Click(s_free->m_save);
+  SaveTape();
 
   vector<string> saved;
   FindSongs(MyMusic::Path() + "/Recordings", saved);

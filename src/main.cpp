@@ -322,6 +322,14 @@ bool __sendNoteOff(int note)
 
 bool DrawingArea::on_key_press(SDL_KeyboardEvent& event) {
 
+  // With another input, or with Ctrl, they aren't needed as notes
+  const SDL_Scancode code = event.keysym.scancode;
+  if ((code == SDL_SCANCODE_MINUS || code == SDL_SCANCODE_EQUALS) &&
+      ((event.keysym.mod & KMOD_CTRL) || !state_manager->TypesNotes())) {
+    state_manager->KeyPress(code == SDL_SCANCODE_MINUS ? KeyVolumeDown : KeyVolumeUp);
+    return true;
+  }
+
   // if is a note...
   int note = keyToNote(event);
   if (note >= 0) {

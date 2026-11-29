@@ -20,6 +20,8 @@
 #include "HomeButton.h"
 #include "FullscreenButton.h"
 #include "VolumeSlider.h"
+#include "Streak.h"
+#include "Fireworks.h"
 #include "KeyboardDisplay.h"
 #include "MidiComm.h"
 
@@ -63,6 +65,7 @@ protected:
   virtual void Resize();
   virtual void Draw(Renderer &renderer) const;
   void Finish() override;
+  bool TypesNotes() const override { return m_state.midi_in && m_state.midi_in->IsComputerKeyboard(); }
 
 private:
 
@@ -126,6 +129,7 @@ private:
   void ResetSong();
   void Play(microseconds_t delta_microseconds);
   void Listen();
+  void HandleNote(MidiEvent ev);
 
   struct ModeLabel {
     std::string text;
@@ -189,6 +193,22 @@ private:
   FullscreenButton m_fullscreen;
   HomeButton m_home_button = HomeButton(Layout::ScreenMarginX, 8, 40, 34);
   VolumeSlider m_volume;
+
+  // For the mouse. The keys do the same.
+  std::vector<ButtonState *> controls();
+  bool isOverControls();
+  void updateControls();
+  void drawControls(Renderer &renderer) const;
+  void drawScore(Renderer &renderer) const;
+  void drawStreak(Renderer &renderer) const;
+
+  Streak m_streak;
+  Fireworks m_fireworks;
+  std::string m_praise;
+  microseconds_t m_praise_left = 0;
+  void countStreak(microseconds_t note_start);
+  ButtonState m_pause, m_backward, m_forward, m_slower, m_speed_box, m_faster, m_zoom_out, m_zoom_box, m_zoom_in,
+              m_octave_down, m_octave_box, m_octave_up, m_quieter, m_louder, m_volume_box;
   int m_current_combo;
 
   double m_title_alpha;

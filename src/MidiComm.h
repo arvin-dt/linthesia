@@ -39,6 +39,9 @@ void sendNote(const unsigned char note, bool on);
 class MidiCommIn {
 public:
 
+  // The computer's keyboard is the input
+  bool IsComputerKeyboard() const { return m_description.name == "Linthesia Keyboard"; }
+
   static MidiCommDescriptionList GetDeviceList();
   static void UpdateDeviceList();
 

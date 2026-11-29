@@ -541,24 +541,24 @@ Midi *SongLibState::ReadSong(const string &path) {
     return midi;
 }
 
-void SongLibState::UseSong(Midi *midi, const string &path) {
+void SongLibState::UseSong(SharedState &state, Midi *midi, const string &path) {
     // A section that wasn't left is still there when its song is opened again
-    const bool same_song = m_state.midi &&
-        Progress::SongId(m_state.midi->Notes()) == Progress::SongId(midi->Notes());
-    if (!same_song || !m_state.section.active)
-        m_state.section = Section();
+    const bool same_song = state.midi &&
+        Progress::SongId(state.midi->Notes()) == Progress::SongId(midi->Notes());
+    if (!same_song || !state.section.active)
+        state.section = Section();
 
-    m_state.midi = midi;
+    state.midi = midi;
 
     // The modes chosen for another song's tracks don't apply
-    m_state.track_properties.clear();
-    m_state.song_title = FileSelector::TrimFilename(path.c_str());
-    m_state.song_drill = Progress::DrillType(path);
+    state.track_properties.clear();
+    state.song_title = FileSelector::TrimFilename(path.c_str());
+    state.song_drill = Progress::DrillType(path);
 }
 
 void SongLibState::OpenTitleState(string path) {
     if (Midi *midi = ReadSong(path)) {
-        UseSong(midi, path);
+        UseSong(m_state, midi, path);
         ChangeState(new TitleState(m_state));
     }
 }
@@ -581,7 +581,7 @@ void SongLibState::PlaySong(const string &path) {
         return;
     }
 
-    UseSong(midi, path);
+    UseSong(m_state, midi, path);
     m_state.track_properties = tracks;
     m_state.from_library = true;
     ChangeState(new PlayingState(m_state));

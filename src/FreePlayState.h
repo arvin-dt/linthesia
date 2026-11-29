@@ -35,6 +35,7 @@ protected:
   virtual void Draw(Renderer &renderer) const;
   void Finish() override;
   bool RunsHidden() const override { return true; }
+  bool TypesNotes() const override { return m_state.midi_in && m_state.midi_in->IsComputerKeyboard(); }
 
 private:
   // Armed waits for the first note, and CountIn for a bar of the metronome.
@@ -45,6 +46,7 @@ private:
   void PlaceControls();
   void UpdateButtons();
   void UpdateTapeBar();
+  void CleanUp();
   void Leave(bool home);
 
   // Keys of the piano, and those clicked or touched on the screen
@@ -68,13 +70,24 @@ private:
   void PauseRecording();
   void ResumeRecording();
   void Seek(microseconds_t position);
+  void UpdatePlayEnd();
+  void SyncMetronome();
 
   // Changes to the tape can be undone
   void Remember();
   void Undo();
   void Erase();
   void Clear();
+
+  // Asks for a name, which the recording is then saved with
   void Save();
+  void UpdateNaming();
+  void SaveNamed();
+  void CloseNaming();
+  void DrawNaming(Renderer &renderer) const;
+  void Practice();
+  bool CanPractice() const { return s_saved && !s_saved_path.empty() && !s_tape.Notes().empty(); }
+
   void UpdateShownNotes();
 
   // Where the hands are split, when showing and saving
@@ -112,6 +125,14 @@ private:
   microseconds_t m_show_duration = 3250000;
   std::string m_message;
 
+  // Where playing stops: after the selected part, if it's in it
+  microseconds_t m_play_end = 0;
+
+  bool m_naming = false;
+  bool m_left = false;
+  std::string m_name_error;
+  ButtonState m_name_ok, m_name_cancel;
+
   // Being recorded
   microseconds_t m_record_start = 0, m_record_end = 0;  // the end is 0 if it's open
   microseconds_t m_count_end = 0;
@@ -144,6 +165,7 @@ private:
   static Tape s_tape;
   static std::vector<Tape> s_undo;
   static bool s_saved;
+  static std::string s_saved_path;
 };
 
 #endif // __FREE_PLAY_STATE_H

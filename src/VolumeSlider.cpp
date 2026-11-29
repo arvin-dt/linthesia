@@ -55,6 +55,12 @@ void VolumeSlider::Save(double volume) {
   g_key_file_free(file);
 }
 
+void VolumeSlider::Change(double &volume, int steps) {
+  // In whole steps of the slider, so nothing is lost to rounding
+  volume = max(0.0, min(MaxVolume, (lround(volume * 20) + steps * 2) / 20.0));
+  Save(volume);
+}
+
 int VolumeSlider::Velocity(int velocity, double volume) {
   return max(0, min(127, static_cast<int>(lround(velocity * volume))));
 }

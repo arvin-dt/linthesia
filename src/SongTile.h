@@ -48,6 +48,16 @@ public:
       return m_dir;
   }
 
+  // Running time at 100% speed
+  void SetDuration(const string &duration) {
+    m_duration = duration;
+    m_duration_known = true;
+  }
+
+  bool NeedsDuration() const {
+    return m_visible && !m_dir && !m_duration_known;
+  }
+
   string GetPath() const {
       return m_path;
   }
@@ -71,10 +81,12 @@ private:
   int m_y;
 
   bool m_dir;
-  bool m_visible;
+  bool m_visible = false;
 
   string m_path;
   string m_name;
+  string m_duration;
+  bool m_duration_known = false;
   string m_current_path;
 
   Tga *m_frame_graphics;

@@ -3,6 +3,10 @@
 // Linthesia
 
 #include "SongLibState.h"
+#include "StringUtil.h"
+
+#include <map>
+#include <sys/stat.h>
 #include "Textures.h"
 #include "UserSettings.h"
 #include "MenuLayout.h"
@@ -33,22 +37,28 @@ void SongLibState::Init() {
 	    m_current_path = m_base_path;
     }
 
+    if (m_home) {
+        m_current_path = m_base_path;
+        UserSetting::Set(SONG_LIB_DIR_SETTINGS_KEY, m_current_path);
+    }
+
     m_current_page = 0;
 
     UpdateSongTiles();
 
-    m_next_page_button = ButtonState(
-        ContentRight() + ColumnMargin,
-        PagesButtonsY,
-        Layout::ButtonWidth, Layout::ButtonHeight);
+    m_next_page_button = ButtonState(0, 0, Layout::ButtonWidth, Layout::ButtonHeight);
+    m_prev_page_button = ButtonState(0, 0, Layout::ButtonWidth, Layout::ButtonHeight);
 
-    m_prev_page_button = ButtonState(
-        ContentLeft() - ColumnMargin - Layout::ButtonWidth,
-        PagesButtonsY,
-        Layout::ButtonWidth, Layout::ButtonHeight);
+    m_appearance.SetCompact();
+    m_profile.SetCompact();
+    PlaceControls();
+
+    m_home_button = HomeButton(Layout::ScreenMarginX,
+        (Layout::ScreenMarginY - Layout::ButtonHeight) / 2,
+        Layout::ButtonHeight, Layout::ButtonHeight);
 
     m_path_up_button = ButtonState(
-        Layout::ScreenMarginX,
+        Layout::ScreenMarginX + Layout::ButtonHeight + 8,
         (Layout::ScreenMarginY - Layout::ButtonHeight) / 2,
         Layout::ButtonWidth, Layout::ButtonHeight);
 }
@@ -117,8 +127,8 @@ void SongLibState::UpdateSongTiles() {
     
     if ((dir = opendir (m_current_path.c_str())) != NULL) {
 
-        Tga* song_tile_graphics = GetTexture(SongBox);
-        Tga* dir_tile_graphics = GetTexture(DirBox);
+        Tga* song_tile_graphics = GetTexture(EmptyBox);
+        Tga* dir_tile_graphics = GetTexture(EmptyBox);
 
         while ((ent = readdir (dir)) != NULL) {
             string f_name = string(ent->d_name);
@@ -156,11 +166,19 @@ void SongLibState::Resize() {
     m_back_button.SetX(Layout::ScreenMarginX);
     m_back_button.SetY(GetStateHeight() - Layout::ScreenMarginY/2 - Layout::ButtonHeight/2);
 
-    m_prev_page_button.SetX(ContentLeft() - ColumnMargin - Layout::ButtonWidth);
-    m_prev_page_button.SetY(PagesButtonsY);
+    PlaceControls();
+}
 
-    m_next_page_button.SetX(ContentRight() + ColumnMargin);
-    m_next_page_button.SetY(PagesButtonsY);
+void SongLibState::PlaceControls() {
+    const int y = GetStateHeight() - Layout::ScreenMarginY/2 - Layout::ButtonHeight/2;
+
+    m_next_page_button.SetX(GetStateWidth() - Layout::ScreenMarginX - Layout::ButtonWidth);
+    m_next_page_button.SetY(y);
+    m_prev_page_button.SetX(m_next_page_button.x - Layout::ButtonWidth - 8);
+    m_prev_page_button.SetY(y);
+
+    m_appearance.Resize(GetStateWidth(), GetStateHeight());
+    m_profile.Resize(GetStateWidth(), GetStateHeight());
 }
 
 void SongLibState::UpdateSongTilesPage() {
@@ -176,7 +194,11 @@ void SongLibState::UpdateSongTilesPage() {
     int tiles_per_page = rows * m_columns;
     
     std::vector<SongTile>::size_type tiles_total = m_song_tiles.size();
-    m_page_count = (tiles_per_page == 0 ? 0 : (tiles_total / tiles_per_page)) + 1;
+    m_page_count = (tiles_per_page <= 0 || tiles_total == 0) ? 1 :
+        static_cast<int>((tiles_total + tiles_per_page - 1) / tiles_per_page);
+
+    // A bigger window may have fewer pages
+    m_current_page = min(m_current_page, m_page_count - 1);
 
     for(std::vector<SongTile>::size_type i = 0; i < m_song_tiles.size(); i++) {
         m_song_tiles[i].SetVisible(false);
@@ -204,12 +226,82 @@ void SongLibState::UpdateSongTilesPage() {
     }
 }
 
+// Songs have to be read to know their running time, so only
+// the visible ones are, one per frame
+void SongLibState::LoadNextDuration() {
+
+    // path -> (modification time, text)
+    static map<string, pair<time_t, string> > known;
+
+    for (size_t i = 0; i < m_song_tiles.size(); i++) {
+        if (!m_song_tiles[i].NeedsDuration())
+            continue;
+
+        const string path = m_song_tiles[i].GetPath();
+        struct stat st;
+        const time_t modified = (stat(path.c_str(), &st) == 0) ? st.st_mtime : 0;
+
+        pair<time_t, string> &entry = known[path];
+        bool read = false;
+        if (entry.first != modified) {
+            string text;
+            try {
+                const Midi midi = Midi::ReadFromFile(path);
+                if (!midi.Notes().empty())
+                    text = FormatDuration(midi.GetSongLengthInMicroseconds());
+            }
+            catch (...) {
+                // The problem is reported if the song is opened
+            }
+
+            entry = make_pair(modified, text);
+            read = true;
+        }
+
+        m_song_tiles[i].SetDuration(entry.second);
+
+        if (read)
+            return;
+    }
+}
+
 void SongLibState::Update() {
+    LoadNextDuration();
+
     MouseInfo mouse = Mouse();
 
     if (m_skip_next_mouse_up) {
         mouse.released.left = false;
         m_skip_next_mouse_up = false;
+    }
+
+    m_home_button.Update(mouse);
+    if (IsKeyPressed(KeyHome) || m_home_button.Hit()) {
+        m_profile.Close();
+        m_appearance.CloseFontList();
+        GoHome();
+        return;
+    }
+
+    const bool list_was_open = m_appearance.IsFontListOpen() || m_profile.IsOpen();
+    if (!m_profile.IsOpen())
+        m_appearance.Update(mouse);
+    if (!m_appearance.IsFontListOpen())
+        m_profile.Update(mouse);
+
+    if (list_was_open || m_appearance.IsFontListOpen() || m_profile.IsOpen()) {
+        const int turn = IsKeyPressed(KeyRight) ? 1 : IsKeyPressed(KeyLeft) ? -1 : 0;
+
+        if (m_profile.IsOpen()) {
+            if (IsKeyPressed(KeyEscape)) m_profile.OnEscape();
+            else if (IsKeyPressed(KeyEnter)) m_profile.OnEnter();
+            if (turn) m_profile.TurnPage(turn);
+        }
+        else if (m_appearance.IsFontListOpen()) {
+            if (IsKeyPressed(KeyEscape)) m_appearance.CloseFontList();
+            if (turn) m_appearance.TurnPage(turn);
+        }
+        return;
     }
 
     m_back_button.Update(mouse);
@@ -274,6 +366,7 @@ void SongLibState::Update() {
 
             if (m_song_tiles[i].IsDir()) {
                 m_skip_next_mouse_up = true;
+                m_current_page = 0;
                 m_current_path = m_song_tiles[i].GetPath();
                 UserSetting::Set(SONG_LIB_DIR_SETTINGS_KEY, m_current_path);
                 UpdateSongTiles();
@@ -285,6 +378,13 @@ void SongLibState::Update() {
             return;
         }
     }
+}
+
+void SongLibState::GoHome() {
+    m_current_page = 0;
+    m_current_path = m_base_path;
+    UserSetting::Set(SONG_LIB_DIR_SETTINGS_KEY, m_current_path);
+    UpdateSongTiles();
 }
 
 void SongLibState::GoUpDirectory() {
@@ -312,12 +412,31 @@ void SongLibState::OpenTitleState(string path) {
 
     if (midi) {
         m_state.midi = midi;
+
+        // The modes chosen for another song's tracks don't apply
+        m_state.track_properties.clear();
         m_state.song_title = FileSelector::TrimFilename(path.c_str());
         ChangeState(new TitleState(m_state));
     }
 }
 
 void SongLibState::Draw(Renderer &renderer) const {
+
+    if (m_profile.IsOpen()) {
+        m_profile.DrawList(renderer);
+        m_home_button.Draw(renderer);
+        return;
+    }
+
+    if (m_appearance.IsFontListOpen()) {
+        m_appearance.DrawFontList(renderer);
+        m_home_button.Draw(renderer);
+        return;
+    }
+
+    m_appearance.Draw(renderer);
+    m_profile.Draw(renderer);
+    m_home_button.Draw(renderer);
 
     Layout::DrawButton(renderer, m_back_button, 
         m_state.midi ? GetTexture(ButtonBackToTitle) : GetTexture(ButtonExit));
@@ -347,7 +466,13 @@ void SongLibState::Draw(Renderer &renderer) const {
     string path_title = eraseSubstring(m_current_path, m_base_path);
     if (path_title.length() > 0) {
         // Draw mode text
-        TextWriter title(Layout::ScreenMarginX + Layout::ButtonWidth + ColumnMargin, Layout::ScreenMarginY / 2 - 6, renderer, false, Layout::ButtonFontSize);
+        TextWriter title(m_path_up_button.x + Layout::ButtonWidth + 16, Layout::ScreenMarginY / 2 - 6, renderer, false, Layout::ButtonFontSize);
+
+        // Keep the end of a long path clear of the pickers
+        const int path_width = GetStateWidth() - Layout::ScreenMarginX - 390 - 16 -
+                               (m_path_up_button.x + Layout::ButtonWidth + 16);
+        while (path_title.length() > 4 && TextWriter::Width(path_title, Layout::ButtonFontSize) > path_width)
+            path_title = ".." + path_title.substr(3);
         title << path_title.c_str();
 
         Layout::DrawButton(renderer, m_path_up_button, GetTexture(ButtonDirBack));

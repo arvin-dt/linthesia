@@ -20,6 +20,9 @@ class AppearancePanel {
 public:
   AppearancePanel();
 
+  // In a row at the top right, without headings
+  void SetCompact() { m_compact = true; }
+
   void Resize(int width, int height);
   void Update(const MouseInfo &mouse);
   void Draw(Renderer &renderer) const;
@@ -54,6 +57,7 @@ private:
   int m_page;
   bool m_list_open;
   bool m_hue_dragging;
+  bool m_compact = false;
   std::string m_tooltip;
 };
 

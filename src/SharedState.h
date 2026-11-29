@@ -17,6 +17,7 @@
 #include "libmidi/Midi.h"
 #include "DpmsThread.h"
 #include "Keyboard.h"
+#include "Progress.h"
 
 struct SongStatistics {
 
@@ -28,7 +29,8 @@ struct SongStatistics {
     stray_notes(0),
     total_notes_user_pressed(0),
     longest_combo(0),
-    score(0) {
+    score(0),
+    saved(false) {
   }
 
   int total_note_count;
@@ -44,6 +46,9 @@ struct SongStatistics {
   int longest_combo;
   double score;
 
+  // Detailed results of the attempt, and whether they were saved
+  Attempt attempt;
+  bool saved;
 };
 
 struct SharedState {

@@ -17,6 +17,7 @@
 #include "libmidi/Midi.h"
 #include "SharedState.h"
 #include "GameState.h"
+#include "HomeButton.h"
 #include "KeyboardDisplay.h"
 #include "MidiComm.h"
 
@@ -50,6 +51,9 @@ public:
   PlayingState(const SharedState &state);
   ~PlayingState();
   bool ResetKeyboardActive();
+
+  // Saves the attempt being played, if there is one
+  static void SaveActive();
 
 protected:
   virtual void Init();
@@ -85,6 +89,25 @@ private:
   bool wasNoteHitEarly(int note_number) const;
   TranslatedNoteSet::const_iterator findHitNoteDueNow(int note_number) const;
   void silenceBackingNotes();
+
+  // The cursor and home button only show while the mouse is moving
+  void updateCursor();
+  bool m_cursor_visible = false;
+  bool m_cursor_known = false;
+  int m_cursor_x = 0, m_cursor_y = 0;
+  microseconds_t m_cursor_idle = 0;
+
+  void StartAttempt();
+  void SaveAttempt();
+  bool isLearningTrack(size_t track_id) const;
+  bool isReplaying() const;
+  void recordHit(const TranslatedNote &note);
+  void recordWrong();
+
+  static PlayingState *s_active;
+  AttemptRecorder m_recorder;
+  bool m_attempt_saved = false;
+  microseconds_t m_furthest_position = 0;
   bool isKeyPressed(int note_number);
   bool isUserPlayableTrack(size_t track_id);
   bool isNoteInPlayableRange(int note_number);
@@ -117,6 +140,7 @@ private:
   bool m_first_update;
 
   SharedState m_state;
+  HomeButton m_home_button;
   int m_current_combo;
 
   double m_title_alpha;

@@ -28,6 +28,9 @@
 
 #include "libmidi/Midi.h"
 #include "libmidi/MidiUtil.h"
+#include "PlayingState.h"
+#include "ProfilePanel.h"
+#include "Progress.h"
 
 #include <unistd.h>
 #include <sys/types.h>
@@ -140,6 +143,9 @@ protected:
 
 void DrawingArea::PollEvent(SDL_Event& event)
 {
+  if (TextInput::HandleEvent(event))
+    return;
+
   switch (event.type)
   {
     case SDL_MOUSEMOTION:
@@ -292,6 +298,8 @@ bool DrawingArea::on_key_press(SDL_KeyboardEvent& event) {
   case SDLK_SPACE:    state_manager->KeyPress(KeySpace);   break;
   case SDLK_RETURN:   state_manager->KeyPress(KeyEnter);   break;
   case SDLK_ESCAPE:   state_manager->KeyPress(KeyEscape);  break;
+
+  case SDLK_HOME:     state_manager->KeyPress(KeyHome);    break;
 
   // show FPS
   case SDLK_F6:       state_manager->KeyPress(KeyF6);      break;
@@ -559,6 +567,8 @@ int main(int argc, char *argv[]) {
       sqlite3_close(db);
     }
 
+    Progress::Open(UserSetting::Get(SQLITE_DB_KEY, ""));
+
     double scale = 2.0;
     if (cmdOptionExists(argv, argv+argc, "--scale")) {
       const char *scale_opt = getCmdOption(argv, argv+argc, "--scale");
@@ -707,6 +717,10 @@ int main(int argc, char *argv[]) {
       }
       da.GameLoop();
     }
+    // Closing the window in the middle of a song still saves it
+    PlayingState::SaveActive();
+    Progress::Close();
+
     midiStop();
     window_state.Deactivate();
 

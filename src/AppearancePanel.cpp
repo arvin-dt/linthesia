@@ -55,15 +55,29 @@ void AppearancePanel::Resize(int width, int height) {
   m_height = height;
 
   const int left = Layout::ScreenMarginX;
-  m_dark = ButtonState(left, 34, 60, 26);
-  m_light = ButtonState(left + 66, 34, 60, 26);
+  // Below the home button
+  const int top = 48;
+  m_dark = ButtonState(left, top + 22, 60, 26);
+  m_light = ButtonState(left + 66, top + 22, 60, 26);
 
   m_swatches.clear();
   for (int i = 0; i < SwatchCount; ++i)
-    m_swatches.push_back(ButtonState(left + (i % 4) * 33, 88 + (i / 4) * 33, 27, 27));
+    m_swatches.push_back(ButtonState(left + (i % 4) * 33, top + 76 + (i / 4) * 33, 27, 27));
 
-  m_hue_bar = ButtonState(left, 156, PanelWidth, 18);
+  m_hue_bar = ButtonState(left, top + 144, PanelWidth, 18);
   m_font = ButtonState(width - left - PanelWidth, 34, PanelWidth, 26);
+
+  if (m_compact) {
+    const int x = width - left - 390;
+    m_dark = ButtonState(x, 12, 60, 26);
+    m_light = ButtonState(x + 66, 12, 60, 26);
+    m_font = ButtonState(x + 132, 12, PanelWidth, 26);
+
+    m_swatches.clear();
+    for (int i = 0; i < SwatchCount; ++i)
+      m_swatches.push_back(ButtonState(x + i * 26, 48, 22, 22));
+    m_hue_bar = ButtonState(x + SwatchCount * 26 + 4, 50, 390 - SwatchCount * 26 - 4, 18);
+  }
 
   // Font list
   const int button_y = height - 56;
@@ -184,13 +198,13 @@ void AppearancePanel::Draw(Renderer &renderer) const {
   renderer.ForceTexture(0);
   renderer.SetColor(White);
 
-  TextWriter theme(m_dark.x, 12, renderer, false, 14);
-  theme << "Theme";
+  TextWriter theme(m_dark.x, m_dark.y - 22, renderer, false, 14);
+  if (!m_compact) theme << "Theme";
   DrawTextButton(renderer, m_dark, "Dark", !Appearance::IsLight());
   DrawTextButton(renderer, m_light, "Light", Appearance::IsLight());
 
-  TextWriter color(m_dark.x, 66, renderer, false, 14);
-  color << "Color";
+  TextWriter color(m_dark.x, m_dark.y + 32, renderer, false, 14);
+  if (!m_compact) color << "Color";
 
   for (int i = 0; i < SwatchCount; ++i) {
     const SDL_Color fill = (SwatchHues[i] == Appearance::NoHue) ?
@@ -213,7 +227,7 @@ void AppearancePanel::Draw(Renderer &renderer) const {
   renderer.SetColor(White);
 
   TextWriter font(m_font.x, 12, renderer, false, 14);
-  font << "Font";
+  if (!m_compact) font << "Font";
   DrawTextButton(renderer, m_font, Shorten(Appearance::GetFont().name, 14), false);
 }
 
@@ -224,7 +238,7 @@ void AppearancePanel::DrawFontList(Renderer &renderer) const {
   renderer.DrawQuad(0, 0, m_width, m_height);
   renderer.SetColor(White);
 
-  TextWriter title(m_prev.x, 26, renderer, false, Layout::TitleFontSize);
+  TextWriter title(72, 16, renderer, false, Layout::TitleFontSize);
   title << "Choose a font";
 
   const vector<Appearance::Font> &fonts = Appearance::AvailableFonts();

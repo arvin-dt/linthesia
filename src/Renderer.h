@@ -9,6 +9,8 @@
 #ifndef __RENDERER_H
 #define __RENDERER_H
 
+#include <utility>
+#include <vector>
 #include "OSGraphics.h"
 #include "Tga.h"
 #include "SDL.h"
@@ -40,6 +42,9 @@ public:
   void SetColor(SDL_Color c);
   void SetColor(int r, int g, int b, int a = 0xFF);
   void DrawQuad(int x, int y, int w, int h);
+
+  // Convex
+  void DrawPolygon(const std::vector<std::pair<float, float> > &points);
 
   void DrawTga(const Tga *tga, int x, int y) const;
   void DrawTga(const Tga *tga, int x, int y, int width, int height,

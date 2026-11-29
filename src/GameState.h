@@ -64,9 +64,9 @@ enum GameKey {
   KeyBackward = 0x0800,
 
   KeyVolumeUp    = 0x1000,
-  KeyVolumeDown  = 0x2000
+  KeyVolumeDown  = 0x2000,
 
-  // = 0x4000
+  KeyHome = 0x4000
   // = 0x8000
 };
 

@@ -14,6 +14,7 @@
 
 #include "MenuLayout.h"
 #include "UserSettings.h"
+#include "StringUtil.h"
 #include "FileSelector.h"
 #include "Renderer.h"
 #include "Textures.h"
@@ -29,6 +30,21 @@ using namespace std;
 const static string OutputKeySpecialDisabled = "[no output device]";
 const static string InputKeySpecialDisabled = "[no input device]";
 
+
+// On short windows there's no space for the credits above
+// the tiles without pushing the last one over the buttons
+static bool HasCredits(int height) {
+  return height >= 690;
+}
+
+static int TilesY(int height) {
+  return !HasCredits(height) ? 150 : (height < 750) ? 230 : 360;
+}
+
+static int TilesSpacing(int height) {
+  const int available = height - Layout::ScreenMarginY - 8 - StringTileHeight - TilesY(height);
+  return min(available / 3, height < 750 ? 94 : 100);
+}
 
 TitleState::~TitleState() {
 
@@ -51,6 +67,7 @@ void TitleState::Init() {
       Layout::ButtonWidth, Layout::ButtonHeight);
 
    m_appearance.Resize(GetStateWidth(), GetStateHeight());
+   m_profile.Resize(GetStateWidth(), GetStateHeight());
 
    string last_output_device = UserSetting::Get(OUTPUT_DEVICE_KEY, "");
    string last_input_device = UserSetting::Get(INPUT_DEVICE_KEY, "");
@@ -115,15 +132,15 @@ void TitleState::Init() {
      m_state.midi_in->Reset();
    }
 
-   const bool compress_height = (GetStateHeight() < 750);
-   const int initial_y = (compress_height ? 230 : 360);
-   const int each_y = (compress_height ? 94 : 100);
+   const int initial_y = TilesY(GetStateHeight());
+   const int each_y = TilesSpacing(GetStateHeight());
 
    m_file_tile = new StringTile((GetStateWidth() - StringTileWidth) / 2,
                                 initial_y + each_y*0,
-                                GetTexture(SongBox));
+                                GetTexture(EmptyBox));
 
    m_file_tile->SetString(m_state.song_title);
+   m_file_tile->SetDetail(FormatDuration(m_state.midi->GetSongLengthInMicroseconds()) + " at 100% speed");
 
    const MidiCommDescriptionList output_devices = MidiCommOut::GetDeviceList();
    const MidiCommDescriptionList input_devices = MidiCommIn::GetDeviceList();
@@ -155,10 +172,10 @@ void TitleState::Init() {
 
 void TitleState::Resize() {
     m_appearance.Resize(GetStateWidth(), GetStateHeight());
+   m_profile.Resize(GetStateWidth(), GetStateHeight());
 
-    const bool compress_height = (GetStateHeight() < 750);
-    const int initial_y = (compress_height ? 230 : 360);
-    const int each_y = (compress_height ? 94 : 100);
+   const int initial_y = TilesY(GetStateHeight());
+   const int each_y = TilesSpacing(GetStateHeight());
 
     m_file_tile->SetX((GetStateWidth() - StringTileWidth) / 2);
     m_file_tile->SetY(initial_y + each_y * 0);
@@ -190,6 +207,36 @@ void TitleState::Update() {
   if (m_skip_next_mouse_up) {
     mouse.released.left = false;
     m_skip_next_mouse_up = false;
+  }
+
+  m_home_button.Update(mouse);
+  if (IsKeyPressed(KeyHome) || m_home_button.Hit()) {
+    m_profile.Close();
+
+    if (m_state.midi_out)
+      m_state.midi_out->Reset();
+
+    ChangeState(new SongLibState(m_state, true));
+    return;
+  }
+
+  const bool profile_was_open = m_profile.IsOpen();
+  m_profile.Update(mouse);
+
+  if (m_profile.IsOpen() || profile_was_open) {
+
+    if (!profile_was_open && m_state.midi_out) {
+      m_state.midi_out->Reset();
+      m_output_tile->TurnOffPreview();
+    }
+
+    if (m_profile.IsOpen()) {
+      if (IsKeyPressed(KeyEscape)) m_profile.OnEscape();
+      else if (IsKeyPressed(KeyEnter)) m_profile.OnEnter();
+      if (IsKeyPressed(KeyLeft)) m_profile.TurnPage(-1);
+      if (IsKeyPressed(KeyRight)) m_profile.TurnPage(1);
+    }
+    return;
   }
 
   const bool list_was_open = m_appearance.IsFontListOpen();
@@ -371,7 +418,10 @@ void TitleState::Update() {
      return;
    }
 
-   m_tooltip = m_appearance.Tooltip();
+   m_tooltip = m_profile.Tooltip().empty() ? m_appearance.Tooltip() : m_profile.Tooltip();
+
+   if (m_home_button.Hovering())
+     m_tooltip = "Go to the song library.";
 
    if (m_back_button.hovering)
      m_tooltip = "Click to exit Linthesia.";
@@ -432,8 +482,15 @@ void TitleState::PlayDevicePreview(microseconds_t delta_microseconds) {
 
 void TitleState::Draw(Renderer &renderer) const {
 
+  if (m_profile.IsOpen()) {
+    m_profile.DrawList(renderer);
+    m_home_button.Draw(renderer);
+    return;
+  }
+
   if (m_appearance.IsFontListOpen()) {
     m_appearance.DrawFontList(renderer);
+    m_home_button.Draw(renderer);
     return;
   }
 
@@ -447,7 +504,8 @@ void TitleState::Draw(Renderer &renderer) const {
 
   renderer.SetColor(White);
   renderer.DrawTga(GetTexture(TitleLogo), left, TitleY);
-  renderer.DrawTga(GetTexture(GameMusicThemes), left+3, TitleY + (compress_height ? 120 : 150) );
+  if (HasCredits(GetStateHeight()))
+    renderer.DrawTga(GetTexture(GameMusicThemes), left+3, TitleY + (compress_height ? 120 : 150) );
 
   TextWriter version(Layout::ScreenMarginX,
                      GetStateHeight() - Layout::ScreenMarginY - Layout::SmallFontSize * 2,
@@ -463,6 +521,8 @@ void TitleState::Draw(Renderer &renderer) const {
   Layout::DrawButton(renderer, m_back_button, GetTexture(ButtonExit));
 
   m_appearance.Draw(renderer);
+  m_profile.Draw(renderer);
+  m_home_button.Draw(renderer);
 
   m_output_tile->Draw(renderer);
   m_input_tile->Draw(renderer);

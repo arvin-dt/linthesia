@@ -118,6 +118,10 @@ Midi Midi::ReadFromStream(istream &stream) {
   if (in_smpte)
     throw MidiError(MidiError_SMTPETimingNotImplemented);
 
+  // Times couldn't be calculated
+  if (time_division == 0)
+    throw MidiError(MidiError_BadHeaderSize);
+
   // We ignore the possibility of SMPTE timing, so we can
   // use the time division value directly as PPQN.
   unsigned short pulses_per_quarter_note = time_division;
@@ -154,8 +158,11 @@ Midi Midi::ReadFromStream(istream &stream) {
 
    m.m_initialized = true;
 
-   // Just grab the end of the last note to find out how long the song is
-   m.m_microsecond_base_song_length = m.m_translated_notes.rbegin()->end;
+
+   // Find out when the last note ends (it may not be the last to start)
+   m.m_microsecond_base_song_length = 0;
+   for (TranslatedNoteSet::const_iterator i = m.m_translated_notes.begin(); i != m.m_translated_notes.end(); ++i)
+     m.m_microsecond_base_song_length = max(m.m_microsecond_base_song_length, i->end);
 
    // Eat everything up until *just* before the first note event
    m.m_microsecond_dead_start_air = m.GetEventPulseInMicroseconds(m.FindFirstNotePulse(), pulses_per_quarter_note) - 1;

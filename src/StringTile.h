@@ -40,6 +40,11 @@ public:
     m_string = s;
   }
 
+  // Small text in the top corner
+  void SetDetail(const std::string &s) {
+    m_detail = s;
+  }
+
   void SetTitle(const std::string &s) {
     m_title = s;
   }
@@ -64,6 +69,7 @@ private:
 
   std::string m_string;
   std::string m_title;
+  std::string m_detail;
 
   ButtonState whole_tile;
 };

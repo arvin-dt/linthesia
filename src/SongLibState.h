@@ -8,6 +8,9 @@
 #include "SharedState.h"
 #include "GameState.h"
 #include "SongTile.h"
+#include "AppearancePanel.h"
+#include "ProfilePanel.h"
+#include "HomeButton.h"
 #include "CompatibleSystem.h"
 #include "FileSelector.h"
 #include "MenuLayout.h"
@@ -17,14 +20,13 @@
 #include <string>
 
 const int ColumnMargin = Layout::ScreenMarginX * 2;
-const int PagesButtonsY = 
-    Layout::ScreenMarginY + Layout::ScreenMarginY / 2 + 
-    SongTileHeight / 2 - Layout::ButtonHeight/2;
 
 class SongLibState : public GameState {
 
 public:
-    SongLibState(const SharedState &state): 
+    // home: start at the top, rather than in the last folder
+    SongLibState(const SharedState &state, bool home = false):
+    m_home(home),
     m_state(state){
     }
 
@@ -39,11 +41,18 @@ private:
     void UpdateSongTiles();
     void OpenTitleState(string path);
     void UpdateSongTilesPage();
+    void LoadNextDuration();
+    void PlaceControls();
 
     void GoUpDirectory();
 
     int ContentLeft();
     int ContentRight();
+
+    void GoHome();
+
+    const bool m_home;
+    HomeButton m_home_button;
 
     int m_page_count;
     int m_current_page;
@@ -61,7 +70,10 @@ private:
     std::vector<SongTile> m_song_tiles;
 
     SharedState m_state;
-    bool m_skip_next_mouse_up;
+    bool m_skip_next_mouse_up = false;
+
+    AppearancePanel m_appearance;
+    ProfilePanel m_profile;
 };
 
 #endif // __SONGLIB_STATE_H

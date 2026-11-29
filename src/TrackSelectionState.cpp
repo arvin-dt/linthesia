@@ -7,6 +7,7 @@
 // See COPYING for license information
 
 #include "TrackSelectionState.h"
+#include "SongLibState.h"
 
 #include "TitleState.h"
 #include "PlayingState.h"
@@ -217,6 +218,17 @@ void TrackSelectionState::Update() {
   m_continue_button.Update(MouseInfo(Mouse()));
   m_back_button.Update(MouseInfo(Mouse()));
 
+  m_home_button.Update(MouseInfo(Mouse()));
+  if (IsKeyPressed(KeyHome) || m_home_button.Hit()) {
+
+    if (m_state.midi_out)
+      m_state.midi_out->Reset();
+
+    m_state.track_properties = BuildTrackProperties();
+    ChangeState(new SongLibState(m_state, true));
+    return;
+  }
+
   if (IsKeyPressed(KeyEscape) || m_back_button.hit) {
 
     if (m_state.midi_out)
@@ -304,6 +316,9 @@ void TrackSelectionState::Update() {
   }
 
   m_tooltip = "";
+
+  if (m_home_button.Hovering())
+    m_tooltip = "Go to the song library.                                                   ";
 
   if (m_back_button.hovering)
     m_tooltip = "Click to return to the title screen.                                      ";
@@ -456,6 +471,8 @@ void TrackSelectionState::PlayTrackPreview(microseconds_t delta_microseconds) {
 }
 
 void TrackSelectionState::Draw(Renderer &renderer) const {
+
+  m_home_button.Draw(renderer);
 
   Layout::DrawTitle(renderer, "Apply parameters to all tracks");
   Layout::DrawHorizontalRule(renderer, GetStateWidth(), Layout::ScreenMarginY);

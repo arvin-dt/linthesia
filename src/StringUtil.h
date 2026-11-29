@@ -8,6 +8,7 @@
 
 #ifndef __STRING_UTIL_H
 #define __STRING_UTIL_H
+#include <iomanip>
 
 // Handy string macros
 #ifndef STRING
@@ -67,5 +68,20 @@ private:
   Widen& operator= (const Widen&);
 
 };
+
+// Running time as m:ss (or h:mm:ss), rounded to the nearest second
+inline std::string FormatDuration(long long microseconds) {
+  const long long seconds = (microseconds + 500000) / 1000000;
+  const long long minutes = seconds / 60;
+
+  std::ostringstream out;
+  out << std::setfill('0');
+  if (minutes >= 60)
+    out << minutes / 60 << ":" << std::setw(2) << minutes % 60;
+  else
+    out << minutes;
+  out << ":" << std::setw(2) << seconds % 60;
+  return out.str();
+}
 
 #endif // __STRING_UTIL_H

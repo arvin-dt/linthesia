@@ -44,6 +44,9 @@ public:
     return *this;
   }
 
+  // How wide text will be in the default font, in logical units
+  static int Width(const std::string &text, int size);
+
   // Allow manipulators
   TextWriter& operator<<(TextWriter& (__cdecl *_Pfn)(TextWriter&)) {
     (*_Pfn)(*(TextWriter *)this);

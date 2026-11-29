@@ -3,7 +3,7 @@
 // Linthesia
 
 #include "SongTile.h"
-#include "TextWriter.h"
+#include "TileIcons.h"
 #include "Renderer.h"
 #include "Tga.h"
 
@@ -32,9 +32,15 @@ void SongTile::Draw(Renderer &renderer) const {
   renderer.SetColor(whole_tile.hovering ? hover : no_hover);
   renderer.DrawTga(m_frame_graphics, 0, 0);
 
-  // Draw mode text
-  TextWriter title(44, 49, renderer, false, Layout::ButtonFontSize);
-  title << m_name.c_str();
+  if (m_dir)
+    TileIcons::DrawFolder(renderer, 20, 23);
+  else
+    TileIcons::DrawNote(renderer, 20, 23);
+
+  // Folders have no duration, so their names get all the space
+  const int DurationWidth = 60;
+  TileIcons::DrawName(renderer, 72, 40, SongTileWidth - 72 - 20 - (m_dir ? 0 : DurationWidth), m_name);
+  TileIcons::DrawTextRight(renderer, SongTileWidth - 20, 40, m_duration);
 
   renderer.ResetOffset();
 }

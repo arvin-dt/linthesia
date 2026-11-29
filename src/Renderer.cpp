@@ -142,6 +142,15 @@ void Renderer::DrawQuad(int x, int y, int w, int h) {
   glEnd();
 }
 
+void Renderer::DrawPolygon(const std::vector<std::pair<float, float> > &points) {
+  SelectTexture(0);
+
+  glBegin(GL_POLYGON);
+  for (size_t i = 0; i < points.size(); ++i)
+    glVertex2f(points[i].first + m_xoffset, points[i].second + m_yoffset);
+  glEnd();
+}
+
 void Renderer::DrawTga(const Tga *tga, int x, int y) const {
   DrawTga(tga, x, y, (int)tga->GetWidth(), (int)tga->GetHeight(), 0, 0);
 }

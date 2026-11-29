@@ -97,6 +97,18 @@ TextWriter::TextWriter(int in_x, int in_y, Renderer &in_renderer,
 }
 
 
+int TextWriter::Width(const string &text, int size) {
+  string fontname = Appearance::GetFont().path;
+  if (fontname.empty())
+    fontname = "FreeSans.ttf";
+
+  // Measured like it's drawn
+  const double scale = Compatible::GetUIScale();
+  int w = 0;
+  TTF_SizeText(get_font(max(1, static_cast<int>(lround(size * scale))), fontname), text.c_str(), &w, nullptr);
+  return static_cast<int>(ceil(w / scale));
+}
+
 int TextWriter::get_point_size() {
   return point_size;
 }

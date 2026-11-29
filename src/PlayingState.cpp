@@ -7,6 +7,7 @@
 // See COPYING for license information
 
 #include "PlayingState.h"
+#include "SongLibState.h"
 #include "Appearance.h"
 #include "TrackSelectionState.h"
 #include "StatsState.h"
@@ -15,6 +16,7 @@
 #include "CompatibleSystem.h"
 
 #include <stdio.h>
+#include <ctime>
 #include <string>
 #include <iomanip>
 
@@ -90,6 +92,111 @@ void PlayingState::ResetSong() {
   m_should_retry = false;
   m_should_wait_after_retry = false;
   m_retry_start = m_state.midi->GetNextBarInMicroseconds(-1000000000);
+
+  StartAttempt();
+}
+
+PlayingState *PlayingState::s_active = 0;
+
+void PlayingState::SaveActive() {
+  if (s_active)
+    s_active->SaveAttempt();
+}
+
+void PlayingState::StartAttempt() {
+  Attempt a;
+  a.song_id = Progress::SongId(m_state.midi->Notes());
+  a.song_title = m_state.song_title;
+  a.started_at = static_cast<long long>(time(0));
+
+  bool left = false, right = false, unknown = false, learning = false, you_play = false;
+  for (size_t i = 0; i < m_state.track_properties.size(); ++i) {
+    const MidiTrack &track = m_state.midi->Tracks()[i];
+    if (!isUserPlayableTrack(i) || !track.hasNotes())
+      continue;
+
+    left |= (track.Hand() == HandLeft);
+    right |= (track.Hand() == HandRight);
+    unknown |= (track.Hand() == HandUnknown);
+    (isLearningTrack(i) ? learning : you_play) = true;
+    a.tracks += (a.tracks.empty() ? "" : ",") + STRING(i);
+  }
+
+  a.hand = unknown ? "unknown" : (left && right) ? "both" : left ? "left" : "right";
+  a.mode = (learning && you_play) ? "mixed" : learning ? "learning" : "you-play";
+
+  for (TranslatedNoteSet::const_iterator i = m_notes.begin(); i != m_notes.end(); ++i)
+    if (i->state == UserPlayable)
+      a.notes_total++;
+
+  m_recorder.Start(a);
+  m_attempt_saved = false;
+  m_furthest_position = m_state.midi->GetSongPositionInMicroseconds();
+  s_active = this;
+}
+
+void PlayingState::SaveAttempt() {
+  if (m_attempt_saved)
+    return;
+
+  m_attempt_saved = true;
+  if (s_active == this)
+    s_active = 0;
+
+  Attempt a = m_recorder.Get();
+  a.completed = (a.notes_total > 0 && a.Played() == a.notes_total);
+  m_state.stats.attempt = a;
+
+  // Looking at a song without touching the keys isn't an attempt
+  if (m_state.midi_in && a.notes_total > 0 && m_state.stats.total_notes_user_pressed > 0)
+    m_state.stats.saved = Progress::Save(a);
+}
+
+bool PlayingState::isLearningTrack(size_t track_id) const {
+  const Track::Mode mode = m_state.track_properties[track_id].mode;
+  return mode == Track::ModeLearning || mode == Track::ModeLearningSilently;
+}
+
+bool PlayingState::isReplaying() const {
+  return m_state.midi->GetSongPositionInMicroseconds() < m_furthest_position;
+}
+
+void PlayingState::recordHit(const TranslatedNote &note) {
+
+  // How far from the exact time, as felt by the user: the song
+  // doesn't advance while it waits, and may not run at full speed
+  const microseconds_t cur_time = m_state.midi->GetSongPositionInMicroseconds();
+  const long long offset = static_cast<long long>(cur_time - note.start) * 100 /
+                           max(1, m_state.song_speed) + m_wait_time;
+
+  if (!m_recorder.Hit(note, isLearningTrack(note.track_id), offset, m_state.song_speed))
+    return;
+
+  m_state.stats.notes_user_could_have_played++;
+  m_state.stats.notes_user_actually_played++;
+  m_state.stats.speed_integral += m_state.song_speed;
+
+  const static double NoteValue = 100.0;
+  m_state.stats.score += NoteValue * CalculateScoreMultiplier() * (m_state.song_speed / 100.0);
+}
+
+void PlayingState::recordWrong() {
+
+  // The notes that should have been pressed instead:
+  // the first Learning ones that can be played now
+  const microseconds_t cur_time = m_state.midi->GetSongPositionInMicroseconds();
+  const microseconds_t half_window = KeyboardDisplay::NoteWindowLength / 2;
+
+  vector<TranslatedNote> expected;
+  for (TranslatedNoteSet::const_iterator i = m_notes.begin(); i != m_notes.end(); ++i) {
+    if (i->start - half_window > cur_time || (!expected.empty() && i->start != expected[0].start))
+      break;
+
+    if (i->state == UserPlayable && i->start + half_window > cur_time && isLearningTrack(i->track_id))
+      expected.push_back(*i);
+  }
+
+  m_recorder.Wrong(expected, isReplaying());
 }
 
 PlayingState::PlayingState(const SharedState &state) :
@@ -159,6 +266,9 @@ void PlayingState::Finish()
 }
 
 PlayingState::~PlayingState() {
+  if (s_active == this)
+    s_active = 0;
+
   Compatible::ShowMouseCursor();
 }
 
@@ -367,13 +477,7 @@ void PlayingState::Listen() {
         m_state.midi_out->Write(ev);
 
       // Adjust our statistics
-      const static double NoteValue = 100.0;
-      m_state.stats.score += NoteValue * CalculateScoreMultiplier() * (m_state.song_speed / 100.0);
-
-      m_state.stats.notes_user_could_have_played++;
-      m_state.stats.speed_integral += m_state.song_speed;
-
-      m_state.stats.notes_user_actually_played++;
+      recordHit(*closest_match);
       m_current_combo++;
       m_state.stats.longest_combo = max(m_current_combo, m_state.stats.longest_combo);
 
@@ -382,6 +486,21 @@ void PlayingState::Listen() {
 
       m_notes.erase(closest_match);
       m_notes.insert(replacement);
+
+      // When both hands have the same note at the same time, one press
+      // plays both. Otherwise the other one could only be missed.
+      vector<TranslatedNote> twins;
+      for (TranslatedNoteSet::iterator i = m_notes.begin(); i != m_notes.end() && i->start <= replacement.start; ++i) {
+        if (i->start == replacement.start && i->note_id == replacement.note_id && i->state == UserPlayable)
+          twins.push_back(*i);
+      }
+
+      for (size_t i = 0; i < twins.size(); ++i) {
+        recordHit(twins[i]);
+        m_notes.erase(twins[i]);
+        twins[i].state = UserHit;
+        m_notes.insert(twins[i]);
+      }
     }
 
     else {
@@ -407,8 +526,10 @@ void PlayingState::Listen() {
         if (m_state.midi_out && mode != Track::ModeYouPlaySilently && mode != Track::ModeLearningSilently)
           m_state.midi_out->Write(ev);
       }
-      else
+      else {
         m_state.stats.stray_notes++;
+        recordWrong();
+      }
     }
 
     m_state.stats.total_notes_user_pressed++;
@@ -428,7 +549,35 @@ void PlayingState::Resize() {
     m_keyboard = new KeyboardDisplay(m_state.keyboard, GetStateWidth() - Layout::ScreenMarginX*2, CalcKeyboardHeight());
 }
 
+void PlayingState::updateCursor() {
+  const static microseconds_t HideAfter = 2000000;
+  const MouseInfo &mouse = Mouse();
+
+  const bool moved = m_cursor_known && (mouse.x != m_cursor_x || mouse.y != m_cursor_y);
+  m_cursor_known = true;
+  m_cursor_x = mouse.x;
+  m_cursor_y = mouse.y;
+
+  m_cursor_idle = moved ? 0 : m_cursor_idle + static_cast<microseconds_t>(GetDeltaMicroseconds());
+
+  // Don't take the button away from under the cursor
+  const bool visible = moved || (m_cursor_visible && (m_cursor_idle < HideAfter || m_home_button.Hovering()));
+  if (visible != m_cursor_visible) {
+    m_cursor_visible = visible;
+
+    if (visible)
+      Compatible::ShowMouseCursor();
+    else
+      Compatible::HideMouseCursor();
+  }
+
+  if (m_cursor_visible)
+    m_home_button.Update(mouse);
+}
+
 void PlayingState::Update() {
+  updateCursor();
+
 
   // Calculate how visible the title bar should be
   const static double fade_in_ms = 350.0;
@@ -476,7 +625,11 @@ void PlayingState::Update() {
       // Let backing notes ring through a short hesitation, but
       // don't leave them hanging during a long wait.
       const static microseconds_t MaxBackingRing = 1000000;
-      m_wait_time += static_cast<microseconds_t>(GetDeltaMicroseconds());
+      if (!m_paused) {
+        const microseconds_t waited = static_cast<microseconds_t>(GetDeltaMicroseconds());
+        m_wait_time += waited;
+        m_recorder.Wait(waited, isReplaying());
+      }
       if (m_wait_time >= MaxBackingRing)
         silenceBackingNotes();
     }
@@ -488,6 +641,8 @@ void PlayingState::Update() {
 
   microseconds_t cur_time = m_state.midi->GetSongPositionInMicroseconds();
 
+  m_furthest_position = max(m_furthest_position, cur_time);
+
   // Delete notes that are finished playing (and are no longer available to hit)
   TranslatedNoteSet::iterator i = m_notes.begin();
   while (i != m_notes.end()) {
@@ -498,6 +653,12 @@ void PlayingState::Update() {
     if (m_state.midi_in && note->state == UserPlayable && window_end <= cur_time){
       TranslatedNote note_copy = *note;
       note_copy.state = UserMissed;
+
+      // Counted right away, since a retry may come before the note ends
+      if (m_recorder.Miss(note_copy, m_state.song_speed)) {
+        m_state.stats.notes_user_could_have_played++;
+        m_state.stats.speed_integral += m_state.song_speed;
+      }
 
       m_notes.erase(note);
       m_notes.insert(note_copy);
@@ -520,9 +681,6 @@ void PlayingState::Update() {
       if (note->state == UserMissed) {
         // They missed a note, reset the combo counter
         m_current_combo = 0;
-
-        m_state.stats.notes_user_could_have_played++;
-        m_state.stats.speed_integral += m_state.song_speed;
       }
 
       TranslatedNote history_note = *note;
@@ -583,6 +741,7 @@ void PlayingState::Update() {
     microseconds_t new_time = cur_time + 5000000;
     m_state.midi->GoTo(new_time);
     m_required_notes.clear();
+    m_wait_time = 0;
     m_state.midi_out->Reset();
     m_keyboard->ResetActiveKeys();
     m_notes = m_state.midi->Notes();
@@ -599,6 +758,7 @@ void PlayingState::Update() {
     microseconds_t new_time = cur_time - 5000000;
     m_state.midi->GoTo(new_time);
     m_required_notes.clear();
+    m_wait_time = 0;
     m_state.midi_out->Reset();
     m_keyboard->ResetActiveKeys();
     m_notes = m_state.midi->Notes();
@@ -637,6 +797,7 @@ void PlayingState::Update() {
         // Retry
         m_state.midi->GoTo(new_time);
         m_required_notes.clear();
+    m_wait_time = 0;
         m_pressed_notes.clear();
         m_state.midi_out->Reset();
         m_keyboard->ResetActiveKeys();
@@ -678,7 +839,22 @@ void PlayingState::Update() {
     m_state.dpms_thread->pauseScreensaver(!m_any_learning_track && !m_paused);
   }
 
+  if (IsKeyPressed(KeyHome) || (m_cursor_visible && m_home_button.Hit())) {
+    SaveAttempt();
+
+    if (m_state.midi_out)
+      m_state.midi_out->Reset();
+
+    if (m_state.midi_in)
+      m_state.midi_in->Reset();
+
+    ChangeState(new SongLibState(m_state, true));
+    return;
+  }
+
   if (IsKeyPressed(KeyEscape)) {
+    SaveAttempt();
+
     if (m_state.midi_out)
       m_state.midi_out->Reset();
 
@@ -690,6 +866,8 @@ void PlayingState::Update() {
   }
 
   if (m_state.midi->IsSongOver()) {
+    SaveAttempt();
+
     if (m_state.midi_out)
       m_state.midi_out->Reset();
 
@@ -850,6 +1028,9 @@ void PlayingState::Draw(Renderer &renderer) const {
     TextWriter combo_text(combo_x, combo_y, renderer, true, combo_font_size);
     combo_text.keep_colors() << STRING(m_current_combo << " Combo!");
   }
+
+  if (m_cursor_visible)
+    m_home_button.Draw(renderer);
 }
 
 

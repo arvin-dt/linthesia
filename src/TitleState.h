@@ -11,12 +11,14 @@
 
 #include "SharedState.h"
 #include "GameState.h"
+#include "HomeButton.h"
 #include "MenuLayout.h"
 #include "libmidi/MidiTypes.h"
 #include "DeviceTile.h"
 #include "StringTile.h"
 #include "EnumTile.h"
 #include "AppearancePanel.h"
+#include "ProfilePanel.h"
 
 
 // class Midi;
@@ -54,6 +56,7 @@ private:
   ButtonState m_back_button;
 
   SharedState m_state;
+  HomeButton m_home_button;
 
   std::string m_last_input_note_name;
   std::string m_tooltip;
@@ -65,6 +68,7 @@ private:
   StringTile *m_file_tile;
 
   AppearancePanel m_appearance;
+  ProfilePanel m_profile;
 
   bool m_skip_next_mouse_up;
 };

@@ -7,6 +7,7 @@
 // See COPYING for license information
 
 #include "StatsState.h"
+#include "SongLibState.h"
 #include "TrackSelectionState.h"
 #include "PlayingState.h"
 #include "Renderer.h"
@@ -43,6 +44,12 @@ void StatsState::Update() {
   m_continue_button.Update(mouse);
   m_back_button.Update(mouse);
 
+  m_home_button.Update(mouse);
+  if (IsKeyPressed(KeyHome) || m_home_button.Hit()) {
+    ChangeState(new SongLibState(m_state, true));
+    return;
+  }
+
   if (IsKeyPressed(KeyEscape) || m_back_button.hit) {
     ChangeState(new TrackSelectionState(m_state));
     return;
@@ -54,6 +61,9 @@ void StatsState::Update() {
   }
 
   m_tooltip = "";
+  if (m_home_button.Hovering())
+    m_tooltip = "Go to the song library.";
+
   if (m_back_button.hovering)
     m_tooltip = "Return to the track selection screen.";
 
@@ -63,19 +73,13 @@ void StatsState::Update() {
 
 void StatsState::Draw(Renderer &renderer) const {
 
-  const bool ConstrainedHeight = (GetStateHeight() < 720);
-
-  int left = GetStateWidth() / 2 + 40;
-  const int InstructionsY = ConstrainedHeight ? 120 : 263;
-
+  renderer.ForceTexture(0);
   renderer.SetColor(White);
-  renderer.DrawTga(GetTexture(StatsText), left - 270, InstructionsY - 113);
 
-  if (!ConstrainedHeight) {
-    Layout::DrawTitle(renderer, m_state.song_title);
-    Layout::DrawHorizontalRule(renderer, GetStateWidth(), Layout::ScreenMarginY);
-  }
+  m_home_button.Draw(renderer);
 
+  Layout::DrawTitle(renderer, m_state.song_title);
+  Layout::DrawHorizontalRule(renderer, GetStateWidth(), Layout::ScreenMarginY);
   Layout::DrawHorizontalRule(renderer, GetStateWidth(), GetStateHeight() - Layout::ScreenMarginY);
 
   Layout::DrawButton(renderer, m_continue_button, GetTexture(ButtonRetrySong));
@@ -85,7 +89,8 @@ void StatsState::Draw(Renderer &renderer) const {
 
   double hit_percent = 0.0;
   if (s.notes_user_could_have_played > 0) {
-    hit_percent = 100.0 * (s.notes_user_actually_played / (s.notes_user_could_have_played * 1.0));
+    // In Learning, a note only counts if no wrong key was pressed first
+    hit_percent = 100.0 * (s.attempt.notes_correct / (s.notes_user_could_have_played * 1.0));
   }
 
   string grade = "F";
@@ -104,10 +109,6 @@ void StatsState::Draw(Renderer &renderer) const {
   if (hit_percent >= 99) grade = "A++";
   if (hit_percent >= 100) grade = "A+++";
 
-  int stray_percent = 0;
-  if (s.total_notes_user_pressed > 0)
-    stray_percent = static_cast<int>((100.0 * s.stray_notes) / s.total_notes_user_pressed);
-
   int average_speed = 0;
   if (s.notes_user_could_have_played > 0)
     average_speed = s.speed_integral / s.notes_user_could_have_played;
@@ -118,27 +119,63 @@ void StatsState::Draw(Renderer &renderer) const {
   const double g = max(0.0, 1 - (((p-  1)*4)*((p-  1)*4)));
   const double b = max(0.0, 1 - (((p-.75)*5)*((p-.75)*5)));
 
-  const SDL_Color c = Renderer::ToColor(int(r*0xFF), int(g*0xFF), int(b*0xFF));
+  // Text colors have red and blue swapped (see TextWriter.cpp)
+  const SDL_Color grade_color = Renderer::ToColor(int(b*0xFF), int(g*0xFF), int(r*0xFF));
 
-  TextWriter grade_text(left - 5, InstructionsY - 15, renderer, false, 100);
-  grade_text << Text(grade, c);
+  const Attempt &a = s.attempt;
 
-  TextWriter score(left, InstructionsY + 112, renderer, false, 28);
-  score << STRING(static_cast<int>(s.score));
+  string timing = "-", timing_error = "-";
+  if (a.notes_hit > 0) {
+    timing = STRING(a.on_time << " on time, " << a.early << " early, " << a.late << " late");
+    timing_error = STRING(a.timing_error_us / a.notes_hit / 1000 << " ms");
+  }
 
-  TextWriter speed(left, InstructionsY + 147, renderer, false, 28);
-  speed << STRING(average_speed << " %");
+  string wrong = STRING(a.wrong_presses);
+  if (a.replay_wrong > 0)
+    wrong += STRING("  (+ " << a.replay_wrong << " in repeats)");
 
-  TextWriter good(left, InstructionsY + 218, renderer, false, 28);
-  good << STRING(s.notes_user_actually_played << " / " <<
-                 s.notes_user_could_have_played << "  (" <<
-                 static_cast<int>(hit_percent) << " %" << ")");
+  string saved = "Saved";
+  if (!s.saved)
+    saved = (s.total_notes_user_pressed == 0) ? "Not saved (no keys pressed)" : "Not saved (no database)";
 
-  TextWriter stray(left, InstructionsY + 255, renderer, false, 28);
-  stray << STRING(s.stray_notes << "  (" << stray_percent << " %" << ")");
+  vector<pair<string, string> > rows;
+  rows.push_back(make_pair("Score", STRING(static_cast<int>(s.score))));
+  rows.push_back(make_pair("Average speed", STRING(average_speed << " %")));
+  rows.push_back(make_pair("Good notes", STRING(a.notes_correct << " / " << s.notes_user_could_have_played <<
+                                               "  (" << static_cast<int>(hit_percent) << " %)")));
+  rows.push_back(make_pair("Wrong notes", wrong));
+  rows.push_back(make_pair("Longest combo", STRING(s.longest_combo)));
+  rows.push_back(make_pair("Timing", timing));
+  rows.push_back(make_pair("Average timing error", timing_error));
+  rows.push_back(make_pair("Waited for you", STRING(fixed << setprecision(1) << a.wait_us / 1000000.0 << " s")));
+  rows.push_back(make_pair("Progress", saved));
 
-  TextWriter combo(left, InstructionsY + 323, renderer, false, 28);
-  combo << STRING(s.longest_combo);
+  // One table, between the two rules whatever the window size. The
+  // grade is the first row, twice as tall as the others.
+  const int top = Layout::ScreenMarginY + 16;
+  const int available = GetStateHeight() - Layout::ScreenMarginY - 16 - top;
+  const int row_count = static_cast<int>(rows.size());
+  const int row_height = min(44, available / (row_count + 2));
+  const int font_size = min(20, row_height * 5 / 9);
+  const int grade_size = font_size * 2;
+
+  const int label_x = GetStateWidth() / 2 - 250;
+  const int value_x = GetStateWidth() / 2;
+  int y = top + (available - row_height * (row_count + 2)) / 2;
+
+  TextWriter grade_label(label_x, y + row_height - font_size * 2 / 3, renderer, false, font_size);
+  grade_label << Text("Grade", Gray);
+  TextWriter grade_text(value_x, y + row_height - grade_size * 2 / 3, renderer, false, grade_size);
+  grade_text << Text(grade, grade_color);
+  y += row_height * 2;
+
+  for (int i = 0; i < row_count; ++i) {
+    TextWriter label(label_x, y, renderer, false, font_size);
+    label << Text(rows[i].first, Gray);
+    TextWriter value(value_x, y, renderer, false, font_size);
+    value << rows[i].second;
+    y += row_height;
+  }
 
   TextWriter tooltip(GetStateWidth() / 2,
                      GetStateHeight() - Layout::ScreenMarginY/2 - Layout::TitleFontSize/2,

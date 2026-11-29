@@ -11,6 +11,7 @@
 
 #include "SharedState.h"
 #include "GameState.h"
+#include "HomeButton.h"
 #include "TrackTile.h"
 #include "libmidi/MidiTypes.h"
 #include "MidiComm.h"
@@ -60,6 +61,7 @@ private:
   std::vector<TrackTile> m_track_tiles;
 
   SharedState m_state;
+  HomeButton m_home_button;
 };
 
 #endif // __TRACKSELECTION_STATE_H

@@ -7,7 +7,7 @@
 // See COPYING for license information
 
 #include "StringTile.h"
-#include "TextWriter.h"
+#include "TileIcons.h"
 #include "Renderer.h"
 
 StringTile::StringTile(int x, int y, Tga *graphics) :
@@ -30,8 +30,9 @@ void StringTile::Draw(Renderer &renderer) const {
   renderer.SetColor(whole_tile.hovering ? hover : no_hover);
   renderer.DrawTga(m_graphics, 0, 0);
 
-  TextWriter text(20, 46, renderer, false, 14);
-  text << m_string;
+  TileIcons::DrawNote(renderer, 20, 23);
+  TileIcons::DrawName(renderer, 72, 40, StringTileWidth - 72 - 20 - 140, m_string);
+  TileIcons::DrawTextRight(renderer, StringTileWidth - 20, 40, m_detail);
 
   renderer.ResetOffset();
 }

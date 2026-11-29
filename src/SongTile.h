@@ -18,7 +18,7 @@ public:
   SongTile(int x, int y, string path, string title, bool dir, Tga *frame_graphics);
 
   void Update(const MouseInfo &translated_mouse);
-  void Draw(Renderer &renderer) const;
+  void Draw(Renderer &renderer, bool sample_playing) const;
 
   int GetX() const {
     return m_x;
@@ -58,6 +58,11 @@ public:
     return m_visible && !m_dir && !m_duration_known;
   }
 
+  // Plays the first few seconds. Only songs have it.
+  const ButtonState ButtonSample() const {
+    return button_sample;
+  }
+
   string GetPath() const {
       return m_path;
   }
@@ -92,6 +97,7 @@ private:
   Tga *m_frame_graphics;
 
   ButtonState whole_tile;
+  ButtonState button_sample;
 
 };
 

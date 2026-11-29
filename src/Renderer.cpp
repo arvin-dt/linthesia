@@ -48,7 +48,7 @@ SDL_Color Renderer::ToColor(int r, int g, int b, int a) {
   return c;
 }
 
-void Renderer::SetVSyncInterval(int interval) {
+void Renderer::SetVSyncInterval(int /* interval */) {
 // #ifdef WIN32
 
 //    const char *extensions = reinterpret_cast<const char*>(static_cast<const unsigned char*>(glGetString( GL_EXTENSIONS )));
@@ -74,6 +74,7 @@ void Renderer::SetVSyncInterval(int interval) {
 
 // X
 /*
+  static bool m_vsync_initialized = false;
   if (!m_vsync_initialized) {
     m_vsync_initialized = true;
     Display * x11_display = XOpenDisplay(0);

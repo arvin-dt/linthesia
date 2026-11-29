@@ -36,6 +36,68 @@ namespace Layout {
     renderer.SetColor(White);
   }
 
+  ButtonState BottomLeft(int index, int state_height) {
+    return ButtonState(ScreenMarginX + index * (BottomButtonWidth + BottomButtonGap),
+                       state_height - ScreenMarginY/2 - BottomButtonHeight/2,
+                       BottomButtonWidth, BottomButtonHeight);
+  }
+
+  ButtonState BottomRight(int index, int state_width, int state_height) {
+    ButtonState b = BottomLeft(0, state_height);
+    b.x = state_width - ScreenMarginX - BottomButtonWidth - index * (BottomButtonWidth + BottomButtonGap);
+    return b;
+  }
+
+  void DrawFitted(Renderer &renderer, const string &text, int left, int right, int middle_y, int size) {
+    while (size > 9 && TextWriter::Width(text, size) > right - left)
+      --size;
+
+    TextWriter writer((left + right) / 2, middle_y - size * 2 / 3, renderer, true, size);
+    writer << text;
+  }
+
+  static SDL_Color Shade(int v) {
+    return Appearance::Map(Renderer::ToColor(v, v, v));
+  }
+
+  void DrawButtonBox(Renderer &renderer, const ButtonState &b, bool selected, bool enabled) {
+    renderer.ForceTexture(0);
+    renderer.SetColor(Shade(selected ? 0xF0 : enabled ? 0x38 : 0x40));
+    renderer.DrawQuad(b.x, b.y, b.w, b.h);
+    renderer.SetColor(Shade(!enabled ? 0x48 : b.hovering ? 0x70 : 0x50));
+    renderer.DrawQuad(b.x + 2, b.y + 2, b.w - 4, b.h - 4);
+    renderer.SetColor(White);
+  }
+
+  void DrawTextButton(Renderer &renderer, const ButtonState &b, const string &text, bool selected, bool enabled) {
+    DrawButtonBox(renderer, b, selected, enabled);
+
+    int size = 14;
+    while (size > 9 && TextWriter::Width(text, size) > b.w - 8)
+      --size;
+
+    TextWriter writer(b.x + b.w/2, b.y + b.h/2 - size * 2 / 3, renderer, true, size);
+    if (enabled)
+      writer << text;
+    else
+      writer << Text(text, Renderer::ToColor(0x78, 0x78, 0x78));
+  }
+
+  void DrawArrowButton(Renderer &renderer, const ButtonState &b, bool right) {
+    DrawButtonBox(renderer, b);
+
+    const float cx = b.x + b.w / 2.0f, cy = b.y + b.h / 2.0f;
+    const float side = right ? 1 : -1;
+    vector<pair<float, float> > p;
+    p.push_back(make_pair(cx - side * 4, cy - 7));
+    p.push_back(make_pair(cx + side * 6, cy));
+    p.push_back(make_pair(cx - side * 4, cy + 7));
+
+    renderer.SetColor(Shade(0xD8));
+    renderer.DrawPolygon(p);
+    renderer.SetColor(White);
+  }
+
   void DrawButton(Renderer &renderer, const ButtonState &button, const Tga *tga) {
 
     const static SDL_Color color = Renderer::ToColor(0xE0,0xE0,0xE0);

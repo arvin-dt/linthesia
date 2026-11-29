@@ -35,10 +35,14 @@ public:
     m_state(state),
     m_output_tile(0),
     m_input_tile(0),
-    m_file_tile(0),
     m_keyboard_size_tile(nullptr),
+    m_file_tile(0),
     m_skip_next_mouse_up(false) {
   }
+
+  // The output that was used the last time, or else the first one.
+  // Null if there is none, or if the user turned it off.
+  static MidiCommOut *OpenLastOutput();
 
   ~TitleState();
 
@@ -55,6 +59,7 @@ private:
 
   ButtonState m_continue_button;
   ButtonState m_back_button;
+  ButtonState m_exit_button;
 
   SharedState m_state;
   FullscreenButton m_fullscreen;
@@ -73,6 +78,9 @@ private:
   ProfilePanel m_profile;
 
   bool m_skip_next_mouse_up;
+
+  // How much of the sample is left to play
+  microseconds_t m_sample_left = 0;
 };
 
 #endif // __TITLE_STATE_H

@@ -27,18 +27,6 @@ static SDL_Color Shade(int v) {
   return Appearance::Map(Renderer::ToColor(v, v, v));
 }
 
-static void DrawTextButton(Renderer &renderer, const ButtonState &b, const string &text, bool selected = false) {
-  renderer.ForceTexture(0);
-  renderer.SetColor(Shade(selected ? 0xF0 : 0x38));
-  renderer.DrawQuad(b.x, b.y, b.w, b.h);
-  renderer.SetColor(Shade(b.hovering ? 0x70 : 0x50));
-  renderer.DrawQuad(b.x + 2, b.y + 2, b.w - 4, b.h - 4);
-  renderer.SetColor(White);
-
-  TextWriter writer(b.x + b.w/2, b.y + b.h/2 - 9, renderer, true, 14);
-  writer << text;
-}
-
 static string Time(long long when, const char *format) {
   const time_t t = static_cast<time_t>(when);
   char text[64];
@@ -176,14 +164,13 @@ void ProgressState::TurnPage(int delta) {
 
 void ProgressState::Resize() {
   const int left = Layout::ScreenMarginX;
-  const int y = GetStateHeight() - Layout::ScreenMarginY/2 - 17;
 
   for (int i = 0; i < TabCount; ++i)
     m_tabs[i] = ButtonState(left + i * 128, TabsY, 120, 34);
 
-  m_back = ButtonState(left, y, 110, 34);
-  m_next = ButtonState(GetStateWidth() - left - 110, y, 110, 34);
-  m_prev = ButtonState(m_next.x - 118, y, 110, 34);
+  m_back = Layout::BottomLeft(0, GetStateHeight());
+  m_next = Layout::BottomRight(0, GetStateWidth(), GetStateHeight());
+  m_prev = Layout::BottomRight(1, GetStateWidth(), GetStateHeight());
 
   m_row_buttons.clear();
   for (int i = 0; i < RowsPerPage(); ++i)
@@ -379,19 +366,18 @@ void ProgressState::Draw(Renderer &renderer) const {
 
   const char *names[TabCount] = { "Overview", "Sessions", "Songs", "Drills" };
   for (int i = 0; i < TabCount; ++i)
-    DrawTextButton(renderer, m_tabs[i], names[i], i == m_tab);
+    Layout::DrawTextButton(renderer, m_tabs[i], names[i], i == m_tab);
 
   if (m_tab == Overview)
     DrawOverview(renderer);
   else
     DrawTable(renderer);
 
-  DrawTextButton(renderer, m_back, m_in_session ? "All sessions" : "Back");
-  if (m_tab != Overview && m_page > 0)
-    DrawTextButton(renderer, m_prev, "Previous");
-  if (m_tab != Overview && m_page + 1 < PageCount())
-    DrawTextButton(renderer, m_next, "Next");
+  Layout::DrawTextButton(renderer, m_back, "Back");
   if (m_tab != Overview && PageCount() > 1) {
+    Layout::DrawTextButton(renderer, m_prev, "Previous", false, m_page > 0);
+    Layout::DrawTextButton(renderer, m_next, "Next", false, m_page + 1 < PageCount());
+
     TextWriter page(GetStateWidth() / 2, m_next.y + 8, renderer, true, 14);
     page << Text(STRING("Page " << m_page + 1 << " of " << PageCount()), Gray);
   }

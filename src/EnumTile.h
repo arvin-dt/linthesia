@@ -35,7 +35,7 @@ class EnumTile
 {
 public:
 
-  EnumTile(int x, int y, EnumValue& value, std::string tile_title, Tga* button_graphics, Tga *frame_graphics);
+  EnumTile(int x, int y, EnumValue& value, std::string tile_title, Tga *frame_graphics);
 
   void Update(const MouseInfo &translated_mouse);
   void Draw(Renderer &renderer) const;
@@ -76,7 +76,6 @@ private:
   int m_x;
   int m_y;
 
-  Tga *m_button_graphics;
   Tga *m_frame_graphics;
 
   EnumValue& m_value;
@@ -88,7 +87,6 @@ private:
 
   std::string m_tile_title;
 
-  int LookupGraphic(TrackTileGraphic graphic, bool button_hovering) const;
 };
 
 #endif // __ENUM_TILE_H

@@ -20,8 +20,7 @@ namespace Header {
   const static int HomeX = LogoX + LogoWidth + 10;
   const static int ButtonY = 8;
   const static int ButtonHeight = 34;
-  const static int BackX = HomeX + 40 + 6;
-  const static int BackWidth = 60;
+  const static int TextX = HomeX + 40 + 6;
 
   void DrawLogo(Renderer &renderer, const Tga *logo);
 

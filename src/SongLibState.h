@@ -17,6 +17,7 @@
 #include "MenuLayout.h"
 #include <sqlite3.h>
 
+#include <memory>
 #include <vector>
 #include <string>
 
@@ -36,6 +37,7 @@ protected:
     virtual void Update();
     virtual void Resize();
     virtual void Draw(Renderer &renderer) const;
+    virtual void Finish() { StopSample(); }
 
 private:
 
@@ -44,6 +46,15 @@ private:
     void UpdateSongTilesPage();
     void LoadNextDuration();
     void PlaceControls();
+
+    void StartSample(const std::string &path);
+    void PlaySample(microseconds_t delta_microseconds);
+    void StopSample();
+
+    // The song whose sample is playing, if any
+    std::unique_ptr<Midi> m_sample;
+    std::string m_sample_path;
+    microseconds_t m_sample_left = 0;
 
     void GoUpDirectory();
 
@@ -70,9 +81,11 @@ private:
     int m_columns;
     int m_tiles_per_page;
 
-    ButtonState m_back_button;
+    ButtonState m_exit_button;
+    ButtonState m_song_button;
     ButtonState m_path_up_button;
     ButtonState m_progress_button;
+    ButtonState m_help_button;
     ButtonState m_next_page_button;
     ButtonState m_prev_page_button;
 

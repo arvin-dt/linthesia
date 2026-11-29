@@ -8,6 +8,7 @@
 
 #include "UserSettings.h"
 #include "StringUtil.h"
+#include <giomm/init.h>
 #include <giomm/settings.h>
 
 using namespace std;
@@ -21,6 +22,8 @@ namespace UserSetting {
     if (g_initialized) 
       return;
 
+    // Registers the wrapper types, which settings need
+    Gio::init();
     settings = Gio::Settings::create(SCHEMA, SCHEMA_PATH);
     g_initialized = true;
   }

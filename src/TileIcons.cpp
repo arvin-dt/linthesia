@@ -65,6 +65,100 @@ namespace TileIcons {
     renderer.SetColor(White);
   }
 
+  // A line with a thickness
+  static void Line(Renderer &renderer, float x1, float y1, float x2, float y2, float thickness) {
+    const float length = hypot(x2 - x1, y2 - y1);
+    const float dx = (y1 - y2) / length * thickness / 2, dy = (x2 - x1) / length * thickness / 2;
+    Quad(renderer, x1 + dx, y1 + dy, x2 + dx, y2 + dy, x2 - dx, y2 - dy, x1 - dx, y1 - dy);
+  }
+
+  // Crossed out, with a gap around the line
+  static void Slash(Renderer &renderer, float x, float y) {
+    renderer.SetColor(Shade(0x50));
+    Line(renderer, x + 1, y + 20, x + 23, y, 6);
+    renderer.SetColor(Shade(0xE8));
+    Line(renderer, x + 1, y + 20, x + 23, y, 2.2f);
+  }
+
+  static void Piano(Renderer &renderer, int x, int y) {
+    renderer.SetColor(Shade(0xD8));
+    for (int i = 0; i < 3; ++i)
+      renderer.DrawQuad(x + 1 + i * 8, y + 1, 7, 18);
+
+    renderer.SetColor(Shade(0x38));
+    renderer.DrawQuad(x + 6, y + 1, 5, 11);
+    renderer.DrawQuad(x + 14, y + 1, 5, 11);
+  }
+
+  // An open book
+  static void Book(Renderer &renderer, int x, int y) {
+    renderer.SetColor(Shade(0xD8));
+    Quad(renderer, x, y + 1, x + 11, y + 4, x + 11, y + 19, x, y + 16);
+    Quad(renderer, x + 24, y + 1, x + 13, y + 4, x + 13, y + 19, x + 24, y + 16);
+
+    renderer.SetColor(Shade(0x70));
+    for (int i = 0; i < 2; ++i) {
+      Line(renderer, x + 3, y + 6.5f + i * 4, x + 9, y + 8 + i * 4, 1.4f);
+      Line(renderer, x + 21, y + 6.5f + i * 4, x + 15, y + 8 + i * 4, 1.4f);
+    }
+  }
+
+  static void Eye(Renderer &renderer, int x, int y) {
+    Points p;
+    for (int i = 0; i <= 20; ++i)
+      p.push_back(make_pair(x + i * 1.2f, y + 10 - 8 * sin(float(M_PI) * i / 20)));
+    for (int i = 19; i > 0; --i)
+      p.push_back(make_pair(x + i * 1.2f, y + 10 + 8 * sin(float(M_PI) * i / 20)));
+
+    renderer.SetColor(Shade(0xD8));
+    renderer.DrawPolygon(p);
+    renderer.SetColor(Shade(0x38));
+    Ellipse(renderer, x + 12, y + 10, 4, 4, 0);
+  }
+
+  void DrawMode(Renderer &renderer, int x, int y, Track::Mode mode) {
+    switch (mode) {
+    case Track::ModePlayedAutomatically: {
+      Points p;
+      p.push_back(make_pair(x + 5.f, y + 1.f));
+      p.push_back(make_pair(x + 21.f, y + 10.f));
+      p.push_back(make_pair(x + 5.f, y + 19.f));
+      renderer.SetColor(Shade(0xD8));
+      renderer.DrawPolygon(p);
+      break;
+    }
+
+    case Track::ModeYouPlay:
+    case Track::ModeYouPlaySilently:
+      Piano(renderer, x, y);
+      break;
+
+    case Track::ModeLearning:
+    case Track::ModeLearningSilently:
+      Book(renderer, x, y);
+      break;
+
+    case Track::ModePlayedButHidden:
+      Eye(renderer, x, y);
+      break;
+
+    case Track::ModeNotPlayed:
+      renderer.SetColor(Shade(0xD8));
+      Line(renderer, x + 4, y + 2, x + 20, y + 18, 3.2f);
+      Line(renderer, x + 20, y + 2, x + 4, y + 18, 3.2f);
+      break;
+
+    case Track::ModeCount:
+      break;
+    }
+
+    if (mode == Track::ModeYouPlaySilently || mode == Track::ModeLearningSilently ||
+        mode == Track::ModePlayedButHidden)
+      Slash(renderer, x, y);
+
+    renderer.SetColor(White);
+  }
+
   void DrawName(Renderer &renderer, int x, int middle_y, int width, const string &name) {
     const int LargestSize = 24, SmallestSize = 16;
 

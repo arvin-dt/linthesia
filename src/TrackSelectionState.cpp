@@ -14,12 +14,54 @@
 #include "MenuLayout.h"
 #include "Renderer.h"
 #include "Textures.h"
+#include "TileIcons.h"
 
 #include "libmidi/Midi.h"
 #include "libmidi/MidiUtil.h"
 #include "MidiComm.h"
 
 using namespace std;
+
+// The row of buttons which set every track, and what's below of it
+const static int ApplyTitleY = Layout::ScreenMarginY + 10;
+const static int ApplyAllY = ApplyTitleY + 32;
+const static int ApplyAllHeight = 54;
+const static int ApplyAllGap = 8;
+const static int TracksRuleY = ApplyAllY + ApplyAllHeight + 46;
+const static int TracksY = TracksRuleY + 12;
+
+// In the order of Track::Mode
+const static char* ModeLabels[Track::ModeCount] = {
+  "Automatic",
+  "You Play",
+  "Play Silently",
+  "Learning",
+  "Learn Silently",
+  "Hidden",
+  "Not Played"
+};
+
+static string ModeTooltip(Track::Mode mode) {
+  switch (mode) {
+  case Track::ModeNotPlayed:
+    return "Track won't be played or shown during the game.";
+  case Track::ModePlayedAutomatically:
+    return "Track will be played automatically by the game.";
+  case Track::ModePlayedButHidden:
+    return "Track will be played automatically by the game, but also hidden from view.";
+  case Track::ModeYouPlay:
+    return "'You Play' means you want to play this track yourself.";
+  case Track::ModeYouPlaySilently:
+    return "Same as 'You Play', do not produce sounds from MIDI.";
+  case Track::ModeLearning:
+    return "Wait for you to play.";
+  case Track::ModeLearningSilently:
+    return "Wait for you to play, do not produce sounds from MIDI.";
+  case Track::ModeCount:
+    break;
+  }
+  return "";
+}
 
 TrackSelectionState::TrackSelectionState(const SharedState &state) :
   m_page_count(0),
@@ -45,45 +87,16 @@ void TrackSelectionState::Init() {
       track_count++;
   }
 
-  int w = (GetStateWidth() - 2 * Layout::ScreenMarginX-6*5)/7;
-  m_apply_all_not_played       = ButtonState(
-                                    Layout::ScreenMarginX,
-                                    112 - Layout::ButtonHeight/2,
-                                    w, Layout::ButtonHeight);
-  m_apply_all_played_auto      = ButtonState(
-                                    Layout::ScreenMarginX + w + 5,
-                                    112 - Layout::ButtonHeight/2,
-                                    w, Layout::ButtonHeight);
-  m_apply_all_you_play         = ButtonState(
-                                    Layout::ScreenMarginX + (w + 5) * 2,
-                                    112 - Layout::ButtonHeight/2,
-                                    w, Layout::ButtonHeight);
-  m_apply_all_you_play_silent  = ButtonState(
-                                    Layout::ScreenMarginX + (w + 5) * 3,
-                                    112 - Layout::ButtonHeight/2,
-                                    w, Layout::ButtonHeight);
-  m_apply_all_learning         = ButtonState(
-                                    Layout::ScreenMarginX + (w + 5) * 4,
-                                    112 - Layout::ButtonHeight/2,
-                                    w, Layout::ButtonHeight);
-  m_apply_all_learning_silent  = ButtonState(
-                                    Layout::ScreenMarginX + (w + 5) * 5,
-                                    112 - Layout::ButtonHeight/2,
-                                    w, Layout::ButtonHeight);
-  m_apply_all_played_hidden    = ButtonState(
-                                    Layout::ScreenMarginX + (w + 5) * 6,
-                                    112 - Layout::ButtonHeight/2,
-                                    w, Layout::ButtonHeight);
+  // Rounded at each edge, so the row ends exactly at the margin
+  const int row_width = GetStateWidth() - 2 * Layout::ScreenMarginX + ApplyAllGap;
+  for (int i = 0; i < Track::ModeCount; ++i) {
+    const int left = row_width * i / Track::ModeCount;
+    const int right = row_width * (i + 1) / Track::ModeCount - ApplyAllGap;
+    m_apply_all[i] = ButtonState(Layout::ScreenMarginX + left, ApplyAllY, right - left, ApplyAllHeight);
+  }
 
-  m_back_button = ButtonState(
-    Layout::ScreenMarginX,
-    GetStateHeight() - Layout::ScreenMarginY/2 - Layout::ButtonHeight/2,
-    Layout::ButtonWidth, Layout::ButtonHeight);
-
-  m_continue_button = ButtonState(
-    GetStateWidth() - Layout::ScreenMarginX - Layout::ButtonWidth,
-    GetStateHeight() - Layout::ScreenMarginY/2 - Layout::ButtonHeight/2,
-    Layout::ButtonWidth, Layout::ButtonHeight);
+  m_back_button = Layout::BottomLeft(0, GetStateHeight());
+  m_continue_button = Layout::BottomRight(0, GetStateWidth(), GetStateHeight());
 
   // Determine how many track tiles we can fit
   // horizontally and vertically. Integer division
@@ -93,7 +106,7 @@ void TrackSelectionState::Init() {
 
   tiles_across = max(tiles_across, 1);
 
-  int tiles_down = (GetStateHeight() - 60 - Layout::ScreenMarginX - Layout::ScreenMarginY * 2) /
+  int tiles_down = (GetStateHeight() - Layout::ScreenMarginY - TracksY + Layout::ScreenMarginX) /
     (TrackTileHeight + Layout::ScreenMarginX);
 
   tiles_down = max(tiles_down, 1);
@@ -116,7 +129,7 @@ void TrackSelectionState::Init() {
   int all_tile_widths = tiles_across * TrackTileWidth + (tiles_across-1) * Layout::ScreenMarginX;
   int global_x_offset = (GetStateWidth() - all_tile_widths) / 2;
 
-  const static int starting_y = 180;
+  const static int starting_y = TracksY;
 
   int tiles_on_this_line = 0;
   int tiles_on_this_page = 0;
@@ -237,13 +250,8 @@ bool TrackSelectionState::NeedsInputDevice() const {
 }
 
 void TrackSelectionState::Update() {
-  m_apply_all_not_played.Update(MouseInfo(Mouse()));
-  m_apply_all_played_auto.Update(MouseInfo(Mouse()));
-  m_apply_all_you_play.Update(MouseInfo(Mouse()));
-  m_apply_all_you_play_silent.Update(MouseInfo(Mouse()));
-  m_apply_all_learning.Update(MouseInfo(Mouse()));
-  m_apply_all_learning_silent.Update(MouseInfo(Mouse()));
-  m_apply_all_played_hidden.Update(MouseInfo(Mouse()));
+  for (int i = 0; i < Track::ModeCount; ++i)
+    m_apply_all[i].Update(MouseInfo(Mouse()));
 
   m_continue_button.Update(MouseInfo(Mouse()));
   m_back_button.Update(MouseInfo(Mouse()));
@@ -274,48 +282,13 @@ void TrackSelectionState::Update() {
     return;
   }
 
-  if (m_apply_all_not_played.hit) {
-      for (size_t i = 0; i < m_track_tiles.size(); ++i) {
-          m_track_tiles[i].SetMode(Track::ModeNotPlayed);
-      }
-  }
+  for (int mode = 0; mode < Track::ModeCount; ++mode) {
+    if (!m_apply_all[mode].hit)
+      continue;
 
-  if (m_apply_all_played_auto.hit) {
-      for (size_t i = 0; i < m_track_tiles.size(); ++i) {
-          m_track_tiles[i].SetMode(Track::ModePlayedAutomatically);
-      }
+    for (size_t i = 0; i < m_track_tiles.size(); ++i)
+      m_track_tiles[i].SetMode(static_cast<Track::Mode>(mode));
   }
-
-  if (m_apply_all_you_play.hit) {
-      for (size_t i = 0; i < m_track_tiles.size(); ++i) {
-          m_track_tiles[i].SetMode(Track::ModeYouPlay);
-      }
-  }
-
-  if (m_apply_all_you_play_silent.hit) {
-      for (size_t i = 0; i < m_track_tiles.size(); ++i) {
-          m_track_tiles[i].SetMode(Track::ModeYouPlaySilently);
-      }
-  }
-
-  if (m_apply_all_learning.hit) {
-      for (size_t i = 0; i < m_track_tiles.size(); ++i) {
-          m_track_tiles[i].SetMode(Track::ModeLearning);
-      }
-  }
-
-  if (m_apply_all_learning_silent.hit) {
-      for (size_t i = 0; i < m_track_tiles.size(); ++i) {
-          m_track_tiles[i].SetMode(Track::ModeLearningSilently);
-      }
-  }
-
-  if (m_apply_all_played_hidden.hit) {
-      for (size_t i = 0; i < m_track_tiles.size(); ++i) {
-          m_track_tiles[i].SetMode(Track::ModePlayedButHidden);
-      }
-  }
-
 
   const bool needs_input_device = NeedsInputDevice();
   if (!needs_input_device)
@@ -367,6 +340,11 @@ void TrackSelectionState::Update() {
   if (m_continue_button.hovering)
     m_tooltip = "Click to begin playing with these settings.";
 
+  for (int i = 0; i < Track::ModeCount; ++i) {
+    if (m_apply_all[i].hovering)
+      m_tooltip = ModeTooltip(static_cast<Track::Mode>(i));
+  }
+
   // Stays up until the user changes the mode (or points at something else)
   if (m_input_warning && !m_back_button.hovering)
     m_tooltip = "Learning needs an input device. Go back and choose one.";
@@ -375,8 +353,14 @@ void TrackSelectionState::Update() {
   // first note is extra long because the seek takes a while.  By skipping
   // the "Play" that update, we don't have an artificially fast-forwarded
   // start.
-  if (!m_first_update_after_seek)
-    PlayTrackPreview(static_cast<microseconds_t>(GetDeltaMicroseconds()));
+  if (!m_first_update_after_seek) {
+    const microseconds_t delta = static_cast<microseconds_t>(GetDeltaMicroseconds());
+    PlayTrackPreview(delta);
+
+    m_preview_left -= delta;
+    if (m_preview_on && (m_preview_left <= 0 || m_state.midi->IsSongOver()))
+      StopTrackPreview();
+  }
 
   m_first_update_after_seek = false;
 
@@ -394,47 +378,15 @@ void TrackSelectionState::Update() {
     t.Update(mouse);
 
     if (t.ButtonLeft().hovering || t.ButtonRight().hovering) {
-
-      switch (t.GetMode()) {
-      case Track::ModeNotPlayed:
-        m_tooltip = "Track won't be played or shown during the game.";
-        break;
-
-      case Track::ModePlayedAutomatically:
-        m_tooltip = "Track will be played automatically by the game.";
-        break;
-
-      case Track::ModePlayedButHidden:
-        m_tooltip = "Track will be played automatically by the game, but also hidden from view.";
-        break;
-
-      case Track::ModeYouPlay:
-        m_tooltip = "'You Play' means you want to play this track yourself.";
-        break;
-
-      case Track::ModeYouPlaySilently:
-        m_tooltip = "Same as 'You Play', do not produce sounds from MIDI.";
-        break;
-
-      case Track::ModeLearning:
-        m_tooltip = "Wait for you to play.";
-        break;
-
-      case Track::ModeLearningSilently:
-        m_tooltip = "Wait for you to play, do not produce sounds from MIDI.";
-        break;
-
-      case Track::ModeCount:
-        break;
-      }
+      m_tooltip = ModeTooltip(t.GetMode());
     }
 
     if (t.ButtonPreview().hovering) {
       if (t.IsPreviewOn())
-        m_tooltip = "Turn track preview off.";
+        m_tooltip = "Stop the sample.";
 
       else
-        m_tooltip = "Preview how this track sounds.";
+        m_tooltip = "Hear the first few seconds of this track.";
     }
 
     if (t.ButtonColor().hovering)
@@ -467,6 +419,7 @@ void TrackSelectionState::Update() {
         const microseconds_t PreviewLeadOut = 25000;
 
         m_preview_on = true;
+        m_preview_left = SampleLength;
         m_preview_track_id = t.GetTrackId();
         m_state.midi->Reset(PreviewLeadIn, PreviewLeadOut);
         PlayTrackPreview(0);
@@ -491,6 +444,16 @@ void TrackSelectionState::Update() {
         m_preview_on = false;
     }
   }
+}
+
+void TrackSelectionState::StopTrackPreview() {
+
+  m_preview_on = false;
+  for (size_t i = 0; i < m_track_tiles.size(); ++i)
+    m_track_tiles[i].TurnOffPreview();
+
+  if (m_state.midi_out)
+    m_state.midi_out->Reset();
 }
 
 void TrackSelectionState::PlayTrackPreview(microseconds_t delta_microseconds) {
@@ -526,27 +489,36 @@ void TrackSelectionState::Draw(Renderer &renderer) const {
                     TextWriter::Width(volume_text, 14), 17, renderer, false, 14);
   volume << volume_text;
 
-  Layout::DrawTitle(renderer, "Apply parameters to all tracks");
+  TextWriter apply(Layout::ScreenMarginX, ApplyTitleY, renderer, false, Layout::TitleFontSize);
+  apply << "Apply to all tracks";
   Layout::DrawHorizontalRule(renderer, GetStateWidth(), Layout::ScreenMarginY);
 
-  Layout::DrawButton(renderer, m_apply_all_not_played, GetTexture(ButtonNotPlayed));
-  Layout::DrawButton(renderer, m_apply_all_played_auto, GetTexture(ButtonPlayedAuto));
-  Layout::DrawButton(renderer, m_apply_all_you_play, GetTexture(ButtonYouPlay));
-  Layout::DrawButton(renderer, m_apply_all_you_play_silent, GetTexture(ButtonYouPlaySilent));
-  Layout::DrawButton(renderer, m_apply_all_learning, GetTexture(ButtonLearning));
-  Layout::DrawButton(renderer, m_apply_all_learning_silent, GetTexture(ButtonLearningSilent));
-  Layout::DrawButton(renderer, m_apply_all_played_hidden, GetTexture(ButtonPlayedHidden));
+  // Highlight the mode all of the tracks have, if it's the same one
+  bool same_mode = !m_track_tiles.empty();
+  for (size_t i = 1; i < m_track_tiles.size(); ++i)
+    same_mode = same_mode && m_track_tiles[i].GetMode() == m_track_tiles[0].GetMode();
 
-  Layout::DrawSubTitle(renderer, "Choose Tracks To Play");
-  Layout::DrawHorizontalRule(renderer, GetStateWidth(), Layout::ScreenMarginY*2);
+  for (int i = 0; i < Track::ModeCount; ++i) {
+    const Track::Mode mode = static_cast<Track::Mode>(i);
+    const ButtonState &b = m_apply_all[i];
+
+    Layout::DrawButtonBox(renderer, b, same_mode && m_track_tiles[0].GetMode() == mode);
+    TileIcons::DrawMode(renderer, b.x + b.w / 2 - TileIcons::ModeWidth / 2, b.y + 8, mode);
+    Layout::DrawFitted(renderer, ModeLabels[i], b.x + 5, b.x + b.w - 5, b.y + b.h - 14, 13);
+  }
+
+  TextWriter choose(Layout::ScreenMarginX, TracksRuleY - Layout::TitleFontSize - 10,
+                    renderer, false, Layout::TitleFontSize);
+  choose << "Choose tracks to play";
+  Layout::DrawHorizontalRule(renderer, GetStateWidth(), TracksRuleY);
   Layout::DrawHorizontalRule(renderer, GetStateWidth(), GetStateHeight() - Layout::ScreenMarginY);
 
-  Layout::DrawButton(renderer, m_continue_button, GetTexture(ButtonPlaySong));
-  Layout::DrawButton(renderer, m_back_button, GetTexture(ButtonBackToTitle));
+  Layout::DrawTextButton(renderer, m_continue_button, "Play Song");
+  Layout::DrawTextButton(renderer, m_back_button, "Back");
 
   // Write our page count on the screen
   // Centered between the two buttons, and as large as fits there
-  const int text_width = GetStateWidth() - 2 * (Layout::ScreenMarginX + Layout::ButtonWidth + 12);
+  const int text_width = GetStateWidth() - 2 * (Layout::ScreenMarginX + Layout::BottomButtonWidth + 12);
   const string page_text = STRING("Page " << (m_current_page+1) << " of " <<
                                   m_page_count << " (arrow keys change page)");
 

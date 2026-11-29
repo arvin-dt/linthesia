@@ -9,29 +9,24 @@
 #include "DeviceTile.h"
 #include "TextWriter.h"
 #include "Renderer.h"
-#include "Appearance.h"
 #include "Tga.h"
-
-const static int GraphicWidth = 36;
-const static int GraphicHeight = 36;
 
 DeviceTile::DeviceTile(int x, int y, int device_id, DeviceTileType type,
                        const MidiCommDescriptionList &device_list,
-                       Tga *button_graphics, Tga *frame_graphics) :
+                       Tga *frame_graphics) :
   m_x(x),
   m_y(y),
   m_preview_on(false),
   m_device_id(device_id),
   m_device_list(device_list),
   m_tile_type(type),
-  m_button_graphics(button_graphics),
   m_frame_graphics(frame_graphics) {
 
   // Initialize the size and position of each button
   whole_tile = ButtonState(0, 0, DeviceTileWidth, DeviceTileHeight);
-  button_mode_left  = ButtonState(  6, 38, GraphicWidth, GraphicHeight);
-  button_mode_right = ButtonState(428, 38, GraphicWidth, GraphicHeight);
-  button_preview    = ButtonState(469, 38, GraphicWidth, GraphicHeight);
+  button_mode_left  = ButtonState( 16, 40, 30, 28);
+  button_mode_right = ButtonState(362, 40, 30, 28);
+  button_preview    = ButtonState(400, 40, 94, 28);
 }
 
 void DeviceTile::Update(const MouseInfo &translated_mouse) {
@@ -64,26 +59,14 @@ void DeviceTile::Update(const MouseInfo &translated_mouse) {
 
   if (button_preview.hit)
     m_preview_on = !m_preview_on;
-  
+
+  // There's nothing to test
+  if (!CanPreview())
+    m_preview_on = false;
 }
 
-int DeviceTile::LookupGraphic(TrackTileGraphic graphic, bool button_hovering) const {
-
-  // There are three sets of graphics
-  // set 0: window lit, hovering
-  // set 1: window lit, not-hovering
-  // set 2: window unlit, (implied not-hovering)
-  int graphic_set = 2;
-  if (whole_tile.hovering)
-    graphic_set--;
-
-  if (button_hovering)
-    graphic_set--;
-
-  const int set_offset = GraphicWidth * Graphic_COUNT;
-  const int graphic_offset = GraphicWidth * graphic;
-
-  return (set_offset * graphic_set) + graphic_offset;
+bool DeviceTile::CanPreview() const {
+  return m_device_id >= 0 && m_device_id < static_cast<int>(m_device_list.size());
 }
 
 void DeviceTile::Draw(Renderer &renderer) const {
@@ -95,54 +78,29 @@ void DeviceTile::Draw(Renderer &renderer) const {
   renderer.SetColor(whole_tile.hovering ? hover : no_hover);
   renderer.DrawTga(m_frame_graphics, 0, 0);
 
-  // The arrows are light gray, so darken them on light backgrounds
-  if (Appearance::IsLight())
-    renderer.SetColor(0x60, 0x60, 0x60);
-
-  // Choose the last (gray) color in the TrackTile bitmap
-  int color_offset = GraphicHeight * Track::UserSelectableColorCount;
-
-  renderer.DrawTga(m_button_graphics, BUTTON_RECT(button_mode_left),
-                   LookupGraphic(GraphicLeftArrow,  button_mode_left.hovering),
-                   color_offset);
-
-  renderer.DrawTga(m_button_graphics, BUTTON_RECT(button_mode_right),
-                   LookupGraphic(GraphicRightArrow, button_mode_right.hovering),
-                   color_offset);
-  
-  TrackTileGraphic preview_graphic = GraphicPreviewTurnOn;
-  if (m_preview_on)
-    preview_graphic = GraphicPreviewTurnOff;
-
-  renderer.DrawTga(m_button_graphics, BUTTON_RECT(button_preview),
-                   LookupGraphic(preview_graphic, button_preview.hovering),
-                   color_offset);
-
   renderer.SetColor(White);
 
-  // Draw mode text
-  TextWriter mode(44, 49, renderer, false, 14);
+  const bool output = (m_tile_type == DeviceTileOutput);
+  TextWriter title(18, 13, renderer, false, 16);
+  title << Text(output ? "Sound output" : "Input: what you play on", Gray);
+
+  Layout::DrawArrowButton(renderer, button_mode_left, false);
+  Layout::DrawArrowButton(renderer, button_mode_right, true);
+  Layout::DrawTextButton(renderer, button_preview,
+                         m_preview_on ? "Stop" : output ? "Play sample" : "Test keys",
+                         m_preview_on, CanPreview());
+
+  // A -1 for device_id means "disabled"
+  string text;
   if (m_device_list.size() == 0)
-    mode << "[No Devices Found]";
+    text = "No devices found";
+  else if (CanPreview())
+    text = m_device_list[m_device_id].name;
+  else
+    text = output ? "Off (notes are shown, without sound)" : "Off (play along without a score)";
 
-  else {
-
-    // A -1 for device_id means "disabled"
-    if (m_device_id >= 0)
-      mode << m_device_list[m_device_id].name;
-
-    else {
-      switch (m_tile_type) {
-      case DeviceTileOutput:
-        mode << "[Output Off: Display only with no audio]";
-        break;
-
-      case DeviceTileInput:
-        mode << "[Input Off: Play along with no scoring]";
-        break;
-      }
-    }
-  }
+  Layout::DrawFitted(renderer, text, button_mode_left.x + button_mode_left.w + 6, button_mode_right.x - 6,
+                     button_mode_left.y + button_mode_left.h / 2, 15);
 
   renderer.ResetOffset();
 }

@@ -14,6 +14,7 @@
 #include "MenuLayout.h"
 #include "TitleState.h"
 #include "ProgressState.h"
+#include "HelpState.h"
 #include "LinthesiaError.h"
 
 #include "libmidi/Midi.h"
@@ -26,11 +27,6 @@
 using namespace std;
 
 void SongLibState::Init() {
-
-    m_back_button = ButtonState(
-        Layout::ScreenMarginX,
-        Compatible::GetWindowHeight() - Layout::ScreenMarginY/2 - Layout::ButtonHeight/2,
-        Layout::ButtonWidth, Layout::ButtonHeight);
 
     m_base_path = UserSetting::Get(SONG_LIB_PATH_KEY, MUSICDIR);
     m_my_music = MyMusic::Path();
@@ -52,14 +48,9 @@ void SongLibState::Init() {
 
     UpdateSongTiles();
 
-    m_next_page_button = ButtonState(0, 0, Layout::ButtonWidth, Layout::ButtonHeight);
-    m_prev_page_button = ButtonState(0, 0, Layout::ButtonWidth, Layout::ButtonHeight);
-
     m_appearance.SetCompact();
     m_profile.SetCompact();
     PlaceControls();
-
-    m_path_up_button = ButtonState(Header::BackX, Header::ButtonY, Header::BackWidth, Header::ButtonHeight);
 }
 
 int SongLibState::ContentLeft() {
@@ -118,6 +109,8 @@ struct songtile_less_than_key
 };
 
 void SongLibState::UpdateSongTiles() {
+
+    StopSample();
     
     m_song_tiles.clear();
 
@@ -156,20 +149,20 @@ void SongLibState::Resize() {
 
     UpdateSongTilesPage();
 
-    m_back_button.SetX(Layout::ScreenMarginX);
-    m_back_button.SetY(GetStateHeight() - Layout::ScreenMarginY/2 - Layout::ButtonHeight/2);
-
     PlaceControls();
 }
 
 void SongLibState::PlaceControls() {
-    const int y = GetStateHeight() - Layout::ScreenMarginY/2 - Layout::ButtonHeight/2;
+    const int width = GetStateWidth(), height = GetStateHeight();
 
-    m_next_page_button.SetX(GetStateWidth() - Layout::ScreenMarginX - Layout::ButtonWidth);
-    m_next_page_button.SetY(y);
-    m_prev_page_button.SetX(m_next_page_button.x - Layout::ButtonWidth - 8);
-    m_prev_page_button.SetY(y);
-    m_progress_button = ButtonState(Layout::ScreenMarginX + Layout::ButtonWidth + 12, y + 6, 100, 34);
+    m_path_up_button = Layout::BottomLeft(0, height);
+    m_exit_button = Layout::BottomLeft(1, height);
+    m_progress_button = Layout::BottomLeft(2, height);
+    m_help_button = Layout::BottomLeft(3, height);
+    m_song_button = Layout::BottomLeft(4, height);
+
+    m_next_page_button = Layout::BottomRight(0, width, height);
+    m_prev_page_button = Layout::BottomRight(1, width, height);
 
     m_appearance.Resize(GetStateWidth(), GetStateHeight());
     m_profile.Resize(GetStateWidth(), GetStateHeight());
@@ -198,7 +191,7 @@ void SongLibState::UpdateSongTilesPage() {
         m_song_tiles[i].SetVisible(false);
     }
 
-    for(std::vector<SongTile>::size_type i = m_current_page * tiles_per_page; i < m_song_tiles.size() && i < tiles_per_page * (m_current_page + 1) ; i++) {
+    for(std::vector<SongTile>::size_type i = m_current_page * tiles_per_page; i < m_song_tiles.size() && i < static_cast<size_t>(tiles_per_page * (m_current_page + 1)); i++) {
 
         int tx = 0;
         int ty = 0;
@@ -259,6 +252,61 @@ void SongLibState::LoadNextDuration() {
     }
 }
 
+void SongLibState::StartSample(const string &path) {
+    StopSample();
+    m_message = "";
+
+    // Nothing chose an output yet, if no song was opened
+    if (!m_state.midi_out) {
+        MidiCommOut::UpdateDeviceList();
+        m_state.midi_out = TitleState::OpenLastOutput();
+    }
+    if (!m_state.midi_out) {
+        m_message = "Open a song to choose a sound output";
+        return;
+    }
+
+    try {
+        m_sample.reset(new Midi(Midi::ReadFromFile(path)));
+    }
+    catch (const MidiError &) {
+        m_message = "This song can't be read";
+        return;
+    }
+
+    const microseconds_t LeadIn = 250000;
+    m_sample->Reset(LeadIn, LeadIn);
+    m_sample_path = path;
+    m_sample_left = SampleLength + LeadIn;
+}
+
+void SongLibState::PlaySample(microseconds_t delta_microseconds) {
+    if (!m_sample)
+        return;
+
+    const MidiEventListWithTrackId evs = m_sample->Update(delta_microseconds);
+    for (MidiEventListWithTrackId::const_iterator i = evs.begin(); i != evs.end(); ++i) {
+        MidiEvent ev = i->second;
+        if (ev.Type() == MidiEventType_NoteOn)
+            ev.SetVelocity(VolumeSlider::Velocity(ev.NoteVelocity(), m_state.base_volume));
+        m_state.midi_out->Write(ev);
+    }
+
+    m_sample_left -= delta_microseconds;
+    if (m_sample_left <= 0 || m_sample->IsSongOver())
+        StopSample();
+}
+
+void SongLibState::StopSample() {
+    if (!m_sample)
+        return;
+
+    m_sample.reset();
+    m_sample_path = "";
+    if (m_state.midi_out)
+        m_state.midi_out->Reset();
+}
+
 void SongLibState::Update() {
     if (MyMusic::HasDrops()) {
         m_profile.Close();
@@ -267,6 +315,7 @@ void SongLibState::Update() {
         return;
     }
 
+    PlaySample(static_cast<microseconds_t>(GetDeltaMicroseconds()));
     LoadNextDuration();
 
     MouseInfo mouse = Mouse();
@@ -297,6 +346,7 @@ void SongLibState::Update() {
         m_profile.Update(mouse);
 
     if (list_was_open || m_appearance.IsFontListOpen() || m_profile.IsOpen()) {
+        StopSample();
         const int turn = IsKeyPressed(KeyRight) ? 1 : IsKeyPressed(KeyLeft) ? -1 : 0;
 
         if (m_profile.IsOpen()) {
@@ -311,31 +361,39 @@ void SongLibState::Update() {
         return;
     }
 
-    m_back_button.Update(mouse);
+    m_exit_button.Update(mouse);
+    m_song_button.Update(mouse);
     m_progress_button.Update(mouse);
+    m_help_button.Update(mouse);
+
+    if (m_help_button.hit) {
+        ChangeState(new HelpState(m_state));
+        return;
+    }
 
     if (m_progress_button.hit) {
         ChangeState(new ProgressState(m_state));
         return;
     }
 
-    if (IsKeyPressed(KeyEscape) || m_back_button.hit) {
-        if (m_state.midi) {
-            ChangeState(new TitleState(m_state));
-        }
-        else {
-            delete m_state.midi_out;
-            m_state.midi_out = 0;
+    if (m_state.midi && m_song_button.hit) {
+        ChangeState(new TitleState(m_state));
+        return;
+    }
 
-            delete m_state.midi_in;
-            m_state.midi_in = 0;
+    if (m_exit_button.hit) {
+        StopSample();
+        delete m_state.midi_out;
+        m_state.midi_out = 0;
 
-            delete m_state.midi;
-            m_state.midi = 0;
+        delete m_state.midi_in;
+        m_state.midi_in = 0;
 
-            Compatible::GracefulShutdown();
-            return;
-        }
+        delete m_state.midi;
+        m_state.midi = 0;
+
+        Compatible::GracefulShutdown();
+        return;
     }
 
     if (m_current_page + 1 < m_page_count) {
@@ -343,6 +401,7 @@ void SongLibState::Update() {
 
         if (IsKeyPressed(KeyRight) || m_next_page_button.hit) {
             m_current_page++;
+            StopSample();
             UpdateSongTilesPage();
         }
     }
@@ -352,6 +411,7 @@ void SongLibState::Update() {
 
         if (IsKeyPressed(KeyLeft) || m_prev_page_button.hit) {
             m_current_page--;
+            StopSample();
             UpdateSongTilesPage();
         }
     }
@@ -360,7 +420,7 @@ void SongLibState::Update() {
     if (path_title.length() > 0) {
         m_path_up_button.Update(mouse);
 
-        if (IsKeyPressed(KeyBackward) || m_path_up_button.hit) {
+        if (IsKeyPressed(KeyEscape) || IsKeyPressed(KeyBackward) || m_path_up_button.hit) {
             m_skip_next_mouse_up = true;
             m_current_page = 0;
             GoUpDirectory();
@@ -376,6 +436,15 @@ void SongLibState::Update() {
 
     for(std::vector<SongTile>::size_type i = 0; i < m_song_tiles.size(); i++) {
         if(m_song_tiles[i].IsVisible() && m_song_tiles[i].WholeTile().hit) {
+
+            if (m_song_tiles[i].ButtonSample().hit) {
+                const string path = m_song_tiles[i].GetPath();
+                if (m_sample && m_sample_path == path)
+                    StopSample();
+                else
+                    StartSample(path);
+                return;
+            }
 
             if (m_song_tiles[i].IsDir()) {
                 m_skip_next_mouse_up = true;
@@ -480,18 +549,20 @@ void SongLibState::Draw(Renderer &renderer) const {
     m_fullscreen.Draw(renderer);
     m_home_button.Draw(renderer);
 
-    Layout::DrawButton(renderer, m_back_button, 
-        m_state.midi ? GetTexture(ButtonBackToTitle) : GetTexture(ButtonExit));
-    
-    if(m_current_page > 0) {
-        Layout::DrawButton(renderer, m_prev_page_button, GetTexture(ButtonPageBack));
-    }
-    if(m_current_page + 1 < m_page_count) {
-        Layout::DrawButton(renderer, m_next_page_button, GetTexture(ButtonPageNext));
+    Layout::DrawTextButton(renderer, m_path_up_button, "Back", false, !PathTitle().empty());
+    Layout::DrawTextButton(renderer, m_exit_button, "Exit");
+    Layout::DrawTextButton(renderer, m_progress_button, "Progress");
+    Layout::DrawTextButton(renderer, m_help_button, "Help");
+    if (m_state.midi)
+        Layout::DrawTextButton(renderer, m_song_button, "Current Song");
+
+    if (m_page_count > 1) {
+        Layout::DrawTextButton(renderer, m_prev_page_button, "Previous", false, m_current_page > 0);
+        Layout::DrawTextButton(renderer, m_next_page_button, "Next", false, m_current_page + 1 < m_page_count);
     }
 
     // Between the buttons, however many there are
-    const int message_left = m_progress_button.x + m_progress_button.w + 12;
+    const int message_left = (m_state.midi ? m_song_button : m_help_button).x + Layout::BottomButtonWidth + 12;
     const int message_right = m_prev_page_button.x - 12;
     int message_size = 14;
     while (message_size > 9 && TextWriter::Width(m_message, message_size) > message_right - message_left)
@@ -502,10 +573,6 @@ void SongLibState::Draw(Renderer &renderer) const {
                        GetStateHeight() - (fits ? Layout::ScreenMarginY/2 + 9 : Layout::ScreenMarginY + 20),
                        renderer, true, fits ? message_size : 14);
     message << m_message;
-
-    HomeButton::DrawFrame(renderer, m_progress_button);
-    TextWriter progress(m_progress_button.x + m_progress_button.w / 2, m_progress_button.y + 8, renderer, true, 14);
-    progress << "Progress";
 
     if (m_song_tiles.empty()) {
         const bool mine = IsInside(m_current_path, m_my_music);
@@ -529,13 +596,13 @@ void SongLibState::Draw(Renderer &renderer) const {
     for(std::vector<SongTile>::size_type i = 0; i < m_song_tiles.size(); i++) {
         if(m_song_tiles[i].IsVisible()) {
             renderer.ForceTexture(0);
-            m_song_tiles[i].Draw(renderer);
+            m_song_tiles[i].Draw(renderer, m_sample && m_sample_path == m_song_tiles[i].GetPath());
         }
     }
 
     string path_title = PathTitle();
     if (path_title.length() > 0) {
-        const int path_x = Header::BackX + Header::BackWidth + 12;
+        const int path_x = Header::TextX + 6;
         TextWriter title(path_x, 17, renderer, false, 14);
 
         // Keep the end of a long path clear of the pickers
@@ -543,10 +610,6 @@ void SongLibState::Draw(Renderer &renderer) const {
         while (path_title.length() > 4 && TextWriter::Width(path_title, 14) > path_width)
             path_title = ".." + path_title.substr(3);
         title << path_title.c_str();
-
-        HomeButton::DrawFrame(renderer, m_path_up_button);
-        TextWriter back(m_path_up_button.x + m_path_up_button.w / 2, 16, renderer, true, 14);
-        back << "Back";
     }
 
     //TextWriter dbg(Layout::ScreenMarginX, GetStateHeight() - Layout::ScreenMarginY * 2, renderer, false, 14);

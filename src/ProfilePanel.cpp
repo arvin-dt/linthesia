@@ -302,7 +302,7 @@ void ProfilePanel::DrawList(Renderer &renderer) const {
     return;
   }
 
-  TextWriter title(Header::BackX + 8, 16, renderer, false, Layout::TitleFontSize);
+  TextWriter title(Header::TextX + 8, 16, renderer, false, Layout::TitleFontSize);
   title << "Who is playing?";
 
   for (size_t i = 0; i < m_rows.size(); ++i) {

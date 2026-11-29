@@ -131,6 +131,10 @@ void MidiEvent::ReadMeta(istream &stream) {
     break;
 
   default:
+    // Types up to 0x0F are reserved for text, so those are fine to skip
+    if (m_meta_type <= 0x0F)
+      break;
+
     // Ignore unknown event
     std::cerr << "Ignore unknown midi event type " << (m_meta_type * 1)
               << " of length " << meta_length << endl;

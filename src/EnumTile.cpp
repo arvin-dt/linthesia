@@ -9,26 +9,21 @@
 #include "EnumTile.h"
 #include "TextWriter.h"
 #include "Renderer.h"
-#include "Appearance.h"
 #include "Tga.h"
-
-const static int GraphicWidth = 36;
-const static int GraphicHeight = 36;
 
 EnumTile::EnumTile(int x, int y, EnumValue &value,
                    std::string tile_title,
-                   Tga *button_graphics, Tga *frame_graphics) : m_x(x),
+                   Tga *frame_graphics) : m_x(x),
                                                                 m_y(y),
+                                                                m_frame_graphics(frame_graphics),
                                                                 m_value(value),
-                                                                m_tile_title(tile_title),
-                                                                m_button_graphics(button_graphics),
-                                                                m_frame_graphics(frame_graphics)
+                                                                m_tile_title(tile_title)
 {
 
   // Initialize the size and position of each button
   whole_tile = ButtonState(0, 0, EnumTileWidth, EnumTileHeight);
-  button_mode_left = ButtonState(6, 38, GraphicWidth, GraphicHeight);
-  button_mode_right = ButtonState(428, 38, GraphicWidth, GraphicHeight);
+  button_mode_left = ButtonState(16, 40, 30, 28);
+  button_mode_right = ButtonState(464, 40, 30, 28);
 }
 
 void EnumTile::Update(const MouseInfo &translated_mouse)
@@ -49,26 +44,6 @@ void EnumTile::Update(const MouseInfo &translated_mouse)
   }
 }
 
-int EnumTile::LookupGraphic(TrackTileGraphic graphic, bool button_hovering) const
-{
-
-  // There are three sets of graphics
-  // set 0: window lit, hovering
-  // set 1: window lit, not-hovering
-  // set 2: window unlit, (implied not-hovering)
-  int graphic_set = 2;
-  if (whole_tile.hovering)
-    graphic_set--;
-
-  if (button_hovering)
-    graphic_set--;
-
-  const int set_offset = GraphicWidth * Graphic_COUNT;
-  const int graphic_offset = GraphicWidth * graphic;
-
-  return (set_offset * graphic_set) + graphic_offset;
-}
-
 void EnumTile::Draw(Renderer &renderer) const
 {
   renderer.SetOffset(m_x, m_y);
@@ -78,31 +53,15 @@ void EnumTile::Draw(Renderer &renderer) const
   renderer.SetColor(whole_tile.hovering ? hover : no_hover);
   renderer.DrawTga(m_frame_graphics, 0, 0);
 
-  // The arrows are light gray, so darken them on light backgrounds
-  if (Appearance::IsLight())
-    renderer.SetColor(0x60, 0x60, 0x60);
-
-  // Choose the last (gray) color in the TrackTile bitmap
-  int color_offset = GraphicHeight * Track::UserSelectableColorCount;
-
-  renderer.DrawTga(m_button_graphics, BUTTON_RECT(button_mode_left),
-                   LookupGraphic(GraphicLeftArrow, button_mode_left.hovering),
-                   color_offset);
-
-  renderer.DrawTga(m_button_graphics, BUTTON_RECT(button_mode_right),
-                   LookupGraphic(GraphicRightArrow, button_mode_right.hovering),
-                   color_offset);
-
   renderer.SetColor(White);
 
-  // Draw mode text
-  TextWriter mode(44, 49, renderer, false, 14);
-  mode << m_value.AsText();
+  TextWriter title(18, 13, renderer, false, 16);
+  title << Text(m_tile_title, Gray);
 
-  // Draw title text
-  TextWriter title(17, 15, renderer, false, 22, "FreeSerif.ttf");
-  title << Text(m_tile_title, TextAttributes(Renderer::ToColor(0xD6, 0xD6, 0xD6), 
-                                             Renderer::ToColor(0x32, 0x32, 0x32)));
+  Layout::DrawArrowButton(renderer, button_mode_left, false);
+  Layout::DrawArrowButton(renderer, button_mode_right, true);
+  Layout::DrawFitted(renderer, m_value.AsText(), button_mode_left.x + button_mode_left.w + 6,
+                     button_mode_right.x - 6, button_mode_left.y + button_mode_left.h / 2, 15);
 
   renderer.ResetOffset();
 }

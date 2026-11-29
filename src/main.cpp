@@ -6,6 +6,7 @@
 // Adaptation to GNU/Linux by Oscar Aceña
 // See COPYING for license information
 
+#include <limits.h>
 #include <string>
 #include <locale>
 #include <libintl.h>
@@ -258,6 +259,8 @@ int keyToNote(SDL_KeyboardEvent& event) {
   case SDL_SCANCODE_LEFTBRACKET:  return 12*(oct+1) + 9;  /* A  */
   case SDL_SCANCODE_EQUALS:       return 12*(oct+1) + 10; /* A# */
   case SDL_SCANCODE_RIGHTBRACKET: return 12*(oct+1) + 11; /* B  */
+
+  default:                        break;
   }
 
   return -1;
@@ -381,12 +384,12 @@ void DrawingArea::on_configure_event() {
   glEnd();
 }
 
-void DrawingArea::on_expose_event(SDL_WindowEvent& event) {
+void DrawingArea::on_expose_event(SDL_WindowEvent& /* event */) {
   if (!window_state.IsActive())
     window_state.Activate();
 }
 
-void DrawingArea::on_hide_event(SDL_WindowEvent& event) {
+void DrawingArea::on_hide_event(SDL_WindowEvent& /* event */) {
   if (window_state.IsActive())
     window_state.Deactivate();
 }
@@ -442,14 +445,14 @@ void show_help() {
      << "\t" << "--min-key" << " " << _("to define min key") << endl
      << "\t" << "--max-key" << " " << _("to define max key") << endl
      << "\t" << "--lib-path" << " " << _("to define directory for music library") << endl
-     << "\t" << "--reset-lib-path" << " " << _("reset directory for music library to "MUSICDIR) << endl
+     << "\t" << "--reset-lib-path" << " " << _("reset directory for music library to " MUSICDIR) << endl
      << "\t" << "--scale" << " " << _("to set the interface and text scale, from 1 to 4 (default 2), unless a size was chosen in the font picker") << endl
      << "\t" << "-h, --help" << " " << _("show this help") << endl
      << "\t" << "-v, --version" << " " << _("show linthesia version") << endl
      << endl;
 }
 
-bool has_invalid_options(int argc, char *argv[]) {
+bool has_invalid_options(int /* argc */, char *argv[]) {
   for (char **pargv = argv; *pargv != NULL; pargv++) {
     char i = *pargv[0];
     char* j = *pargv+1;
@@ -662,7 +665,9 @@ int main(int argc, char *argv[]) {
                                            static_cast<int>(h / ui_scale));
     }
     struct stat st;
-    chdir (getExePath().c_str());  
+    if (chdir(getExePath().c_str()) != 0)
+      cerr << "Could not change to the directory of the program" << endl;
+
     
     if ( !stat((GRAPHDIR +  std::string("/linthesia.png")).c_str(),&st) == 0) {
       throw LinthesiaError(_("FATAL : File not found : make install not done ?") + 

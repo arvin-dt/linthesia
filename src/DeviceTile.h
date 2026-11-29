@@ -20,8 +20,6 @@
 const int DeviceTileWidth = 510;
 const int DeviceTileHeight = 80;
 
-enum TrackTileGraphic;
-
 enum DeviceTileType {
    DeviceTileOutput,
    DeviceTileInput
@@ -32,7 +30,7 @@ public:
 
   DeviceTile(int x, int y, int device_id,
              DeviceTileType type, const MidiCommDescriptionList &device_list,
-             Tga *button_graphics, Tga *frame_graphics);
+             Tga *frame_graphics);
 
   void Update(const MouseInfo &translated_mouse);
   void Draw(Renderer &renderer) const;
@@ -99,7 +97,6 @@ private:
 
   DeviceTileType m_tile_type;
 
-  Tga *m_button_graphics;
   Tga *m_frame_graphics;
 
   ButtonState whole_tile;
@@ -107,7 +104,7 @@ private:
   ButtonState button_mode_left;
   ButtonState button_mode_right;
 
-  int LookupGraphic(TrackTileGraphic graphic, bool button_hovering) const;
+  bool CanPreview() const;
 };
 
 #endif // __DEVICE_TILE_H

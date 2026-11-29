@@ -19,12 +19,14 @@ struct ButtonState {
   ButtonState() :
     hovering(false),
     depressed(false),
+    hit(false),
     x(0), y(0), w(0), h(0) {
   }
 
   ButtonState(int x, int y, int w, int h) :
     hovering(false),
     depressed(false),
+    hit(false),
     x(x), y(y), w(w), h(h) {
   }
 
@@ -63,6 +65,24 @@ namespace Layout {
   void DrawTitle(Renderer &renderer, const std::string &title);
   void DrawSubTitle(Renderer &renderer, const std::string &title);
 
+  // Places in the row at the bottom, counted from either side. On the left,
+  // the first one is for going back and the second one for leaving the game.
+  ButtonState BottomLeft(int index, int state_height);
+  ButtonState BottomRight(int index, int state_width, int state_height);
+
+  // Text drawn as large as fits there, up to a size
+  void DrawFitted(Renderer &renderer, const std::string &text, int left, int right, int middle_y, int size);
+
+  // Only the background of a button
+  void DrawButtonBox(Renderer &renderer, const ButtonState &button, bool selected = false, bool enabled = true);
+
+  // Disabled ones are dimmed
+  void DrawTextButton(Renderer &renderer, const ButtonState &button, const std::string &text,
+                      bool selected = false, bool enabled = true);
+
+  // A button with a triangle, pointing to the left or to the right
+  void DrawArrowButton(Renderer &renderer, const ButtonState &button, bool right);
+
   void DrawHorizontalRule(Renderer &renderer, int state_width, int y);
   void DrawButton(Renderer &renderer,
                   const ButtonState &button,
@@ -77,6 +97,10 @@ namespace Layout {
   const static int ButtonFontSize = 16;
   const static int SmallFontSize = 12;
   const static int TimeFontSize = 13;
+
+  const static int BottomButtonWidth = 104;
+  const static int BottomButtonHeight = 34;
+  const static int BottomButtonGap = 6;
 
   const static int ButtonWidth = 176;
   const static int ButtonHeight = 46;

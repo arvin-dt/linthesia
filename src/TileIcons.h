@@ -8,6 +8,7 @@
 #define __TILE_ICONS_H
 
 #include <string>
+#include "TrackProperties.h"
 
 class Renderer;
 
@@ -16,6 +17,11 @@ class Renderer;
 namespace TileIcons {
   void DrawFolder(Renderer &renderer, int x, int y);
   void DrawNote(Renderer &renderer, int x, int y);
+
+  // What a track is set to do
+  const static int ModeWidth = 24;
+  const static int ModeHeight = 20;
+  void DrawMode(Renderer &renderer, int x, int y, Track::Mode mode);
 
   // As large as fits in the width, shortened if it still doesn't
   void DrawName(Renderer &renderer, int x, int middle_y, int width, const std::string &name);

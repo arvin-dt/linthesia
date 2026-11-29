@@ -51,24 +51,36 @@ TitleState::~TitleState() {
    if (m_keyboard_size_tile) delete m_keyboard_size_tile;
 }
 
+MidiCommOut *TitleState::OpenLastOutput() {
+
+  const string last = UserSetting::Get(OUTPUT_DEVICE_KEY, "");
+  const MidiCommDescriptionList devices = MidiCommOut::GetDeviceList();
+
+  // Try to find the previously used device
+  for (MidiCommDescriptionList::const_iterator it = devices.begin(); it != devices.end(); ++it) {
+    if (it->name == last)
+      return new MidiCommOut(it->id);
+  }
+
+  // Next, if we couldn't find a previously used device,
+  // use the first one
+  if (last != OutputKeySpecialDisabled && devices.size() > 0)
+    return new MidiCommOut(devices[0].id);
+
+  return 0;
+}
+
 void TitleState::Init() {
 
-   m_back_button = ButtonState(
-      Layout::ScreenMarginX,
-      GetStateHeight() - Layout::ScreenMarginY/2 - Layout::ButtonHeight/2,
-      Layout::ButtonWidth, Layout::ButtonHeight);
-
-   m_continue_button = ButtonState(
-      GetStateWidth() - Layout::ScreenMarginX - Layout::ButtonWidth,
-      GetStateHeight() - Layout::ScreenMarginY/2 - Layout::ButtonHeight/2,
-      Layout::ButtonWidth, Layout::ButtonHeight);
+   m_back_button = Layout::BottomLeft(0, GetStateHeight());
+   m_exit_button = Layout::BottomLeft(1, GetStateHeight());
+   m_continue_button = Layout::BottomRight(0, GetStateWidth(), GetStateHeight());
 
    m_appearance.SetCompact();
    m_profile.SetCompact();
    m_appearance.Resize(GetStateWidth(), GetStateHeight());
    m_profile.Resize(GetStateWidth(), GetStateHeight());
 
-   string last_output_device = UserSetting::Get(OUTPUT_DEVICE_KEY, "");
    string last_input_device = UserSetting::Get(INPUT_DEVICE_KEY, "");
    m_keyboard_size = KeyboardSize(UserSetting::Get(KEYBOARD_SIZE_KEY, ""));
 
@@ -77,25 +89,8 @@ void TitleState::Init() {
    // Or, we're returning from track selection either with:
    //    2. a null MidiCommOut because the user didn't want any output, or
    //    3. a valid MidiCommOut we constructed previously.
-   if (!m_state.midi_out) {
-
-      // Try to find the previously used device
-     MidiCommDescriptionList devices = MidiCommOut::GetDeviceList();
-     MidiCommDescriptionList::const_iterator it;
-     for (it = devices.begin(); it != devices.end(); it++) {
-       if (it->name == last_output_device) {
-         m_state.midi_out = new MidiCommOut(it->id);
-         break;
-       }
-     }
-
-     // Next, if we couldn't find a previously used device,
-     // use the first one
-     if (last_output_device != OutputKeySpecialDisabled &&
-         !m_state.midi_out && devices.size() > 0)
-
-       m_state.midi_out = new MidiCommOut(devices[0].id);
-   }
+   if (!m_state.midi_out)
+      m_state.midi_out = OpenLastOutput();
 
    if (!m_state.midi_in) {
 
@@ -149,23 +144,20 @@ void TitleState::Init() {
                                   output_device_id,
                                   DeviceTileOutput,
                                   output_devices,
-                                  GetTexture(InterfaceButtons),
-                                  GetTexture(OutputBox));
+                                  GetTexture(EmptyBox));
 
    m_input_tile = new DeviceTile((GetStateWidth() - DeviceTileWidth) / 2,
                                  initial_y + each_y*2,
                                  input_device_id,
                                  DeviceTileInput,
                                  input_devices,
-                                 GetTexture(InterfaceButtons),
-                                 GetTexture(InputBox));
+                                 GetTexture(EmptyBox));
 
   m_keyboard_size_tile = new EnumTile(
                                  (GetStateWidth() - DeviceTileWidth) / 2,
                                  initial_y + each_y*3,
                                  m_keyboard_size,
-                                 "Keyboard Size:",
-                                 GetTexture(InterfaceButtons),
+                                 "Keyboard size",
                                  GetTexture(EmptyBox));
 }
 
@@ -188,11 +180,9 @@ void TitleState::Resize() {
     m_keyboard_size_tile->SetX((GetStateWidth() - DeviceTileWidth) / 2);
     m_keyboard_size_tile->SetY(initial_y + each_y*3);
 
-    m_back_button.SetX(Layout::ScreenMarginX);
-    m_back_button.SetY(GetStateHeight() - Layout::ScreenMarginY / 2 - Layout::ButtonHeight / 2);
-
-    m_continue_button.SetX(GetStateWidth() - Layout::ScreenMarginX - Layout::ButtonWidth);
-    m_continue_button.SetY(GetStateHeight() - Layout::ScreenMarginY/2 - Layout::ButtonHeight/2);
+   m_back_button = Layout::BottomLeft(0, GetStateHeight());
+   m_exit_button = Layout::BottomLeft(1, GetStateHeight());
+   m_continue_button = Layout::BottomRight(0, GetStateWidth(), GetStateHeight());
 }
 
 void TitleState::Update() {
@@ -272,6 +262,7 @@ void TitleState::Update() {
 
   m_continue_button.Update(mouse);
   m_back_button.Update(mouse);
+  m_exit_button.Update(mouse);
 
   MouseInfo output_mouse(mouse);
   output_mouse.x -= m_output_tile->GetX();
@@ -293,8 +284,8 @@ void TitleState::Update() {
   file_mouse.y -= m_file_tile->GetY();
   m_file_tile->Update(file_mouse);
 
-  // Check to see for clicks on the file box
-  if (m_file_tile->Hit()) {
+  // All of these lead to the library
+  if (m_file_tile->Hit() || m_back_button.hit || IsKeyPressed(KeyEscape)) {
     m_skip_next_mouse_up = true;
 
     if (m_state.midi_out) {
@@ -303,6 +294,7 @@ void TitleState::Update() {
     }
 
     ChangeState(new SongLibState(m_state));
+    return;
   }
 
   // Check to see if we need to switch to a newly selected output device
@@ -364,6 +356,7 @@ void TitleState::Update() {
         const microseconds_t PreviewLeadOut = 250000;
         m_state.midi->Reset(PreviewLeadIn, PreviewLeadOut);
 
+        m_sample_left = SampleLength;
         PlayDevicePreview(0);
       }
     }
@@ -403,7 +396,7 @@ void TitleState::Update() {
    }
 
 
-   if (IsKeyPressed(KeyEscape) || m_back_button.hit) {
+   if (m_exit_button.hit) {
      delete m_state.midi_out;
      m_state.midi_out = 0;
 
@@ -442,6 +435,9 @@ void TitleState::Update() {
      m_tooltip = "Go to the song library.";
 
    if (m_back_button.hovering)
+     m_tooltip = "Return to the song library.";
+
+   if (m_exit_button.hovering)
      m_tooltip = "Click to exit Linthesia.";
 
    if (m_continue_button.hovering)
@@ -458,9 +454,9 @@ void TitleState::Update() {
 
    if (m_input_tile->ButtonPreview().hovering) {
      if (m_input_tile->IsPreviewOn())
-       m_tooltip = "Turn off test MIDI input for this device.";
+       m_tooltip = "Stop testing the keys.";
      else
-       m_tooltip = "Click to test your MIDI input device by playing notes.";
+       m_tooltip = "Press keys on your piano, and their notes show up here.";
    }
 
    if (m_output_tile->ButtonLeft().hovering)
@@ -471,9 +467,9 @@ void TitleState::Update() {
 
    if (m_output_tile->ButtonPreview().hovering) {
      if (m_output_tile->IsPreviewOn())
-       m_tooltip = "Turn off output test for this device.";
+       m_tooltip = "Stop playing the sample.";
       else
-        m_tooltip = "Click to test MIDI output on this device.";
+        m_tooltip = "Play the first few seconds of the song on this device.";
    }
 
    if (m_keyboard_size_tile->ButtonLeft().hovering)
@@ -494,7 +490,16 @@ void TitleState::PlayDevicePreview(microseconds_t delta_microseconds) {
   MidiEventListWithTrackId evs = m_state.midi->Update(delta_microseconds);
 
   for (MidiEventListWithTrackId::const_iterator i = evs.begin(); i != evs.end(); ++i) {
-    m_state.midi_out->Write(i->second);
+    MidiEvent ev = i->second;
+    if (ev.Type() == MidiEventType_NoteOn)
+      ev.SetVelocity(VolumeSlider::Velocity(ev.NoteVelocity(), m_state.base_volume));
+    m_state.midi_out->Write(ev);
+  }
+
+  m_sample_left -= delta_microseconds;
+  if (m_sample_left <= 0 || m_state.midi->IsSongOver()) {
+    m_output_tile->TurnOffPreview();
+    m_state.midi_out->Reset();
   }
 }
 
@@ -529,8 +534,9 @@ void TitleState::Draw(Renderer &renderer) const {
                              GetStateWidth(),
                              GetStateHeight() - Layout::ScreenMarginY);
 
-  Layout::DrawButton(renderer, m_continue_button, GetTexture(ButtonChooseTracks));
-  Layout::DrawButton(renderer, m_back_button, GetTexture(ButtonExit));
+  Layout::DrawTextButton(renderer, m_continue_button, "Choose Tracks");
+  Layout::DrawTextButton(renderer, m_back_button, "Back");
+  Layout::DrawTextButton(renderer, m_exit_button, "Exit");
 
   m_appearance.Draw(renderer);
   m_profile.Draw(renderer);
@@ -566,9 +572,6 @@ void TitleState::Draw(Renderer &renderer) const {
   }
 
   const int tooltip_font_size = (compress_width ? Layout::ButtonFontSize : Layout::TitleFontSize);
-  TextWriter tooltip(GetStateWidth() / 2,
-                     GetStateHeight() - Layout::ScreenMarginY/2 - tooltip_font_size/2,
-                     renderer, true, tooltip_font_size);
-
-  tooltip << m_tooltip;
+  Layout::DrawFitted(renderer, m_tooltip, m_exit_button.x + m_exit_button.w + 12, m_continue_button.x - 12,
+                     GetStateHeight() - Layout::ScreenMarginY/2, tooltip_font_size);
 }

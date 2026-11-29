@@ -10,20 +10,23 @@
 SongTile::SongTile(int x, int y, string path, string title, bool dir, Tga *frame_graphics) :
   m_x(x),
   m_y(y),
+  m_dir(dir),
   m_path(path),
   m_name(title),
-  m_dir(dir),
   m_frame_graphics(frame_graphics) {
 
   // Initialize the size and position of each button
   whole_tile = ButtonState(0, 0, SongTileWidth, SongTileHeight);
+  button_sample = ButtonState(SongTileWidth - 18 - 68, 26, 68, 28);
 }
 
 void SongTile::Update(const MouseInfo &translated_mouse) {
   whole_tile.Update(translated_mouse);
+  if (!m_dir)
+    button_sample.Update(translated_mouse);
 }
 
-void SongTile::Draw(Renderer &renderer) const {
+void SongTile::Draw(Renderer &renderer, bool sample_playing) const {
 
   renderer.SetOffset(m_x, m_y);
 
@@ -37,10 +40,14 @@ void SongTile::Draw(Renderer &renderer) const {
   else
     TileIcons::DrawNote(renderer, 20, 23);
 
-  // Folders have no duration, so their names get all the space
+  // Folders have no duration nor sample, so their names get all the space
   const int DurationWidth = 60;
-  TileIcons::DrawName(renderer, 72, 40, SongTileWidth - 72 - 20 - (m_dir ? 0 : DurationWidth), m_name);
-  TileIcons::DrawTextRight(renderer, SongTileWidth - 20, 40, m_duration);
+  const int right = m_dir ? SongTileWidth - 20 : button_sample.x - 12;
+  TileIcons::DrawName(renderer, 72, 40, right - 72 - (m_dir ? 0 : DurationWidth), m_name);
+  TileIcons::DrawTextRight(renderer, right, 40, m_duration);
+
+  if (!m_dir)
+    Layout::DrawTextButton(renderer, button_sample, sample_playing ? "Stop" : "Sample", sample_playing);
 
   renderer.ResetOffset();
 }

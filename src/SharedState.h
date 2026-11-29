@@ -51,6 +51,9 @@ struct SongStatistics {
   bool saved;
 };
 
+// Samples of a song (or of a track) stop after a few seconds
+const static microseconds_t SampleLength = 8000000;
+
 struct SharedState {
 
   SharedState() :

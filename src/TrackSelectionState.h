@@ -33,6 +33,7 @@ protected:
 
 private:
   void PlayTrackPreview(microseconds_t additional_time);
+  void StopTrackPreview();
   std::vector<Track::Properties> BuildTrackProperties() const;
   bool NeedsInputDevice() const;
 
@@ -43,17 +44,13 @@ private:
   bool m_preview_on;
   bool m_first_update_after_seek;
   size_t m_preview_track_id;
+  microseconds_t m_preview_left = 0;
 
   ButtonState m_continue_button;
   ButtonState m_back_button;
 
-  ButtonState m_apply_all_not_played;
-  ButtonState m_apply_all_played_auto;
-  ButtonState m_apply_all_you_play;
-  ButtonState m_apply_all_you_play_silent;
-  ButtonState m_apply_all_learning;
-  ButtonState m_apply_all_learning_silent;
-  ButtonState m_apply_all_played_hidden;
+  // One per mode, sets it for every track
+  ButtonState m_apply_all[Track::ModeCount];
 
   std::string m_tooltip;
 

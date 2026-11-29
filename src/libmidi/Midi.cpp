@@ -32,10 +32,10 @@ Midi Midi::ReadFromFile(const string &filename) {
     m = ReadFromStream(file);
   }
 
-  catch (const MidiError &e) {
+  catch (const MidiError &) {
     // Close our file resource before handing the error up
     file.close();
-    throw e;
+    throw;
   }
 
   return m;

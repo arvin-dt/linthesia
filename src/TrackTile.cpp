@@ -40,8 +40,8 @@ TrackTile::TrackTile(int x, int y, size_t track_id, Track::TrackColor color, Tra
   whole_tile = ButtonState(0, 0, TrackTileWidth, TrackTileHeight);
   button_mode_left  = ButtonState(  2, 68, GraphicWidth, GraphicHeight);
   button_mode_right = ButtonState(192, 68, GraphicWidth, GraphicHeight);
-  button_color      = ButtonState(228, 68, GraphicWidth, GraphicHeight);
-  button_preview    = ButtonState(264, 68, GraphicWidth, GraphicHeight);
+  button_color      = ButtonState(264, 68, GraphicWidth, GraphicHeight);
+  button_preview    = ButtonState(258,  8, 68, 24);
   button_retry      = ButtonState(300, 68, GraphicWidth, GraphicHeight);
 }
 
@@ -137,7 +137,7 @@ void TrackTile::Draw(Renderer &renderer, const Midi *midi, Tga *buttons, Tga *bo
   TextWriter instrument(95, 14, renderer, false, 14);
   instrument.keep_colors() << track.InstrumentName();
   TextWriter note_count(95, 35, renderer, false, 14);
-  note_count.keep_colors() << static_cast<const unsigned int>(track.Notes().size());
+  note_count.keep_colors() << static_cast<unsigned int>(track.Notes().size());
 
   TextWriter hand(200, 35, renderer, false, 14);
   hand.keep_colors() << track.HandLabel();
@@ -158,21 +158,15 @@ void TrackTile::Draw(Renderer &renderer, const Midi *midi, Tga *buttons, Tga *bo
                    LookupGraphic(GraphicColor, button_color.hovering),
                    color_offset);
 
-  TrackTileGraphic preview_graphic = GraphicPreviewTurnOn;
-  if (m_preview_on)
-    preview_graphic = GraphicPreviewTurnOff;
-
   TrackTileGraphic retry_graphic = GraphicRetryOff;
   if (m_retry_on)
     retry_graphic = GraphicRetryOn;
 
-  renderer.DrawTga(buttons, BUTTON_RECT(button_preview),
-                   LookupGraphic(preview_graphic, button_preview.hovering),
-                   color_offset);
-
   renderer.DrawTga(buttons, BUTTON_RECT(button_retry),
                    LookupGraphic(retry_graphic, button_retry.hovering),
                    color_offset);
+
+  Layout::DrawTextButton(renderer, button_preview, m_preview_on ? "Stop" : "Sample", m_preview_on);
 
   // Draw mode text
   TextWriter mode(42, 81, renderer, false, 12);

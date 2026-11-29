@@ -226,10 +226,10 @@ PlayingState::PlayingState(const SharedState &state) :
   m_any_you_play_tracks(false),
   m_any_learning_track(false),
   m_first_update(true),
+  m_state(state),
   m_should_retry(false),
   m_should_wait_after_retry(false),
-  m_retry_start(0),
-  m_state(state) {
+  m_retry_start(0) {
 }
 
 void PlayingState::Init() {
@@ -1023,7 +1023,7 @@ void PlayingState::Draw(Renderer &renderer) const {
   TextWriter time_text(Layout::ScreenMarginX + 39, text_y+2, renderer, false, Layout::TimeFontSize);
   time_text << STRING(current_time << " / " << total_time << percent_complete);
 
-  for (int i = 0; i < m_state.midi->Tracks().size(); i++) {
+  for (size_t i = 0; i < m_state.midi->Tracks().size(); i++) {
     time_text << " " << m_state.midi->Tracks()[i].LastText();
   }
 

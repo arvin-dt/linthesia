@@ -267,7 +267,7 @@ void AppearancePanel::DrawFontList(Renderer &renderer) const {
   renderer.DrawQuad(0, 0, m_width, m_height);
   renderer.SetColor(White);
 
-  TextWriter title(Header::BackX + 8, 16, renderer, false, Layout::TitleFontSize);
+  TextWriter title(Header::TextX + 8, 16, renderer, false, Layout::TitleFontSize);
   title << "Font and size";
 
   const double scale = Compatible::GetUIScale();

@@ -18,23 +18,12 @@
 using namespace std;
 
 void StatsState::Init() {
-  m_back_button = ButtonState(
-      Layout::ScreenMarginX,
-      GetStateHeight() - Layout::ScreenMarginY/2 - Layout::ButtonHeight/2,
-      Layout::ButtonWidth, Layout::ButtonHeight);
-
-  m_continue_button = ButtonState(
-      GetStateWidth() - Layout::ScreenMarginX - Layout::ButtonWidth,
-      GetStateHeight() - Layout::ScreenMarginY/2 - Layout::ButtonHeight/2,
-      Layout::ButtonWidth, Layout::ButtonHeight);
+  Resize();
 }
 
 void StatsState::Resize() {
-    m_back_button.SetX(Layout::ScreenMarginX);
-    m_back_button.SetY(GetStateHeight() - Layout::ScreenMarginY/2 - Layout::ButtonHeight/2);
-
-    m_continue_button.SetX(GetStateWidth() - Layout::ScreenMarginX - Layout::ButtonWidth);
-    m_continue_button.SetY(GetStateHeight() - Layout::ScreenMarginY/2 - Layout::ButtonHeight/2);
+  m_back_button = Layout::BottomLeft(0, GetStateHeight());
+  m_continue_button = Layout::BottomRight(0, GetStateWidth(), GetStateHeight());
 }
 
 void StatsState::Update() {
@@ -89,8 +78,8 @@ void StatsState::Draw(Renderer &renderer) const {
   Layout::DrawHorizontalRule(renderer, GetStateWidth(), Layout::ScreenMarginY);
   Layout::DrawHorizontalRule(renderer, GetStateWidth(), GetStateHeight() - Layout::ScreenMarginY);
 
-  Layout::DrawButton(renderer, m_continue_button, GetTexture(ButtonRetrySong));
-  Layout::DrawButton(renderer, m_back_button, GetTexture(ButtonChooseTracks));
+  Layout::DrawTextButton(renderer, m_continue_button, "Retry Song");
+  Layout::DrawTextButton(renderer, m_back_button, "Back");
 
   const SongStatistics &s = m_state.stats;
 
@@ -184,9 +173,6 @@ void StatsState::Draw(Renderer &renderer) const {
     y += row_height;
   }
 
-  TextWriter tooltip(GetStateWidth() / 2,
-                     GetStateHeight() - Layout::ScreenMarginY/2 - Layout::TitleFontSize/2,
-                     renderer, true, Layout::TitleFontSize);
-
-  tooltip << m_tooltip;
+  Layout::DrawFitted(renderer, m_tooltip, m_back_button.x + m_back_button.w + 12, m_continue_button.x - 12,
+                     GetStateHeight() - Layout::ScreenMarginY/2, Layout::TitleFontSize);
 }

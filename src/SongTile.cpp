@@ -38,7 +38,8 @@ void SongTile::Draw(Renderer &renderer, bool sample_playing) const {
   renderer.SetColor(whole_tile.hovering ? hover : no_hover);
   renderer.DrawTga(m_frame_graphics, 0, 0);
 
-  if (m_dir)
+  // Free Play has no path
+  if (m_dir && !m_path.empty())
     TileIcons::DrawFolder(renderer, 20, 23);
   else
     TileIcons::DrawNote(renderer, 20, 23);

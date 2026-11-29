@@ -67,6 +67,22 @@ static const vector<HelpTopic> &Topics() {
                     "playing the whole song doesn't." },
       { "Score", "The first time through each note counts. Repeats are kept apart." } } },
 
+    { "Free Play", {
+      { "Start", "The first tile of the library. Play on your piano, or click or touch the keys on the screen. "
+                 "The computer's keyboard works too if there's no other input." },
+      { "Record", "Enter starts and ends it. With the metronome on, a bar is counted first. Otherwise it starts with your first note. "
+                  "It records from the marker on, over what is there." },
+      { "Pause", "Space pauses the recording, and resumes it at the same place, after a bar if the metronome is on. "
+                 "While waiting for it to start, Space cancels it. Esc ends it, like Enter." },
+      { "Play", "Space plays or pauses the tape, when not recording. Rewind goes to the start, Page Up and Down move 5 seconds, and a click on the tape goes there." },
+      { "Part", "Drag over the tape to select a part. Record and Erase then only change that part. Right click to deselect." },
+      { "Erase", "Erase rest ends the tape at the marker, Erase part leaves silence, and Clear tape removes everything. "
+                 "Undo takes back each of these, and recordings." },
+      { "Save", "Adds a MIDI file to My Music, in Recordings, to practice like any song. The tape stays "
+                "when you leave, but not when you close the game." },
+      { "Metronome", "Left and Right change its tempo, and the button beside it the beats of a bar. It keeps the beat in the background." },
+      { "Speed", "At the bottom right. How fast the tape plays. It doesn't change the recording." } } },
+
     { "Library", {
       { "Drills", "Scales, arpeggios, chords, progressions and five finger exercises, in every key." },
       { "Learning", "Songs sorted from first steps to harder ones." },
@@ -91,16 +107,17 @@ static const vector<HelpTopic> &Topics() {
       { "Volume", "Drag the slider when choosing tracks, or while playing." } } },
 
     { "Keys", {
-      { "Space", "Pause, while playing." },
-      { "Left, Right", "Slower or faster, while playing. In lists, they turn the page." },
+      { "Space", "Pause, while playing. In Free Play, pause or resume the recording, or play the tape." },
+      { "Left, Right", "Slower or faster, while playing. In Free Play, the metronome. In lists, they turn the page." },
       { "Up, Down", "Show less or more of the song at once." },
       { "Page Up, Down", "Go back or forward 5 seconds." },
       { "F2, F3", "Start or end a section at the bar being played." },
       { "F4, F5", "Repeat the section or play it once, and go back to the whole song." },
-      { "Enter", "Start the section again." },
+      { "Enter", "Start the section again. In Free Play, start or end recording." },
       { ", and .", "Move what you play an octave down or up." },
       { "Keypad - and +", "Quieter or louder." },
-      { "Esc", "Same as Back, but while playing it first goes from a section that isn't remembered to the whole song. Only the Exit button leaves the game." },
+      { "Esc", "Same as Back, but while playing it first goes from a section that isn't remembered to the whole song. "
+               "In Free Play it first stops, then deselects. Only the Exit button leaves the game." },
       { "Home", "Song library." },
       { "F11", "Full screen." } } }
   };

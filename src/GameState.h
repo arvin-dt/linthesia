@@ -104,6 +104,9 @@ struct MouseInfo {
   MouseButtons released;
 };
 
+// Fingers on a touch screen, and where they are
+typedef std::map<long long, std::pair<int, int> > TouchMap;
+
 class GameState {
 public:
 
@@ -134,6 +137,9 @@ protected:
 
   // Called when the game state is finished
   virtual void Finish() {};
+
+  // Should it go on while the window is hidden?
+  virtual bool RunsHidden() const { return false; }
 
   // Called each frame.  Drawing bounds are [0,
   // GetStateWidth()) and [0, GetStateHeight())
@@ -171,6 +177,8 @@ protected:
   // These are usable inside Update()
   bool IsKeyPressed(GameKey key) const;
   const MouseInfo &Mouse() const;
+  const TouchMap &Touches() const;
+  bool IsMouseTouch() const;
 
 private:
 
@@ -222,6 +230,16 @@ public:
   void MouseMove(int x, int y);
   const MouseInfo &Mouse() const { return m_mouse; }
 
+  // The first finger moves the mouse too
+  void SetTouch(long long finger, int x, int y) { m_touches[finger] = std::make_pair(x, y); }
+  void EndTouch(long long finger) { m_touches.erase(finger); }
+  void ClearTouches() { m_touches.clear(); }
+  const TouchMap &Touches() const { return m_touches; }
+  void SetMouseTouch(bool touch) { m_mouse_touch = touch; }
+  bool IsMouseTouch() const { return m_mouse_touch; }
+
+  bool RunsHidden() const { return m_current_state && m_current_state->RunsHidden(); }
+
   void Update(bool skip_this_update);
   void Draw(Renderer &renderer);
 
@@ -245,6 +263,8 @@ private:
   bool m_inside_update;
 
   MouseInfo m_mouse;
+  TouchMap m_touches;
+  bool m_mouse_touch = false;
 
   FrameCounter m_fps;
   FrameAverage m_frameavg;

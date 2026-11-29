@@ -8,6 +8,7 @@
 
 #include <string>
 #include <sstream>
+#include <mutex>
 #include <alsa/asoundlib.h>
 
 #include "libmidi/MidiEvent.h"
@@ -24,6 +25,9 @@ using namespace std;
 static bool midi_initiated = false;
 static bool emulate_kb = false;
 static snd_seq_t* alsa_seq;
+
+// The metronome plays from its own thread
+static std::mutex output_mutex;
 
 // ALSA ports
 static int local_out, local_in, anon_in, keybd_out = -1;
@@ -93,14 +97,17 @@ void midiInit() {
 
 void midiStop() {
 
+  lock_guard<mutex> lock(output_mutex);
   if (alsa_seq == NULL)
     return;
   snd_seq_close(alsa_seq);
+  alsa_seq = NULL;
 }
 
 void sendNote(const unsigned char note, bool on) {
 
   if (emulate_kb) {
+    lock_guard<mutex> lock(output_mutex);
     snd_seq_event_t ev;
     snd_seq_ev_clear(&ev);
 
@@ -352,6 +359,10 @@ MidiCommDescriptionList MidiCommOut::GetDeviceList() {
 
 void MidiCommOut::Write(const MidiEvent &out) {
 
+  lock_guard<mutex> lock(output_mutex);
+  if (alsa_seq == NULL)
+    return;
+
   snd_seq_event_t ev;
   snd_seq_ev_clear(&ev);
 
@@ -404,6 +415,8 @@ void MidiCommOut::Write(const MidiEvent &out) {
 }
 
 void MidiCommOut::Reset() {
+
+  lock_guard<mutex> lock(output_mutex);
 
   // Sent Note-Off to every open note
   snd_seq_event_t ev;

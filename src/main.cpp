@@ -142,6 +142,13 @@ protected:
 
   SDL_Window* m_sdl_window;
 
+private:
+  void SetFocused(bool focused);
+
+  // Waiting for the screen can take very long in the background
+  bool m_focused = true;
+  int m_swap_interval = 0;
+  Uint32 m_last_draw = 0;
 };
 
 void DrawingArea::PollEvent(SDL_Event& event)
@@ -163,6 +170,15 @@ void DrawingArea::PollEvent(SDL_Event& event)
       break;
     case SDL_KEYUP:
       on_key_release(event.key);
+      break;
+    case SDL_FINGERDOWN:
+    case SDL_FINGERMOTION:
+      state_manager->SetTouch(event.tfinger.fingerId,
+                              static_cast<int>(event.tfinger.x * static_cast<float>(state_manager->GetStateWidth())),
+                              static_cast<int>(event.tfinger.y * static_cast<float>(state_manager->GetStateHeight())));
+      break;
+    case SDL_FINGERUP:
+      state_manager->EndTouch(event.tfinger.fingerId);
       break;
     case SDL_DROPFILE:
       if (event.drop.file) {
@@ -186,6 +202,12 @@ void DrawingArea::on_window_event(SDL_WindowEvent& event)
     case SDL_WINDOWEVENT_EXPOSED:
       on_expose_event(event);
       break;
+    case SDL_WINDOWEVENT_FOCUS_GAINED:
+      SetFocused(true);
+      break;
+    case SDL_WINDOWEVENT_FOCUS_LOST:
+      SetFocused(false);
+      break;
     case SDL_WINDOWEVENT_HIDDEN:
       on_hide_event(event);
       break;
@@ -193,6 +215,20 @@ void DrawingArea::on_window_event(SDL_WindowEvent& event)
     case SDL_WINDOWEVENT_SIZE_CHANGED:
       on_configure_event();
       break;
+  }
+}
+
+void DrawingArea::SetFocused(bool focused) {
+  if (focused == m_focused)
+    return;
+
+  m_focused = focused;
+  if (focused)
+    SDL_GL_SetSwapInterval(m_swap_interval);
+  else {
+    m_swap_interval = SDL_GL_GetSwapInterval();
+    SDL_GL_SetSwapInterval(0);
+    state_manager->ClearTouches();
   }
 }
 
@@ -217,6 +253,8 @@ bool DrawingArea::on_button_press(SDL_MouseButtonEvent& event) {
   // ignore other buttons
   else
     return false;
+
+  state_manager->SetMouseTouch(event.which == SDL_TOUCH_MOUSEID);
 
   // press or release?
   if (event.state == SDL_PRESSED)
@@ -306,8 +344,16 @@ bool DrawingArea::on_key_press(SDL_KeyboardEvent& event) {
   case SDLK_DOWN:     state_manager->KeyPress(KeyDown);    break;
   case SDLK_LEFT:     state_manager->KeyPress(KeyLeft);    break;
   case SDLK_RIGHT:    state_manager->KeyPress(KeyRight);   break;
-  case SDLK_SPACE:    state_manager->KeyPress(KeySpace);   break;
-  case SDLK_RETURN:   state_manager->KeyPress(KeyEnter);   break;
+
+  // These start and stop things, so holding them down counts once
+  case SDLK_SPACE:
+    if (!event.repeat)
+      state_manager->KeyPress(KeySpace);
+    break;
+  case SDLK_RETURN:
+    if (!event.repeat)
+      state_manager->KeyPress(KeyEnter);
+    break;
 
   // Holding it down goes back only one step
   case SDLK_ESCAPE:
@@ -410,15 +456,26 @@ void DrawingArea::on_hide_event(SDL_WindowEvent& /* event */) {
 
 bool DrawingArea::GameLoop() {
 
+  if (!m_focused || !window_state.IsActive())
+    SDL_Delay(2);
+
   if (window_state.IsActive()) {
 
     state_manager->Update(window_state.JustActivated());
+
+    // Nothing else limits it in the background
+    const Uint32 now = SDL_GetTicks();
+    if (!m_focused && now - m_last_draw < 16)
+      return true;
+    m_last_draw = now;
 
     Renderer rend(m_sdl_window);
     rend.SetVSyncInterval(vsync_interval);
 
     state_manager->Draw(rend);
   }
+  else if (state_manager->RunsHidden())
+    state_manager->Update(false);
 
   return true;
 }

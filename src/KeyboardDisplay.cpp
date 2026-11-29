@@ -39,10 +39,7 @@ KeyboardDisplay::KeyboardDisplay(const Keyboard& keyboard, int pixelWidth, int p
   m_height(pixelHeight) {
   }
 
-void KeyboardDisplay::Draw(Renderer &renderer, const Tga *key_tex[3], const Tga *note_tex[4], int x, int y,
-                           const TranslatedNoteSet &notes, microseconds_t show_duration, microseconds_t current_time,
-                           const vector<Track::Properties> &track_properties,
-                           const MidiEventMicrosecondList &bar_line_usecs) {
+KeyboardDisplay::KeySizes KeyboardDisplay::GetKeySizes() const {
 
   // Source: Measured from Yamaha P-70
   const static double WhiteWidthHeightRatio = 6.8181818;
@@ -78,6 +75,56 @@ void KeyboardDisplay::Draw(Renderer &renderer, const Tga *key_tex[3], const Tga 
   const int final_width = (white_width + white_space) * white_key_count;
   const int x_offset = (m_width - final_width) / 2;
   const int y_offset = (m_height - white_height);
+
+  return { white_width, white_space, white_height, black_width, black_height, black_offset, x_offset, y_offset };
+}
+
+int KeyboardDisplay::NoteAt(int x, int y, int point_x, int point_y) const {
+  // From A to G, above the C of its octave
+  const static int Semitones[] = { 9, 11, 0, 2, 4, 5, 7 };
+
+  const KeySizes s = GetKeySizes();
+  const int count = m_keyboard.GetWhiteKeyCount();
+  const int step = s.white_width + s.white_space;
+  const int key_x = point_x - x - s.x_offset;
+  const int key_y = point_y - y - s.y_offset;
+  if (step <= 0 || key_x < 0 || key_x >= step * count || key_y < 0 || key_y >= s.white_height)
+    return -1;
+
+  // C begins the octave, two letters after A
+  const int first_letter = m_keyboard.GetStartingNote() - 'A';
+  const auto note = [&](int key) {
+    const int letters = first_letter + key;
+    const int octave = m_keyboard.GetStartingOctave() + (letters + 5) / 7 - (first_letter + 5) / 7;
+    return (octave + 1) * 12 + Semitones[letters % 7];
+  };
+
+  const int white = key_x / step;
+  if (key_y < s.black_height) {
+    // The black keys on both sides
+    for (int key = max(0, white - 1); key <= white && key < count - 1; ++key) {
+      const int letter = (first_letter + key) % 7;
+      const bool has_black = (letter != 1 && letter != 4);
+      const int left = key * step + s.black_offset;
+      if (has_black && key_x >= left && key_x < left + s.black_width)
+        return note(key) + 1;
+    }
+  }
+
+  return note(white);
+}
+
+void KeyboardDisplay::Draw(Renderer &renderer, const Tga *key_tex[3], const Tga *note_tex[4], int x, int y,
+                           const TranslatedNoteSet &notes, microseconds_t show_duration, microseconds_t current_time,
+                           const vector<Track::Properties> &track_properties,
+                           const MidiEventMicrosecondList &bar_line_usecs) {
+
+  const int white_key_count = m_keyboard.GetWhiteKeyCount();
+  const KeySizes sizes = GetKeySizes();
+  const int white_width = sizes.white_width, white_space = sizes.white_space, white_height = sizes.white_height;
+  const int black_width = sizes.black_width, black_height = sizes.black_height, black_offset = sizes.black_offset;
+  const int x_offset = sizes.x_offset, y_offset = sizes.y_offset;
+  const int final_width = (white_width + white_space) * white_key_count;
 
   // Give the notes a little more room to work with so they can roll under
   // the keys without distortion

@@ -34,6 +34,9 @@ public:
             microseconds_t current_time, const std::vector<Track::Properties> &track_properties,
             const MidiEventMicrosecondList &bar_line_usecs);
 
+  // Note of the key at a point, or -1. Takes the position given to Draw.
+  int NoteAt(int x, int y, int point_x, int point_y) const;
+
   void SetKeyActive(const std::string &key_name, bool active, Track::TrackColor color);
 
   void ResetActiveKeys() {
@@ -41,6 +44,14 @@ public:
   }
 
 private:
+
+  struct KeySizes {
+    int white_width, white_space, white_height;
+    int black_width, black_height, black_offset;
+    int x_offset, y_offset;
+  };
+
+  KeySizes GetKeySizes() const;
 
   struct NoteTexDimensions {
 

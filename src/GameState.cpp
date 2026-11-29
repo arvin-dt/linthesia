@@ -116,6 +116,22 @@ const MouseInfo &GameState::Mouse() const {
   return m_manager->Mouse();
 }
 
+const TouchMap &GameState::Touches() const {
+
+  if (!m_manager)
+    throw GameStateError("Cannot determine touch input if manager not set!");
+
+  return m_manager->Touches();
+}
+
+bool GameState::IsMouseTouch() const {
+
+  if (!m_manager)
+    throw GameStateError("Cannot determine touch input if manager not set!");
+
+  return m_manager->IsMouseTouch();
+}
+
 void GameState::SetManager(GameStateManager *manager) {
 
   if (m_manager)

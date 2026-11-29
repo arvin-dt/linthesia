@@ -15,6 +15,7 @@
 #include "TitleState.h"
 #include "PlayingState.h"
 #include "TrackStore.h"
+#include "FreePlayState.h"
 #include "ProgressState.h"
 #include "HelpState.h"
 #include "LinthesiaError.h"
@@ -142,6 +143,10 @@ void SongLibState::UpdateSongTiles() {
 
     if (IsHome() && !m_my_music.empty() && m_my_music != m_base_path)
         m_song_tiles.insert(m_song_tiles.begin(), SongTile(0, 0, m_my_music, "My Music", true, graphics));
+
+    // Not a file, so it has no path
+    if (IsHome())
+        m_song_tiles.insert(m_song_tiles.begin(), SongTile(0, 0, "", "Free Play", true, graphics));
 
     //Assign coordinates for the first time
     Resize();
@@ -438,6 +443,11 @@ void SongLibState::Update() {
 
     for(std::vector<SongTile>::size_type i = 0; i < m_song_tiles.size(); i++) {
         if(m_song_tiles[i].IsVisible() && m_song_tiles[i].WholeTile().hit) {
+
+            if (m_song_tiles[i].GetPath().empty()) {
+                ChangeState(new FreePlayState(m_state));
+                return;
+            }
 
             if (m_song_tiles[i].ButtonPlay().hit) {
                 // A copy, since opening it may replace the tiles

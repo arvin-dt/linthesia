@@ -15,6 +15,13 @@ To compile, you need a basic c++ toolchain, and satisfy all dependences which ar
     $ ninja -C build
     $ ninja -C build install #probably with sudo
 
+## Test
+
+    $ make test       # the game itself, without MIDI or a screen
+    $ make test-alsa  # the metronome and recording, through the ALSA sequencer
+
+The tests are in `tests/`, and only built to be run. They use a temporary folder instead of your settings and music. To see what they draw, set `LINTHESIA_TEST_SHOTS` to the whole path of a folder where the screenshots should be saved.
+
 ## How to use
 - In most case, just run `/usr/bin/linthesia` binary, and Enjoy :-)
 - Linthesia provides you with several musics that will be installed in `/usr/share/linthesia/music/` you can use `--lib-path` to define an other path when required. (read `linthesia -h` since last used path is preserved).

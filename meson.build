@@ -39,6 +39,7 @@ subdir('extra')
 subdir('graphics')
 subdir('po')
 subdir('src')
+subdir('tests')
 
 import('gnome').post_install(
   glib_compile_schemas: true,

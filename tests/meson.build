@@ -1,0 +1,40 @@
+# Only built by "meson test" (or "make test")
+
+run = find_program('run.sh')
+schema = files('../extra/com.github.linthesia.linthesia.gschema.xml')
+
+# The graphics and music of the sources, instead of the installed ones
+test_args = [
+  '-UGRAPHDIR', '-DGRAPHDIR="@0@"'.format(source_root / 'graphics'),
+  '-UMUSICDIR', '-DMUSICDIR="@0@"'.format(source_root / 'music'),
+]
+
+game = static_library('game-for-tests', game_sources, config,
+                      cpp_args: test_args,
+                      dependencies: dependencies,
+                      include_directories: '../src',
+                      build_by_default: false)
+
+# Tests look inside of the game. Not all of them use all of the harness.
+test_flags = test_args + ['-fno-access-control', '-Wno-unused-function', '-Wno-unused-variable']
+
+foreach name : ['tape', 'sections', 'library', 'freeplay', 'split', 'help', 'alsa_metronome', 'alsa_input']
+  program = executable('test-' + name, name + '.cpp', config,
+                       cpp_args: test_flags,
+                       dependencies: dependencies,
+                       include_directories: '../src',
+                       link_with: [game, libmidi],
+                       build_by_default: false)
+
+  # These use real MIDI connections and real time, so nothing else should run
+  if name.startswith('alsa')
+    test(name, run, args: [schema, 'alsa', program], suite: 'alsa', is_parallel: false, timeout: 120)
+  elif name == 'tape'
+    test(name, run, args: [schema, 'none', program], suite: 'game')
+  else
+    foreach size : [['800', '600'], ['1280', '720']]
+      test('@0@ @1@x@2@'.format(name, size[0], size[1]), run,
+           args: [schema, 'none', program, size], suite: 'game', timeout: 240)
+    endforeach
+  endif
+endforeach

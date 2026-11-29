@@ -83,8 +83,11 @@ void TrackSelectionState::Init() {
   Midi &m = *m_state.midi;
 
   // Unless we came back here, with what was chosen before
-  if (m_state.track_properties.size() != m.Tracks().size())
+  if (m_state.track_properties.size() != m.Tracks().size()) {
+    if (m_state.track_properties.empty() && !m.IsSplit())
+      TrackStore::LoadSplit(m);
     m_state.track_properties = TrackStore::Load(m, m_state.midi_in != 0);
+  }
 
   // Prepare a very simple count of the playable tracks first
   int track_count = 0;
@@ -175,6 +178,7 @@ void TrackSelectionState::Init() {
     const Track::Properties &chosen = m_state.track_properties[i];
     TrackTile tile(x, y, i, chosen.color, chosen.mode, chosen.is_retry_on);
 
+    tile.SetSplit(m.CanSplit(i), m.IsSplit(i));
     m_track_tiles.push_back(tile);
 
 
@@ -193,6 +197,32 @@ void TrackSelectionState::Init() {
       tiles_on_this_line = 0;
     }
   }
+}
+
+void TrackSelectionState::SplitHands(size_t track, int note) {
+  StopTrackPreview();
+
+  Midi &m = *m_state.midi;
+  vector<Track::Properties> tracks = BuildTrackProperties();
+
+  const bool was_split = m.IsSplit();
+  if (note < 0)
+    m.Unsplit();
+  else
+    m.Split(track, note);
+
+  if (m.IsSplit() && !was_split) {
+    // The left hand is played the same way, in another color
+    Track::Properties left = tracks[track];
+    left.color = static_cast<Track::TrackColor>((left.color + 1) % Track::UserSelectableColorCount);
+    tracks.insert(tracks.begin() + track + 1, left);
+  }
+  else if (was_split && !m.IsSplit())
+    tracks.erase(tracks.begin() + track + 1);
+
+  m_state.track_properties = tracks;
+  Init();
+  m_current_page = max(0, min(m_current_page, m_page_count - 1));
 }
 
 void TrackSelectionState::Resize() {
@@ -389,6 +419,27 @@ void TrackSelectionState::Update() {
 
       else
         m_tooltip = "Repeat failed tempo blocks.";
+    }
+
+    if (t.HasSplitButton() && t.ButtonSplit().hovering)
+      m_tooltip = t.IsSplit() ? "Make it one track again." : "Make a track for each hand, split at middle C.";
+
+    if (t.IsSplit() && (t.ButtonSplitLower().hovering || t.ButtonSplitHigher().hovering))
+      m_tooltip = "The lowest note of the right hand.";
+
+    // These make new tiles
+    const int middle_c = 60;
+    if (t.HitSplit()) {
+      if (t.IsSplit())
+        SplitHands(m_state.midi->SplitTrack(), -1);
+      else
+        SplitHands(t.GetTrackId(), middle_c);
+      return;
+    }
+
+    if (t.SplitStep() != 0) {
+      SplitHands(m_state.midi->SplitTrack(), m_state.midi->SplitNote() + t.SplitStep());
+      return;
     }
 
     if (t.HitPreviewButton()) {

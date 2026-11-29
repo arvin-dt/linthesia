@@ -37,6 +37,10 @@ public:
   // Note of the key at a point, or -1. Takes the position given to Draw.
   int NoteAt(int x, int y, int point_x, int point_y) const;
 
+  // Left edge of a key, or the end of the keyboard on its side. And the top of all keys.
+  int KeyLeft(int x, int note) const;
+  int KeysTop(int y) const;
+
   void SetKeyActive(const std::string &key_name, bool active, Track::TrackColor color);
 
   void ResetActiveKeys() {

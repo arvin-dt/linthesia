@@ -50,6 +50,8 @@ static const vector<HelpTopic> &Topics() {
                     "device, and automatic if not. Other tracks are automatic, and drums are hidden." },
       { "No input", "If a track is Learning but there's no input device, Play stays in the library and tells you." },
       { "One hand", "Set the hand to practice to Learning, and leave the other one automatic." },
+      { "Split hands", "On a piano track with both hands, makes a track for each. The arrows move the lowest note of the "
+                       "right hand, and Join undoes it. Kept for the song once you play it. A note beyond the split goes to the other hand." },
       { "Retry", "When it's on for a track, a bar with missed notes is repeated." },
       { "All tracks", "The buttons at the top set every track at once." } } },
 
@@ -76,6 +78,8 @@ static const vector<HelpTopic> &Topics() {
                  "While waiting for it to start, Space cancels it. Esc ends it, like Enter." },
       { "Play", "Space plays or pauses the tape, when not recording. Rewind goes to the start, Page Up and Down move 5 seconds, and a click on the tape goes there." },
       { "Part", "Drag over the tape to select a part. Record and Erase then only change that part. Right click to deselect." },
+      { "Split", "Drag the handle above the keys to where the hands meet. The left one is orange, and Save makes a track "
+                 "for each. It can be moved after recording. The button at the top turns it off." },
       { "Erase", "Erase rest ends the tape at the marker, Erase part leaves silence, and Clear tape removes everything. "
                  "Undo takes back each of these, and recordings." },
       { "Save", "Adds a MIDI file to My Music, in Recordings, to practice like any song. The tape stays "

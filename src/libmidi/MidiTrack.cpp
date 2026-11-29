@@ -350,3 +350,53 @@ bool MidiTrack::SplitPianoChannels(MidiTrack &lower_track) {
   lower_track.DiscoverInstrument();
   return true;
 }
+
+void MidiTrack::SplitAt(NoteId note, MidiTrack &lower_track) {
+  const MidiEventList events = m_events;
+  const MidiEventPulsesList pulses = m_event_pulses;
+  m_events.clear();
+  m_event_pulses.clear();
+  lower_track = CreateBlankTrack();
+
+  const auto add = [](MidiTrack &t, MidiEvent ev, unsigned long pulse) {
+    ev.SetDeltaPulses(pulse - (t.m_event_pulses.empty() ? 0 : t.m_event_pulses.back()));
+    t.m_events.push_back(ev);
+    t.m_event_pulses.push_back(pulse);
+  };
+
+  for (size_t i = 0; i < events.size(); ++i) {
+    const MidiEvent &ev = events[i];
+    const bool is_note = (ev.Type() == MidiEventType_NoteOn || ev.Type() == MidiEventType_NoteOff);
+
+    if (!is_note || ev.NoteNumber() >= note)
+      add(*this, ev, pulses[i]);
+
+    // Both need to know the instrument
+    if (is_note ? ev.NoteNumber() < note : ev.Type() == MidiEventType_ProgramChange)
+      add(lower_track, ev, pulses[i]);
+  }
+
+  BuildNoteSet();
+  DiscoverInstrument();
+  lower_track.BuildNoteSet();
+  lower_track.DiscoverInstrument();
+
+  SetHand(HandRight, false);
+  lower_track.SetHand(HandLeft, false);
+}
+
+NoteId MidiTrack::LowestNote() const {
+  NoteId lowest = InvalidNoteId;
+  for (const Note &n : m_note_set)
+    lowest = min(lowest, n.note_id);
+
+  return m_note_set.empty() ? 0 : lowest;
+}
+
+NoteId MidiTrack::HighestNote() const {
+  NoteId highest = 0;
+  for (const Note &n : m_note_set)
+    highest = max(highest, n.note_id);
+
+  return highest;
+}

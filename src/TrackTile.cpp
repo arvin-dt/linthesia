@@ -45,6 +45,20 @@ TrackTile::TrackTile(int x, int y, size_t track_id, Track::TrackColor color, Tra
   button_retry      = ButtonState(300, 68, GraphicWidth, GraphicHeight);
 }
 
+void TrackTile::SetSplit(bool can_split, bool is_split) {
+  m_can_split = can_split;
+  m_is_split = is_split;
+
+  const int width = is_split ? 44 : 100;
+  button_split = ButtonState(326 - width, 38, width, 24);
+  button_split_lower = ButtonState(206, 38, 20, 24);
+  button_split_higher = ButtonState(258, 38, 20, 24);
+}
+
+int TrackTile::SplitStep() const {
+  return !m_is_split ? 0 : button_split_lower.hit ? -1 : button_split_higher.hit ? 1 : 0;
+}
+
 void TrackTile::Update(const MouseInfo &translated_mouse) {
 
   // Update the mouse state of each button
@@ -53,6 +67,9 @@ void TrackTile::Update(const MouseInfo &translated_mouse) {
   button_retry.Update(translated_mouse);
   button_color.Update(translated_mouse);
   button_mode_left.Update(translated_mouse);
+  button_split.Update(translated_mouse);
+  button_split_lower.Update(translated_mouse);
+  button_split_higher.Update(translated_mouse);
   button_mode_right.Update(translated_mouse);
 
   if (button_mode_left.hit) {
@@ -139,7 +156,8 @@ void TrackTile::Draw(Renderer &renderer, const Midi *midi, Tga *buttons, Tga *bo
   TextWriter note_count(95, 35, renderer, false, 14);
   note_count.keep_colors() << static_cast<unsigned int>(track.Notes().size());
 
-  TextWriter hand(200, 35, renderer, false, 14);
+  // Beside the number of notes, if the buttons are in its place
+  TextWriter hand(m_is_split ? 134 : 200, m_is_split ? 37 : 35, renderer, false, m_is_split ? 12 : 14);
   hand.keep_colors() << track.HandLabel();
 
   int color_offset = GraphicHeight * static_cast<int>(m_color);
@@ -167,6 +185,16 @@ void TrackTile::Draw(Renderer &renderer, const Midi *midi, Tga *buttons, Tga *bo
                    color_offset);
 
   Layout::DrawTextButton(renderer, button_preview, m_preview_on ? "Stop" : "Sample", m_preview_on);
+
+  if (m_can_split || m_is_split)
+    Layout::DrawTextButton(renderer, button_split, m_is_split ? "Join" : "Split hands");
+
+  if (m_is_split) {
+    Layout::DrawArrowButton(renderer, button_split_lower, false);
+    Layout::DrawArrowButton(renderer, button_split_higher, true);
+    Layout::DrawFitted(renderer, MidiEvent::NoteName(midi->SplitNote()), button_split_lower.x + button_split_lower.w,
+                       button_split_higher.x, button_split_lower.y + button_split_lower.h / 2, 13);
+  }
 
   // Draw mode text
   TextWriter mode(42, 81, renderer, false, 12);

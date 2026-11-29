@@ -22,6 +22,9 @@ namespace TrackStore {
   // For the song and, if the user plays something, as the default of each hand
   void Save(const Midi &midi, const std::vector<Track::Properties> &tracks);
 
+  // Splits the hands as they were the last time, before Load
+  void LoadSplit(Midi &midi);
+
   bool IsLearning(Track::Mode mode);
   bool IsPlayedByUser(Track::Mode mode);
 

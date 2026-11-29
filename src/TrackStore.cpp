@@ -119,6 +119,18 @@ namespace TrackStore {
     return tracks;
   }
 
+  void LoadSplit(Midi &midi) {
+    GKeyFile *file = g_key_file_new();
+    ProfileSettings::ReadOwn(file, FileName);
+
+    // The track, and the lowest note of the right hand
+    vector<int> split;
+    if (ReadList(file, Progress::SongId(midi.Notes()), "split", 2, 65536, split))
+      midi.Split(split[0], split[1]);
+
+    g_key_file_free(file);
+  }
+
   void Save(const Midi &midi, const vector<Track::Properties> &tracks) {
     GKeyFile *file = g_key_file_new();
 
@@ -137,6 +149,12 @@ namespace TrackStore {
       g_key_file_set_integer_list(file, song_id.c_str(), "modes", modes.data(), modes.size());
       g_key_file_set_integer_list(file, song_id.c_str(), "colors", colors.data(), colors.size());
       g_key_file_set_integer_list(file, song_id.c_str(), "retry", retries.data(), retries.size());
+
+      gint split[] = { static_cast<gint>(midi.SplitTrack()), midi.SplitNote() };
+      if (midi.IsSplit())
+        g_key_file_set_integer_list(file, song_id.c_str(), "split", split, 2);
+      else
+        g_key_file_remove_key(file, song_id.c_str(), "split", nullptr);
 
       // Just listening to one song shouldn't change the others
       for (size_t i = tracks.size(); user_plays && i-- > 0;) {

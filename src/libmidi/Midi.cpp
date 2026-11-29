@@ -134,27 +134,10 @@ Midi Midi::ReadFromStream(istream &stream) {
   m.SplitHands();
   m.DiscoverHands();
 
-  track_count = static_cast<unsigned short>(m.m_tracks.size());
   m.BuildTempoTrack();
 
-  // Tell our tracks their IDs
-  for (int i = 0; i < track_count; ++i) {
-    m.m_tracks[i].SetTrackId(i);
-  }
-
-   // Translate each track's list of notes and list
-   // of events into microseconds.
-   for (MidiTrackList::iterator i = m.m_tracks.begin(); i != m.m_tracks.end(); ++i) {
-     i->Reset();
-     m.TranslateNotes(i->Notes(), pulses_per_quarter_note);
-
-     MidiEventMicrosecondList event_usecs;
-     for (MidiEventPulsesList::const_iterator j = i->EventPulses().begin(); j != i->EventPulses().end(); ++j) {
-       event_usecs.push_back(m.GetEventPulseInMicroseconds(*j, pulses_per_quarter_note));
-     }
-
-     i->SetEventUsecs(event_usecs);
-   }
+  m.m_pulses_per_quarter_note = pulses_per_quarter_note;
+  m.UpdateTracks();
 
    m.m_initialized = true;
 
@@ -181,6 +164,70 @@ Midi Midi::ReadFromStream(istream &stream) {
    m.m_bar_line_usecs = bar_line_usecs;
 
    return m;
+}
+
+void Midi::UpdateTracks() {
+  m_translated_notes.clear();
+
+  for (size_t i = 0; i < m_tracks.size(); ++i) {
+    MidiTrack &t = m_tracks[i];
+
+    // Tell our tracks their IDs
+    t.SetTrackId(i);
+
+    // Translate each track's list of notes and list
+    // of events into microseconds.
+    t.Reset();
+    TranslateNotes(t.Notes(), m_pulses_per_quarter_note);
+
+    MidiEventMicrosecondList event_usecs;
+    for (MidiEventPulsesList::const_iterator j = t.EventPulses().begin(); j != t.EventPulses().end(); ++j)
+      event_usecs.push_back(GetEventPulseInMicroseconds(*j, m_pulses_per_quarter_note));
+
+    t.SetEventUsecs(event_usecs);
+  }
+}
+
+bool Midi::CanSplit(size_t track) const {
+  if (IsSplit() || track >= m_tracks.size())
+    return false;
+
+  const MidiTrack &t = m_tracks[track];
+  return t.IsPiano() && t.Hand() == HandUnknown && t.LowestNote() < t.HighestNote();
+}
+
+bool Midi::Split(size_t track, int note) {
+  if (IsSplit() && track == m_split_track)
+    Unsplit();
+  if (!CanSplit(track))
+    return false;
+
+  const MidiTrack whole = m_tracks[track];
+  note = max(static_cast<int>(whole.LowestNote()) + 1, min(static_cast<int>(whole.HighestNote()), note));
+
+  MidiTrack lower = MidiTrack::CreateBlankTrack();
+  m_tracks[track].SplitAt(note, lower);
+  m_tracks.insert(m_tracks.begin() + track + 1, lower);
+
+  m_unsplit.assign(1, whole);
+  m_split_track = track;
+  m_split_note = note;
+
+  UpdateTracks();
+  GoTo(m_microsecond_song_position);
+  return true;
+}
+
+void Midi::Unsplit() {
+  if (!IsSplit())
+    return;
+
+  m_tracks.erase(m_tracks.begin() + m_split_track + 1);
+  m_tracks[m_split_track] = m_unsplit[0];
+  m_unsplit.clear();
+
+  UpdateTracks();
+  GoTo(m_microsecond_song_position);
 }
 
 void Midi::SplitHands() {

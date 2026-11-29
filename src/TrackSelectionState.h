@@ -37,6 +37,9 @@ private:
   std::vector<Track::Properties> BuildTrackProperties() const;
   bool NeedsInputDevice() const;
 
+  // Splits a track at a note, moves the split there, or joins the hands (note -1)
+  void SplitHands(size_t track, int note);
+
   int m_page_count;
   int m_current_page;
   int m_tiles_per_page;

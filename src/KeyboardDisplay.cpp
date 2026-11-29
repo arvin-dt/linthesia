@@ -114,6 +114,22 @@ int KeyboardDisplay::NoteAt(int x, int y, int point_x, int point_y) const {
   return note(white);
 }
 
+int KeyboardDisplay::KeysTop(int y) const {
+  return y + GetKeySizes().y_offset;
+}
+
+int KeyboardDisplay::KeyLeft(int x, int note) const {
+  const KeySizes s = GetKeySizes();
+  const int left = x + s.x_offset;
+  const int right = left + (s.white_width + s.white_space) * m_keyboard.GetWhiteKeyCount();
+
+  for (int key_x = left; key_x < right; ++key_x)
+    if (NoteAt(x, 0, key_x, s.y_offset) >= note)
+      return key_x;
+
+  return right;
+}
+
 void KeyboardDisplay::Draw(Renderer &renderer, const Tga *key_tex[3], const Tga *note_tex[4], int x, int y,
                            const TranslatedNoteSet &notes, microseconds_t show_duration, microseconds_t current_time,
                            const vector<Track::Properties> &track_properties,

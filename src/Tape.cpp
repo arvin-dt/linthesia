@@ -54,49 +54,81 @@ static void Delta(string &out, unsigned long value) {
   out += bytes;
 }
 
-bool Tape::Save(const string &path, int bpm, int beats) const {
-  const static int PulsesPerBeat = 480;
-  const unsigned long tempo = 60000000 / bpm;
+const static int PulsesPerBeat = 480;
 
-  // (pulse, on, index): notes end before others start
+static void Name(string &out, const string &name) {
+  out += string("\x00\xFF\x03", 3);
+  Delta(out, name.size());
+  out += name;
+}
+
+// The notes from one up to (but without) another
+static void WriteNotes(string &out, const vector<TapeNote> &notes, int from, int to, unsigned long tempo) {
   struct Event { unsigned long pulse; bool on; TapeNote note; };
   vector<Event> events;
-  for (const TapeNote &n : m_notes) {
+  for (const TapeNote &n : notes) {
+    if (n.note < from || n.note >= to)
+      continue;
+
     const unsigned long on = static_cast<unsigned long>(n.start * PulsesPerBeat / static_cast<long long>(tempo));
     const unsigned long off = static_cast<unsigned long>(n.end * PulsesPerBeat / static_cast<long long>(tempo));
     events.push_back({ on, true, n });
     events.push_back({ max(off, on + 1), false, n });
   }
+
+  // Notes end before others start
   stable_sort(events.begin(), events.end(), [](const Event &a, const Event &b) {
     return a.pulse != b.pulse ? a.pulse < b.pulse : a.on < b.on;
   });
 
-  // Tempo, time signature and a piano
-  string track("\x00\xFF\x51\x03", 4);
-  Number(track, tempo, 3);
-  track += string("\x00\xFF\x58\x04", 4);
-  Number(track, beats, 1);
-  track += string("\x02\x18\x08", 3);
-  track += string("\x00\xC0\x00", 3);
+  // A piano
+  out += string("\x00\xC0\x00", 3);
 
   unsigned long last = 0;
   for (const Event &e : events) {
-    Delta(track, e.pulse - last);
+    Delta(out, e.pulse - last);
     last = e.pulse;
-    Number(track, e.on ? 0x90 : 0x80, 1);
-    Number(track, e.note.note, 1);
-    Number(track, e.on ? e.note.velocity : 0, 1);
+    Number(out, e.on ? 0x90 : 0x80, 1);
+    Number(out, e.note.note, 1);
+    Number(out, e.on ? e.note.velocity : 0, 1);
   }
-  track += string("\x00\xFF\x2F\x00", 4);
+}
+
+bool Tape::Save(const string &path, int bpm, int beats, int split) const {
+  const unsigned long tempo = 60000000 / bpm;
+
+  bool left = false, right = false;
+  for (const TapeNote &n : m_notes)
+    (n.note < split ? left : right) = true;
+
+  // Tempo and time signature, before everything else
+  vector<string> tracks(1, string("\x00\xFF\x51\x03", 4));
+  Number(tracks[0], tempo, 3);
+  tracks[0] += string("\x00\xFF\x58\x04", 4);
+  Number(tracks[0], beats, 1);
+  tracks[0] += string("\x02\x18\x08", 3);
+
+  if (left && right) {
+    tracks.resize(3);
+    Name(tracks[1], "Right Hand");
+    WriteNotes(tracks[1], m_notes, split, 128, tempo);
+    Name(tracks[2], "Left Hand");
+    WriteNotes(tracks[2], m_notes, 0, split, tempo);
+  }
+  else
+    WriteNotes(tracks[0], m_notes, 0, 128, tempo);
 
   string file = "MThd";
   Number(file, 6, 4);
-  Number(file, 0, 2);
-  Number(file, 1, 2);
+  Number(file, tracks.size() > 1 ? 1 : 0, 2);
+  Number(file, tracks.size(), 2);
   Number(file, PulsesPerBeat, 2);
-  file += "MTrk";
-  Number(file, track.size(), 4);
-  file += track;
+  for (string &track : tracks) {
+    track += string("\x00\xFF\x2F\x00", 4);
+    file += "MTrk";
+    Number(file, track.size(), 4);
+    file += track;
+  }
 
   // Fails if it exists
   const int fd = open(path.c_str(), O_WRONLY | O_CREAT | O_EXCL, 0644);

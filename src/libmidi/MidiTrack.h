@@ -99,6 +99,13 @@ public:
   // channel to lower_track (leaving the higher one here) and returns true.
   bool SplitPianoChannels(MidiTrack &lower_track);
 
+  // Moves the notes below one to lower_track, for a hand each
+  void SplitAt(NoteId note, MidiTrack &lower_track);
+
+  // Both are 0 if there are no notes
+  NoteId LowestNote() const;
+  NoteId HighestNote() const;
+
   const NoteSet &Notes() const {
     return m_note_set;
   }

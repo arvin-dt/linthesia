@@ -80,6 +80,18 @@ public:
    return m_bar_line_usecs;
   }
 
+  // A piano track with both hands can be split in two, at the lowest note of
+  // the right hand. The left one becomes the track after it.
+  bool CanSplit(size_t track) const;
+  bool IsSplit() const { return !m_unsplit.empty(); }
+  bool IsSplit(size_t track) const { return IsSplit() && (track == m_split_track || track == m_split_track + 1); }
+  size_t SplitTrack() const { return m_split_track; }
+  int SplitNote() const { return m_split_note; }
+
+  // Also moves a split. Both hands keep at least a note.
+  bool Split(size_t track, int note);
+  void Unsplit();
+
   microseconds_t GetNextBarInMicroseconds(const microseconds_t point) const;
 
 private:
@@ -112,6 +124,9 @@ private:
 
   // Finds out which hand plays each track
   void DiscoverHands();
+  // Once the list of tracks changed
+  void UpdateTracks();
+
   void TranslateNotes(const NoteSet &notes, unsigned short pulses_per_quarter_note);
 
   bool m_initialized;
@@ -129,6 +144,12 @@ private:
   double m_playback_speed;
   MidiTrackList m_tracks;
   MidiEventMicrosecondList m_bar_line_usecs;
+  unsigned short m_pulses_per_quarter_note = 1;
+
+  // The track as it was before it was split, if one was
+  MidiTrackList m_unsplit;
+  size_t m_split_track = 0;
+  int m_split_note = 0;
 };
 
 #endif

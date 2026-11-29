@@ -33,8 +33,9 @@ public:
   // The tape ends there
   void EraseFrom(microseconds_t from);
 
-  // As a file with one track. Never replaces one.
-  bool Save(const std::string &path, int bpm, int beats) const;
+  // As a file with one track, or one for each hand if both play.
+  // Split is the lowest note of the right hand. Never replaces a file.
+  bool Save(const std::string &path, int bpm, int beats, int split = 0) const;
 
 private:
   std::vector<TapeNote> m_notes;  // by start

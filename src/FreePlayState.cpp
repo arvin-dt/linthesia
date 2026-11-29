@@ -7,6 +7,7 @@
 #include "FreePlayState.h"
 #include "Appearance.h"
 #include "MyMusic.h"
+#include "ProfileSettings.h"
 #include "Renderer.h"
 #include "SongLibState.h"
 #include "StringUtil.h"
@@ -24,6 +25,10 @@ using namespace std;
 const static int PanelHeight = 148;
 const static int TapeBarHeight = 18;
 const static size_t MaxUndo = 20;
+
+const static char *SplitFile = "freeplay.ini";
+const static char *SplitGroup = "split";
+const static int SplitHandleHeight = 20;
 
 // A note played this early belongs to the start of the recording
 const static microseconds_t EarlyWindow = 150000;
@@ -72,6 +77,7 @@ void FreePlayState::Init() {
   else if (m_fallback_input)
     m_message = "Playing on the computer's keyboard, or the keys below";
 
+  LoadSplit();
   m_metronome.Load();
   m_metronome.Start(m_state.midi_out);
   m_state.dpms_thread->pauseScreensaver(true);
@@ -94,6 +100,7 @@ void FreePlayState::PlaceControls() {
 
   m_fullscreen.Place(Layout::ScreenMarginX + 46, 12);
   m_back = ButtonState(Layout::ScreenMarginX + 100, 8, 70, 34);
+  m_split_button = ButtonState(GetStateWidth() - Layout::ScreenMarginX - 196, 8, 90, 34);
   m_bar = ButtonState(Layout::ScreenMarginX, KeyboardHeight() + 28, GetStateWidth() - Layout::ScreenMarginX*2, TapeBarHeight);
 
   int x = Layout::ScreenMarginX, y = m_bar.y + TapeBarHeight + 8;
@@ -124,6 +131,63 @@ void FreePlayState::PlaceControls() {
   place(m_speed_down, 28, 0);
   place(m_speed_box, 94, 0);
   place(m_speed_up, 28, 0);
+}
+
+void FreePlayState::LoadSplit() {
+  GKeyFile *file = g_key_file_new();
+  if (ProfileSettings::ReadOwn(file, SplitFile) && g_key_file_has_group(file, SplitGroup)) {
+    m_split_on = g_key_file_get_boolean(file, SplitGroup, "on", nullptr);
+
+    const int note = g_key_file_get_integer(file, SplitGroup, "note", nullptr);
+    if (note > 0 && note < 128)
+      m_split = note;
+  }
+  g_key_file_free(file);
+}
+
+void FreePlayState::SaveSplit() {
+  GKeyFile *file = g_key_file_new();
+  if (ProfileSettings::ReadOwn(file, SplitFile)) {
+    g_key_file_set_boolean(file, SplitGroup, "on", m_split_on);
+    g_key_file_set_integer(file, SplitGroup, "note", m_split);
+    ProfileSettings::WriteOwn(file, SplitFile);
+  }
+  g_key_file_free(file);
+}
+
+void FreePlayState::UpdateSplit() {
+  const int top = m_keyboard->KeysTop(0);
+  const int x = m_keyboard->KeyLeft(Layout::ScreenMarginX, m_split);
+  m_split_handle = ButtonState(x - 20, top - SplitHandleHeight, 40, SplitHandleHeight);
+  m_split_handle.Update(Mouse());
+  m_split_button.Update(Mouse());
+
+  const bool was_on = m_split_on;
+  const int old_note = m_split;
+
+  if (m_split_button.hit && !m_split_dragging)
+    m_split_on = !m_split_on;
+
+  if (m_split_on && m_split_handle.hovering && Mouse().newPress.left)
+    m_split_dragging = true;
+
+  if (m_split_dragging) {
+    const int note = m_keyboard->NoteAt(Layout::ScreenMarginX, 0, Mouse().x, top);
+    if (note > 0)
+      m_split = note;
+  }
+
+  // What was saved has other hands
+  if (was_on != m_split_on || old_note != m_split) {
+    s_saved = s_tape.Notes().empty();
+    UpdateShownNotes();
+  }
+
+  const bool dropped = (m_split_dragging && !Mouse().held.left);
+  if (dropped)
+    m_split_dragging = false;
+  if (dropped || was_on != m_split_on)
+    SaveSplit();
 }
 
 microseconds_t FreePlayState::TimeAt(int x) const {
@@ -292,7 +356,7 @@ void FreePlayState::PlayTape(microseconds_t from, microseconds_t to) {
       continue;
 
     Write(0x90, n.note, VolumeSlider::Velocity(n.velocity, m_state.base_volume));
-    m_keyboard->SetKeyActive(MidiEvent::NoteName(n.note), true, Track::TangoChameleon);
+    m_keyboard->SetKeyActive(MidiEvent::NoteName(n.note), true, HandColor(n.note));
     m_sounding[n.note] = n.end;
   }
 }
@@ -507,7 +571,7 @@ void FreePlayState::Save() {
     if (g_file_test(path.c_str(), G_FILE_TEST_EXISTS))
       continue;
 
-    s_saved = s_tape.Save(path, m_metronome.bpm, m_metronome.beats);
+    s_saved = s_tape.Save(path, m_metronome.bpm, m_metronome.beats, m_split_on ? m_split : 0);
     m_message = s_saved ? "Saved in My Music, Recordings" : "It couldn't be saved";
     return;
   }
@@ -522,7 +586,7 @@ void FreePlayState::UpdateShownNotes() {
     t.start = n.start;
     t.end = n.end;
     t.note_id = n.note;
-    t.track_id = 0;
+    t.track_id = IsLeft(n.note) ? 1 : 0;
     t.channel = 0;
     t.velocity = n.velocity;
     t.state = t.retry_state = AutoPlayed;
@@ -674,6 +738,7 @@ void FreePlayState::Update() {
   m_fullscreen.Update(Mouse());
   m_home_button.Update(Mouse());
   m_volume.Update(Mouse(), m_state.base_volume);
+  UpdateSplit();
   UpdateTapeBar();
   UpdateButtons();
 
@@ -732,16 +797,38 @@ void FreePlayState::Draw(Renderer &renderer) const {
   renderer.ForceTexture(0);
 
   // What is being replaced isn't shown
-  Track::Properties track;
-  track.mode = Track::ModePlayedAutomatically;
-  track.color = Track::TangoChameleon;
+  vector<Track::Properties> hands(2);
+  hands[0].mode = hands[1].mode = Track::ModePlayedAutomatically;
+  hands[0].color = Track::TangoChameleon;
+  hands[1].color = Track::TangoOrange;
   const TranslatedNoteSet none;
   m_keyboard->Draw(renderer, key_tex, note_tex, Layout::ScreenMarginX, 0, IsRecording() ? none : m_shown,
-                   m_show_duration, m_position, vector<Track::Properties>(1, track), m_bar_lines);
+                   m_show_duration, m_position, hands, m_bar_lines);
+
+  if (m_split_on) {
+    const int x = m_keyboard->KeyLeft(Layout::ScreenMarginX, m_split);
+    const int top = m_keyboard->KeysTop(0);
+    const bool lit = (m_split_handle.hovering || m_split_dragging);
+
+    renderer.ForceTexture(0);
+    renderer.SetColor(0xFF, 0xFF, 0xFF, lit ? 0x80 : 0x30);
+    renderer.DrawQuad(x - 1, 0, 2, top);
+
+    const SDL_Color left = Track::ColorNoteWhite[Track::TangoOrange];
+    const SDL_Color right = Track::ColorNoteWhite[Track::TangoChameleon];
+    const unsigned char alpha = lit ? 0xFF : 0xC0;
+    renderer.SetColor(left.r, left.g, left.b, alpha);
+    renderer.DrawQuad(x - 20, top - SplitHandleHeight, 19, SplitHandleHeight - 4);
+    renderer.SetColor(right.r, right.g, right.b, alpha);
+    renderer.DrawQuad(x + 1, top - SplitHandleHeight, 19, SplitHandleHeight - 4);
+    renderer.SetColor(White);
+  }
 
   m_home_button.Draw(renderer);
   m_fullscreen.Draw(renderer);
   Layout::DrawTextButton(renderer, m_back, "Back");
+
+  Layout::DrawTextButton(renderer, m_split_button, m_split_on ? "Split " + MidiEvent::NoteName(m_split) : "Split", m_split_on);
 
   TextWriter status(m_back.x + m_back.w + 14, 16, renderer, false, Layout::ButtonFontSize);
   status << StatusText();
@@ -751,9 +838,10 @@ void FreePlayState::Draw(Renderer &renderer) const {
   renderer.SetColor(0x80, 0x80, 0x80, m_bar.hovering ? 0x60 : 0x40);
   renderer.DrawQuad(m_bar.x, m_bar.y, m_bar.w, m_bar.h);
 
-  renderer.SetColor(138, 226, 52, 0xB0);
   for (const TapeNote &n : s_tape.Notes()) {
     const int x = XAt(n.start);
+    const SDL_Color c = Track::ColorNoteWhite[HandColor(n.note)];
+    renderer.SetColor(c.r, c.g, c.b, 0xB0);
     const int y = m_bar.y + m_bar.h - 2 - (n.note * (m_bar.h - 3)) / 127;
     renderer.DrawQuad(x, y, max(1, XAt(n.end) - x), 2);
   }

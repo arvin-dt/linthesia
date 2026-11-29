@@ -107,6 +107,20 @@ public:
     return button_mode_left;
   }
 
+  // Splitting the hands, or joining them again
+  void SetSplit(bool can_split, bool is_split);
+
+  bool HitSplit() const { return (m_can_split || m_is_split) && button_split.hit; }
+
+  // By how much to move the split
+  int SplitStep() const;
+
+  const ButtonState ButtonSplit() const { return button_split; }
+  const ButtonState ButtonSplitLower() const { return button_split_lower; }
+  const ButtonState ButtonSplitHigher() const { return button_split_higher; }
+  bool HasSplitButton() const { return m_can_split || m_is_split; }
+  bool IsSplit() const { return m_is_split; }
+
   const ButtonState ButtonRight() const {
     return button_mode_right;
   }
@@ -120,6 +134,7 @@ private:
 
   bool m_preview_on;
   bool m_retry_on;
+  bool m_can_split = false, m_is_split = false;
 
   ButtonState whole_tile;
   ButtonState button_preview;
@@ -127,6 +142,7 @@ private:
   ButtonState button_retry;
   ButtonState button_mode_left;
   ButtonState button_mode_right;
+  ButtonState button_split, button_split_lower, button_split_higher;
 
   int LookupGraphic(TrackTileGraphic graphic, bool button_hovering) const;
 

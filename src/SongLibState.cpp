@@ -570,6 +570,7 @@ void SongLibState::PlaySong(const string &path) {
     StopSample();
     TitleState::UseLastDevices(m_state);
 
+    TrackStore::LoadSplit(*midi);
     const vector<Track::Properties> tracks = TrackStore::Load(*midi, m_state.midi_in != 0);
     if (!m_state.midi_in && TrackStore::NeedsInput(tracks)) {
         delete midi;

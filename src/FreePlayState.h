@@ -77,6 +77,13 @@ private:
   void Save();
   void UpdateShownNotes();
 
+  // Where the hands are split, when showing and saving
+  void LoadSplit();
+  void SaveSplit();
+  void UpdateSplit();
+  bool IsLeft(int note) const { return m_split_on && note < m_split; }
+  Track::TrackColor HandColor(int note) const { return IsLeft(note) ? Track::TangoOrange : Track::TangoChameleon; }
+
   bool IsRecording() const { return m_mode == Armed || m_mode == CountIn || m_mode == Recording || m_mode == Paused; }
   bool IsResuming() const { return m_mode == CountIn && m_count_end > m_record_start; }
   bool HasSelection() const { return m_selection_end > m_selection_start; }
@@ -123,6 +130,11 @@ private:
   microseconds_t m_selection_start = 0, m_selection_end = 0;
   bool m_dragging = false, m_drag_moved = false;
   int m_drag_x = 0;
+
+  bool m_split_on = true;
+  int m_split = 60;  // lowest note of the right hand
+  bool m_split_dragging = false;
+  ButtonState m_split_button, m_split_handle;
 
   ButtonState m_back, m_bar;
   ButtonState m_record, m_play, m_rewind, m_undo, m_erase, m_clear, m_save;

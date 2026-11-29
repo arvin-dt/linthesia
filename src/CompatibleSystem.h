@@ -44,6 +44,12 @@ namespace Compatible {
   // Whichever of them applies, which may not fit in the window
   double GetRequestedUIScale();
 
+  bool IsFullscreen();
+
+  // Also remembers it for the next launch
+  void SetFullscreen(bool fullscreen);
+  bool WasFullscreen();
+
   // Lays everything out again, like when the window is resized
   void RequestLayout();
 

@@ -6,6 +6,8 @@
 
 #include "AppearancePanel.h"
 #include "Appearance.h"
+#include "Header.h"
+#include "FullscreenButton.h"
 #include "CompatibleSystem.h"
 #include "Renderer.h"
 #include "StringUtil.h"
@@ -82,7 +84,7 @@ void AppearancePanel::Resize(int width, int height) {
     m_swatches.clear();
     for (int i = 0; i < SwatchCount; ++i)
       m_swatches.push_back(ButtonState(x + i * 26, 48, 22, 22));
-    m_hue_bar = ButtonState(x + SwatchCount * 26 + 4, 50, 390 - SwatchCount * 26 - 4, 18);
+    m_hue_bar = ButtonState(x + SwatchCount * 26 + 4, 50, 390 - SwatchCount * 26 - 4 - FullscreenButton::Width - 12, 18);
   }
 
   // Font list
@@ -265,7 +267,7 @@ void AppearancePanel::DrawFontList(Renderer &renderer) const {
   renderer.DrawQuad(0, 0, m_width, m_height);
   renderer.SetColor(White);
 
-  TextWriter title(72, 16, renderer, false, Layout::TitleFontSize);
+  TextWriter title(Header::BackX + 8, 16, renderer, false, Layout::TitleFontSize);
   title << "Font and size";
 
   const double scale = Compatible::GetUIScale();

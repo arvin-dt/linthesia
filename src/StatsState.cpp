@@ -44,6 +44,8 @@ void StatsState::Update() {
   m_continue_button.Update(mouse);
   m_back_button.Update(mouse);
 
+  m_fullscreen.PlaceInHeader(GetStateWidth());
+  m_fullscreen.Update(mouse);
   m_home_button.Update(mouse);
   if (IsKeyPressed(KeyHome) || m_home_button.Hit()) {
     ChangeState(new SongLibState(m_state, true));
@@ -61,6 +63,9 @@ void StatsState::Update() {
   }
 
   m_tooltip = "";
+  if (m_fullscreen.Hovering())
+    m_tooltip = m_fullscreen.Tooltip();
+
   if (m_home_button.Hovering())
     m_tooltip = "Go to the song library.";
 
@@ -76,7 +81,9 @@ void StatsState::Draw(Renderer &renderer) const {
   renderer.ForceTexture(0);
   renderer.SetColor(White);
 
+  Header::Draw(renderer, GetTexture(TitleLogo, true), GetStateWidth());
   m_home_button.Draw(renderer);
+  m_fullscreen.Draw(renderer);
 
   Layout::DrawTitle(renderer, m_state.song_title);
   Layout::DrawHorizontalRule(renderer, GetStateWidth(), Layout::ScreenMarginY);

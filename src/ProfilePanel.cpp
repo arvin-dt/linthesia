@@ -6,6 +6,7 @@
 
 #include "ProfilePanel.h"
 #include "Appearance.h"
+#include "Header.h"
 #include "ProfileSettings.h"
 #include "Renderer.h"
 #include "StringUtil.h"
@@ -301,7 +302,7 @@ void ProfilePanel::DrawList(Renderer &renderer) const {
     return;
   }
 
-  TextWriter title(72, 16, renderer, false, Layout::TitleFontSize);
+  TextWriter title(Header::BackX + 8, 16, renderer, false, Layout::TitleFontSize);
   title << "Who is playing?";
 
   for (size_t i = 0; i < m_rows.size(); ++i) {

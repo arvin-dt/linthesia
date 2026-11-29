@@ -309,6 +309,11 @@ bool DrawingArea::on_key_press(SDL_KeyboardEvent& event) {
 
   case SDLK_HOME:     state_manager->KeyPress(KeyHome);    break;
 
+  case SDLK_F11:
+    if (!event.repeat)
+      Compatible::SetFullscreen(!Compatible::IsFullscreen());
+    break;
+
   // show FPS
   case SDLK_F6:       state_manager->KeyPress(KeyF6);      break;
 
@@ -618,12 +623,12 @@ int main(int argc, char *argv[]) {
                         // Jail is launched by AppImage, within :
                         //   firejail --quiet --noprofile --net=none --appimage ./"$FILENAME" &
 
-    if (fullscreen || ( (!windowed && !fullscreen) && (!injail ) ) ) {
+    // Otherwise, like the last time.
+    if (fullscreen || (!windowed && (!injail || Compatible::WasFullscreen())))
       flags |= SDL_WINDOW_FULLSCREEN_DESKTOP;
-    } else 
-    {
-      flags |= SDL_WINDOW_RESIZABLE;
-    }
+
+    // For when full screen is left
+    flags |= SDL_WINDOW_RESIZABLE;
 
     sdl_window = SDL_CreateWindow(
         friendly_app_name.c_str(),         // window title

@@ -33,19 +33,14 @@ const static string OutputKeySpecialDisabled = "[no output device]";
 const static string InputKeySpecialDisabled = "[no input device]";
 
 
-// On short windows there's no space for the credits above
-// the tiles without pushing the last one over the buttons
-static bool HasCredits(int height) {
-  return height >= 690;
+// The tiles are centered between the two rules
+static int TilesSpacing(int height) {
+  const int available = height - 2 * Layout::ScreenMarginY - 24 - StringTileHeight;
+  return min(available / 3, 110);
 }
 
 static int TilesY(int height) {
-  return !HasCredits(height) ? 150 : (height < 750) ? 230 : 360;
-}
-
-static int TilesSpacing(int height) {
-  const int available = height - Layout::ScreenMarginY - 8 - StringTileHeight - TilesY(height);
-  return min(available / 3, height < 750 ? 94 : 100);
+  return (height - StringTileHeight - 3 * TilesSpacing(height)) / 2;
 }
 
 TitleState::~TitleState() {
@@ -68,6 +63,8 @@ void TitleState::Init() {
       GetStateHeight() - Layout::ScreenMarginY/2 - Layout::ButtonHeight/2,
       Layout::ButtonWidth, Layout::ButtonHeight);
 
+   m_appearance.SetCompact();
+   m_profile.SetCompact();
    m_appearance.Resize(GetStateWidth(), GetStateHeight());
    m_profile.Resize(GetStateWidth(), GetStateHeight());
 
@@ -224,6 +221,9 @@ void TitleState::Update() {
   if (m_profile.TakeChanged())
     m_state.base_volume = VolumeSlider::Load();
 
+  m_fullscreen.PlaceInHeader(GetStateWidth());
+  if (!m_profile.IsOpen() && !m_appearance.IsFontListOpen())
+    m_fullscreen.Update(mouse);
   m_home_button.Update(mouse);
   if (IsKeyPressed(KeyHome) || m_home_button.Hit()) {
     m_profile.Close();
@@ -435,6 +435,9 @@ void TitleState::Update() {
 
    m_tooltip = m_profile.Tooltip().empty() ? m_appearance.Tooltip() : m_profile.Tooltip();
 
+   if (m_fullscreen.Hovering())
+     m_tooltip = m_fullscreen.Tooltip();
+
    if (m_home_button.Hovering())
      m_tooltip = "Go to the song library.";
 
@@ -500,27 +503,21 @@ void TitleState::Draw(Renderer &renderer) const {
   if (m_profile.IsOpen()) {
     m_profile.DrawList(renderer);
     m_home_button.Draw(renderer);
+    Header::DrawLogo(renderer, GetTexture(TitleLogo, true));
     return;
   }
 
   if (m_appearance.IsFontListOpen()) {
     m_appearance.DrawFontList(renderer);
     m_home_button.Draw(renderer);
+    Header::DrawLogo(renderer, GetTexture(TitleLogo, true));
     return;
   }
 
-  const bool compress_height = (GetStateHeight() < 750);
   const bool compress_width = (GetStateWidth() < 850);
 
-  const static int TitleWidth = 507;
-  const static int TitleY = (compress_height ? 20 : 100);
-
-  int left = GetStateWidth() / 2 - TitleWidth / 2;
-
-  renderer.SetColor(White);
-  renderer.DrawTga(GetTexture(TitleLogo), left, TitleY);
-  if (HasCredits(GetStateHeight()))
-    renderer.DrawTga(GetTexture(GameMusicThemes), left+3, TitleY + (compress_height ? 120 : 150) );
+  Header::Draw(renderer, GetTexture(TitleLogo, true), GetStateWidth());
+  Layout::DrawHorizontalRule(renderer, GetStateWidth(), Layout::ScreenMarginY);
 
   TextWriter version(Layout::ScreenMarginX,
                      GetStateHeight() - Layout::ScreenMarginY - Layout::SmallFontSize * 2,
@@ -537,6 +534,7 @@ void TitleState::Draw(Renderer &renderer) const {
 
   m_appearance.Draw(renderer);
   m_profile.Draw(renderer);
+  m_fullscreen.Draw(renderer);
   m_home_button.Draw(renderer);
 
   m_output_tile->Draw(renderer);

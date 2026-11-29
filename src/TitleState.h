@@ -12,6 +12,7 @@
 #include "SharedState.h"
 #include "GameState.h"
 #include "HomeButton.h"
+#include "FullscreenButton.h"
 #include "MenuLayout.h"
 #include "libmidi/MidiTypes.h"
 #include "DeviceTile.h"
@@ -56,6 +57,7 @@ private:
   ButtonState m_back_button;
 
   SharedState m_state;
+  FullscreenButton m_fullscreen;
   HomeButton m_home_button;
 
   std::string m_last_input_note_name;

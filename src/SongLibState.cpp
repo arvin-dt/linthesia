@@ -58,14 +58,7 @@ void SongLibState::Init() {
     m_profile.SetCompact();
     PlaceControls();
 
-    m_home_button = HomeButton(Layout::ScreenMarginX,
-        (Layout::ScreenMarginY - Layout::ButtonHeight) / 2,
-        Layout::ButtonHeight, Layout::ButtonHeight);
-
-    m_path_up_button = ButtonState(
-        Layout::ScreenMarginX + Layout::ButtonHeight + 8,
-        (Layout::ScreenMarginY - Layout::ButtonHeight) / 2,
-        Layout::ButtonWidth, Layout::ButtonHeight);
+    m_path_up_button = ButtonState(Header::BackX, Header::ButtonY, Header::BackWidth, Header::ButtonHeight);
 }
 
 int SongLibState::ContentLeft() {
@@ -284,6 +277,9 @@ void SongLibState::Update() {
     if (m_profile.TakeChanged())
         m_state.base_volume = VolumeSlider::Load();
 
+    m_fullscreen.PlaceInHeader(GetStateWidth());
+    if (!m_profile.IsOpen() && !m_appearance.IsFontListOpen())
+        m_fullscreen.Update(mouse);
     m_home_button.Update(mouse);
     if (IsKeyPressed(KeyHome) || m_home_button.Hit()) {
         m_profile.Close();
@@ -458,17 +454,21 @@ void SongLibState::Draw(Renderer &renderer) const {
     if (m_profile.IsOpen()) {
         m_profile.DrawList(renderer);
         m_home_button.Draw(renderer);
+        Header::DrawLogo(renderer, GetTexture(TitleLogo, true));
         return;
     }
 
     if (m_appearance.IsFontListOpen()) {
         m_appearance.DrawFontList(renderer);
         m_home_button.Draw(renderer);
+        Header::DrawLogo(renderer, GetTexture(TitleLogo, true));
         return;
     }
 
+    Header::Draw(renderer, GetTexture(TitleLogo, true), GetStateWidth());
     m_appearance.Draw(renderer);
     m_profile.Draw(renderer);
+    m_fullscreen.Draw(renderer);
     m_home_button.Draw(renderer);
 
     Layout::DrawButton(renderer, m_back_button, 
@@ -519,17 +519,18 @@ void SongLibState::Draw(Renderer &renderer) const {
 
     string path_title = PathTitle();
     if (path_title.length() > 0) {
-        // Draw mode text
-        TextWriter title(m_path_up_button.x + Layout::ButtonWidth + 16, Layout::ScreenMarginY / 2 - 6, renderer, false, Layout::ButtonFontSize);
+        const int path_x = Header::BackX + Header::BackWidth + 12;
+        TextWriter title(path_x, 17, renderer, false, 14);
 
         // Keep the end of a long path clear of the pickers
-        const int path_width = GetStateWidth() - Layout::ScreenMarginX - 390 - 16 -
-                               (m_path_up_button.x + Layout::ButtonWidth + 16);
-        while (path_title.length() > 4 && TextWriter::Width(path_title, Layout::ButtonFontSize) > path_width)
+        const int path_width = GetStateWidth() - Layout::ScreenMarginX - 390 - 16 - path_x;
+        while (path_title.length() > 4 && TextWriter::Width(path_title, 14) > path_width)
             path_title = ".." + path_title.substr(3);
         title << path_title.c_str();
 
-        Layout::DrawButton(renderer, m_path_up_button, GetTexture(ButtonDirBack));
+        HomeButton::DrawFrame(renderer, m_path_up_button);
+        TextWriter back(m_path_up_button.x + m_path_up_button.w / 2, 16, renderer, true, 14);
+        back << "Back";
     }
 
     //TextWriter dbg(Layout::ScreenMarginX, GetStateHeight() - Layout::ScreenMarginY * 2, renderer, false, 14);

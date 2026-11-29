@@ -11,6 +11,7 @@
 #include "AppearancePanel.h"
 #include "ProfilePanel.h"
 #include "HomeButton.h"
+#include "FullscreenButton.h"
 #include "CompatibleSystem.h"
 #include "FileSelector.h"
 #include "MenuLayout.h"
@@ -61,6 +62,7 @@ private:
     std::string m_message;
 
     const bool m_home;
+    FullscreenButton m_fullscreen;
     HomeButton m_home_button;
 
     int m_page_count;

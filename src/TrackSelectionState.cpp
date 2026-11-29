@@ -193,7 +193,15 @@ void TrackSelectionState::Init() {
 }
 
 void TrackSelectionState::Resize() {
-    Init();
+  // Init makes new tiles, so keep what was chosen in the current ones
+  if (!m_track_tiles.empty())
+    m_state.track_properties = BuildTrackProperties();
+
+  m_preview_on = false;
+  Init();
+
+  // A bigger window may have fewer pages
+  m_current_page = max(0, min(m_current_page, m_page_count - 1));
 }
 
 vector<Track::Properties> TrackSelectionState::BuildTrackProperties() const {
@@ -243,6 +251,8 @@ void TrackSelectionState::Update() {
   m_volume.Place(GetStateWidth() - Layout::ScreenMarginX - VolumeSlider::Width, 16);
   m_volume.Update(Mouse(), m_state.base_volume);
 
+  m_fullscreen.PlaceInHeader(GetStateWidth());
+  m_fullscreen.Update(MouseInfo(Mouse()));
   m_home_button.Update(MouseInfo(Mouse()));
   if (IsKeyPressed(KeyHome) || m_home_button.Hit()) {
 
@@ -344,6 +354,9 @@ void TrackSelectionState::Update() {
 
   if (m_volume.Hovering())
     m_tooltip = "Drag to change how loud notes are played.";
+
+  if (m_fullscreen.Hovering())
+    m_tooltip = m_fullscreen.Tooltip();
 
   if (m_home_button.Hovering())
     m_tooltip = "Go to the song library.";
@@ -503,7 +516,9 @@ void TrackSelectionState::PlayTrackPreview(microseconds_t delta_microseconds) {
 
 void TrackSelectionState::Draw(Renderer &renderer) const {
 
+  Header::Draw(renderer, GetTexture(TitleLogo, true), GetStateWidth());
   m_home_button.Draw(renderer);
+  m_fullscreen.Draw(renderer);
 
   m_volume.Draw(renderer, m_state.base_volume);
   const string volume_text = STRING(static_cast<int>(m_state.base_volume * 100 + 0.5) << "% Volume");

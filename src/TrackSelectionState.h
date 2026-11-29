@@ -12,6 +12,7 @@
 #include "SharedState.h"
 #include "GameState.h"
 #include "HomeButton.h"
+#include "FullscreenButton.h"
 #include "VolumeSlider.h"
 #include "TrackTile.h"
 #include "libmidi/MidiTypes.h"
@@ -62,6 +63,7 @@ private:
   std::vector<TrackTile> m_track_tiles;
 
   SharedState m_state;
+  FullscreenButton m_fullscreen;
   HomeButton m_home_button;
   VolumeSlider m_volume;
 };

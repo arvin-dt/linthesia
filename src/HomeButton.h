@@ -9,12 +9,13 @@
 
 #include "GameState.h"
 #include "MenuLayout.h"
+#include "Header.h"
 
-// Small house at the top left of every screen. It leads to
+// Small house beside the logo (or alone, while playing). It leads to
 // the top of the song library, like the Home key does.
 class HomeButton {
 public:
-  HomeButton() : m_button(Layout::ScreenMarginX, 8, 40, 34) {
+  HomeButton() : m_button(Header::HomeX, Header::ButtonY, 40, Header::ButtonHeight) {
     m_button.hit = false;
   }
 
@@ -27,6 +28,9 @@ public:
   bool Hovering() const { return m_button.hovering; }
 
   void Draw(Renderer &renderer) const;
+
+  // Box of a small button in the header
+  static void DrawFrame(Renderer &renderer, const ButtonState &b);
 
 private:
   ButtonState m_button;

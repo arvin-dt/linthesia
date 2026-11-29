@@ -12,6 +12,7 @@
 #include "SharedState.h"
 #include "GameState.h"
 #include "HomeButton.h"
+#include "FullscreenButton.h"
 #include "MenuLayout.h"
 
 class StatsState : public GameState {
@@ -34,6 +35,7 @@ private:
   std::string m_tooltip;
 
   SharedState m_state;
+  FullscreenButton m_fullscreen;
   HomeButton m_home_button;
 };
 

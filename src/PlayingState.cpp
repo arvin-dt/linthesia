@@ -561,7 +561,7 @@ void PlayingState::updateCursor() {
   m_cursor_idle = moved ? 0 : m_cursor_idle + static_cast<microseconds_t>(GetDeltaMicroseconds());
 
   // Don't take the button away from under the cursor
-  const bool visible = moved || (m_cursor_visible && (m_cursor_idle < HideAfter || m_home_button.Hovering() || m_volume.Hovering()));
+  const bool visible = moved || (m_cursor_visible && (m_cursor_idle < HideAfter || m_home_button.Hovering() || m_fullscreen.Hovering() || m_volume.Hovering()));
   if (visible != m_cursor_visible) {
     m_cursor_visible = visible;
 
@@ -571,8 +571,11 @@ void PlayingState::updateCursor() {
       Compatible::HideMouseCursor();
   }
 
-  if (m_cursor_visible)
+  m_fullscreen.Place(Layout::ScreenMarginX + 46, 12);
+  if (m_cursor_visible) {
     m_home_button.Update(mouse);
+    m_fullscreen.Update(mouse);
+  }
 }
 
 void PlayingState::Update() {
@@ -1038,8 +1041,10 @@ void PlayingState::Draw(Renderer &renderer) const {
 
   m_volume.Draw(renderer, m_state.base_volume);
 
-  if (m_cursor_visible)
+  if (m_cursor_visible) {
     m_home_button.Draw(renderer);
+    m_fullscreen.Draw(renderer);
+  }
 }
 
 

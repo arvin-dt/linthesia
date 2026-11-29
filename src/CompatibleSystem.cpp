@@ -6,6 +6,8 @@
 // Adaptation to GNU/Linux by Oscar Aceña
 // See COPYING for license information
 
+#include <glib.h>
+#include <iostream>
 #include <sys/time.h>
 
 #include <algorithm>
@@ -95,6 +97,40 @@ namespace Compatible {
 
   double GetUIScaleOverride() {
     return ui_scale_override;
+  }
+
+  // Not per profile, since it depends on the screen
+  static string WindowFile() {
+    return string(g_get_user_config_dir()) + "/linthesia/window.ini";
+  }
+
+  bool WasFullscreen() {
+    GKeyFile *file = g_key_file_new();
+    const bool result =
+      g_key_file_load_from_file(file, WindowFile().c_str(), G_KEY_FILE_NONE, nullptr) &&
+      g_key_file_get_boolean(file, "window", "fullscreen", nullptr);
+    g_key_file_free(file);
+    return result;
+  }
+
+  bool IsFullscreen() {
+    return sdl_window && (SDL_GetWindowFlags(sdl_window) & SDL_WINDOW_FULLSCREEN_DESKTOP) == SDL_WINDOW_FULLSCREEN_DESKTOP;
+  }
+
+  void SetFullscreen(bool fullscreen) {
+    if (SDL_SetWindowFullscreen(sdl_window, fullscreen ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0) != 0) {
+      cerr << "Could not change full screen: " << SDL_GetError() << endl;
+      return;
+    }
+
+    RequestLayout();
+
+    g_mkdir_with_parents((string(g_get_user_config_dir()) + "/linthesia").c_str(), 0700);
+    GKeyFile *file = g_key_file_new();
+    g_key_file_set_boolean(file, "window", "fullscreen", fullscreen);
+    if (!g_key_file_save_to_file(file, WindowFile().c_str(), nullptr))
+      cerr << "Could not save " << WindowFile() << endl;
+    g_key_file_free(file);
   }
 
   void RequestLayout() {

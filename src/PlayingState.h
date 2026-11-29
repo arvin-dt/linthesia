@@ -18,6 +18,7 @@
 #include "SharedState.h"
 #include "GameState.h"
 #include "HomeButton.h"
+#include "FullscreenButton.h"
 #include "VolumeSlider.h"
 #include "KeyboardDisplay.h"
 #include "MidiComm.h"
@@ -142,7 +143,8 @@ private:
   bool m_first_update;
 
   SharedState m_state;
-  HomeButton m_home_button;
+  FullscreenButton m_fullscreen;
+  HomeButton m_home_button = HomeButton(Layout::ScreenMarginX, 8, 40, 34);
   VolumeSlider m_volume;
   int m_current_combo;
 

@@ -15,15 +15,23 @@ static SDL_Color Shade(int v) {
   return Appearance::Map(Renderer::ToColor(v, v, v));
 }
 
-void HomeButton::Draw(Renderer &renderer) const {
-  const ButtonState &b = m_button;
+static SDL_Color Fill(const ButtonState &b) {
+  return Shade(b.hovering ? 0x70 : 0x50);
+}
 
+void HomeButton::DrawFrame(Renderer &renderer, const ButtonState &b) {
   renderer.ForceTexture(0);
   renderer.SetColor(Shade(0x38));
   renderer.DrawQuad(b.x, b.y, b.w, b.h);
-  const SDL_Color fill = Shade(b.hovering ? 0x70 : 0x50);
-  renderer.SetColor(fill);
+  renderer.SetColor(Fill(b));
   renderer.DrawQuad(b.x + 2, b.y + 2, b.w - 4, b.h - 4);
+
+  renderer.SetColor(White);
+}
+
+void HomeButton::Draw(Renderer &renderer) const {
+  const ButtonState &b = m_button;
+  DrawFrame(renderer, b);
 
   // Roof, walls and door
   const int cx = b.x + b.w / 2, cy = b.y + b.h / 2;
@@ -36,7 +44,7 @@ void HomeButton::Draw(Renderer &renderer) const {
   renderer.DrawPolygon(roof);
   renderer.DrawQuad(cx - 9, cy, 18, 10);
 
-  renderer.SetColor(fill);
+  renderer.SetColor(Fill(b));
   renderer.DrawQuad(cx - 3, cy + 3, 6, 7);
   renderer.SetColor(White);
 }

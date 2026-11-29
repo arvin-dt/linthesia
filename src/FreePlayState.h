@@ -87,6 +87,9 @@ private:
   void CloseNaming();
   void DrawNaming(Renderer &renderer) const;
   void Practice();
+  void MakeSheetMusic();
+  bool HasSheet() const;
+  bool CanMakeSheet() const;
   bool CanPractice() const { return s_saved && !s_saved_path.empty() && !s_tape.Notes().empty(); }
 
   void UpdateShownNotes();
@@ -178,7 +181,7 @@ private:
   microseconds_t m_split_from = 0, m_split_to = 0;
   ButtonState m_split_button, m_split_handle;
 
-  ButtonState m_back, m_bar;
+  ButtonState m_back, m_bar, m_sheet;
   ButtonState m_record, m_play, m_rewind, m_undo, m_erase, m_clear, m_save;
   ButtonState m_click, m_slower, m_bpm_box, m_faster, m_beats, m_speed_down, m_speed_box, m_speed_up;
 

@@ -65,6 +65,19 @@ namespace TileIcons {
     renderer.SetColor(White);
   }
 
+  void DrawSheet(Renderer &renderer, int x, int y) {
+    renderer.SetColor(Shade(0xD8));
+    renderer.DrawQuad(x, y, 14, 18);
+    renderer.SetColor(Shade(0x70));
+    for (int i = 0; i < 4; ++i)
+      renderer.DrawQuad(x + 2, y + 4 + i * 3, 10, 1);
+
+    renderer.SetColor(Shade(0x20));
+    Ellipse(renderer, x + 6, y + 12.5f, 2.6f, 2, -0.4f);
+    renderer.DrawQuad(x + 8, y + 4, 1, 9);
+    renderer.SetColor(White);
+  }
+
   // A line with a thickness
   static void Line(Renderer &renderer, float x1, float y1, float x2, float y2, float thickness) {
     const float length = hypot(x2 - x1, y2 - y1);

@@ -18,6 +18,9 @@ namespace TileIcons {
   void DrawFolder(Renderer &renderer, int x, int y);
   void DrawNote(Renderer &renderer, int x, int y);
 
+  // A page of it, 14 x 18
+  void DrawSheet(Renderer &renderer, int x, int y);
+
   // What a track is set to do
   const static int ModeWidth = 24;
   const static int ModeHeight = 20;

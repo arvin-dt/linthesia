@@ -68,6 +68,17 @@ public:
     return button_play;
   }
 
+  // Makes sheet music, if that's possible
+  const ButtonState ButtonSheet() const {
+    return button_sheet;
+  }
+
+  void SetSheet(bool sheet) {
+    m_sheet = sheet;
+    if (!sheet)
+      button_sheet.hit = button_sheet.hovering = false;
+  }
+
   string GetPath() const {
       return m_path;
   }
@@ -103,6 +114,8 @@ private:
 
   ButtonState whole_tile;
   ButtonState button_sample;
+  ButtonState button_sheet;
+  bool m_sheet = false;
   ButtonState button_play;
 
 };

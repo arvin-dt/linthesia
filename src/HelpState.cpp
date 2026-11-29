@@ -89,6 +89,8 @@ static const vector<HelpTopic> &Topics() {
                  "Undo takes back each of these, recordings, and changes of hands." },
       { "Save", "Asks for a name, and adds a MIDI file to My Music, in Recordings. Practice, in its place, then opens it "
                 "like any song, with sections to repeat. The tape stays until you close the game." },
+      { "Sheet music", "With MuseScore 4 installed, writes the tape as a PDF in My Music, Sheet Music, and opens it. Record to the "
+                       "metronome for the right rhythm. The tape isn't changed." },
       { "Metronome", "Left and Right change its tempo, and the button beside it the beats of a bar. It keeps the beat in the background." },
       { "Speed", "At the bottom right. How fast the tape plays. It doesn't change the recording." } } },
 
@@ -97,6 +99,8 @@ static const vector<HelpTopic> &Topics() {
       { "Learning", "Songs sorted from first steps to harder ones." },
       { "My Music", "Drop MIDI files or folders onto the window to add your own songs." },
       { "Your drills", "Songs in a folder called Drills count as drills. A folder inside of it names their type." },
+      { "Sheet music", "The page beside a song's Sample makes a PDF of it, with MuseScore 4 installed. "
+                       "Songs that were played freely may have the wrong rhythm or key." },
       { "Moving around", "Back, at the bottom left, leads to the folder above, and the house (or the Home key) to the top." } } },
 
     { "Progress", {

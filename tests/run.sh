@@ -19,6 +19,8 @@ export LINTHESIA_TEST_DIR="$dir/files"
 export HOME="$dir/home" XDG_CONFIG_HOME="$dir/config" XDG_DATA_HOME="$dir/data" XDG_CACHE_HOME="$dir/cache"
 export GSETTINGS_BACKEND=memory GSETTINGS_SCHEMA_DIR="$dir/schema"
 export SDL_VIDEODRIVER=offscreen
+# A test that needs one brings its own
+export LINTHESIA_MUSESCORE=
 [ "$alsa" = alsa ] || export ALSA_CONFIG_PATH=/dev/null
 
 status=0

@@ -10,6 +10,7 @@
 #include "ProfilePanel.h"
 #include "ProfileSettings.h"
 #include "Renderer.h"
+#include "SheetMusic.h"
 #include "SongLibState.h"
 #include "StringUtil.h"
 #include "Textures.h"
@@ -46,6 +47,10 @@ string FreePlayState::s_saved_path;
 FreePlayState::~FreePlayState() {
   delete m_keyboard;
 }
+
+bool FreePlayState::HasSheet() const { return !IsRecording() && SheetMusic::Available(); }
+
+bool FreePlayState::CanMakeSheet() const { return !s_tape.Notes().empty() && !SheetMusic::IsBusy(); }
 
 int FreePlayState::KeyboardHeight() const {
   return GetStateHeight() - PanelHeight;
@@ -105,6 +110,7 @@ void FreePlayState::PlaceControls() {
   m_fullscreen.Place(Layout::ScreenMarginX + 46, 12);
   m_back = ButtonState(Layout::ScreenMarginX + 100, 8, 70, 34);
   m_split_button = ButtonState(GetStateWidth() - Layout::ScreenMarginX - 196, 8, 90, 34);
+  m_sheet = ButtonState(m_split_button.x - 112, 8, 106, 34);
   m_bar = ButtonState(Layout::ScreenMarginX, KeyboardHeight() + 28, GetStateWidth() - Layout::ScreenMarginX*2, TapeBarHeight);
 
   int x = Layout::ScreenMarginX, y = m_bar.y + TapeBarHeight + 8;
@@ -284,6 +290,7 @@ void FreePlayState::UpdateHands() {
 
   m_back.Update(Mouse());
   if (IsRecording() || m_split_dragging || m_back.hovering || m_split_button.hovering ||
+      (HasSheet() && m_sheet.hovering) ||
       m_home_button.Hovering() || m_fullscreen.Hovering())
     return;
 
@@ -611,6 +618,7 @@ void FreePlayState::Stop() {
     const auto next = std::next(i);
     s_tape.MoveSplit(i->first, next == m_recorded_splits.end() ? end : min(end, next->first), i->second);
   }
+  s_tape.SetBpm(m_metronome.on ? m_metronome.bpm : 0);
   s_tape.Overwrite(m_record_start, end, notes);
   m_position = end;
   UpdateShownNotes();
@@ -791,6 +799,18 @@ void FreePlayState::UpdateNaming() {
     SaveNamed();
 }
 
+// What is on the tape, saved or not
+void FreePlayState::MakeSheetMusic() {
+  string title;
+  if (s_saved && !s_saved_path.empty()) {
+    title = s_saved_path.substr(s_saved_path.find_last_of('/') + 1);
+    title.erase(title.find_last_of('.'));
+  }
+  else
+    title = "Free Play";
+  m_message = SheetMusic::Make(Notation::FromTape(s_tape, m_metronome.beats, m_split_on, title));
+}
+
 // The saved recording, like a song chosen in the library
 void FreePlayState::Practice() {
   if (!Exists(s_saved_path)) {
@@ -908,6 +928,10 @@ void FreePlayState::UpdateButtons() {
       Stop();
   }
 
+  m_sheet.Update(mouse);
+  if (m_sheet.hit && HasSheet() && CanMakeSheet())
+    MakeSheetMusic();
+
   if (m_rewind.hit) {
     Stop();
     Seek(HasSelection() && m_position > m_selection_start ? m_selection_start : 0);
@@ -974,6 +998,7 @@ void FreePlayState::Update() {
     m_since_end = 0;
   }
 
+  SheetMusic::TakeMessage(m_message);
   m_fullscreen.Update(Mouse());
   m_home_button.Update(Mouse());
   m_volume.Update(Mouse(), m_state.base_volume);
@@ -1096,11 +1121,15 @@ void FreePlayState::Draw(Renderer &renderer) const {
 
   Layout::DrawTextButton(renderer, m_split_button, m_split_on ? "Split " + MidiEvent::NoteName(m_split) : "Split", m_split_on);
 
-  // Up to the split button, even in a wide font
+  // Others need the space while recording
+  if (HasSheet())
+    Layout::DrawTextButton(renderer, m_sheet, "Sheet music", SheetMusic::IsBusy(), CanMakeSheet());
+
+  // Up to the next button, even in a wide font
   const string status = StatusText();
   const int status_x = m_back.x + m_back.w + 6;
   int status_size = Layout::ButtonFontSize;
-  while (status_size > 10 && status_x + TextWriter::Width(status, status_size) + 2*Layout::LabelPadding > m_split_button.x - 6)
+  while (status_size > 10 && status_x + TextWriter::Width(status, status_size) + 2*Layout::LabelPadding > (HasSheet() ? m_sheet : m_split_button).x - 6)
     --status_size;
   Layout::DrawLabel(renderer, status, status_x, 16 + (Layout::ButtonFontSize - status_size) / 2, status_size);
 

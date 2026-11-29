@@ -38,6 +38,8 @@ game_sources = files(
   'SectionStore.cpp',
   'TrackStore.cpp',
   'Tape.cpp',
+  'Notation.cpp',
+  'SheetMusic.cpp',
   'Metronome.cpp',
   'FreePlayState.cpp',
   'TitleState.cpp',

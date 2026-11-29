@@ -36,6 +36,12 @@ public:
   // The tape ends there
   void EraseFrom(microseconds_t from);
 
+  // Of the metronome it was recorded to. 0 without one, or with several.
+  int Bpm() const { return m_bpm; }
+
+  // Before something is recorded
+  void SetBpm(int bpm) { m_bpm = (m_notes.empty() || bpm == m_bpm) ? bpm : 0; }
+
   // Where the hands are split (the lowest note of the right one) can change
   bool HasSplit() const { return !m_splits.empty(); }
   int SplitAt(microseconds_t time, int otherwise) const;
@@ -57,6 +63,7 @@ private:
   std::vector<TapeNote> m_notes;  // by start
   std::map<microseconds_t, int> m_splits;  // from when -> note
   microseconds_t m_length = 0;
+  int m_bpm = 0;
 };
 
 #endif // __TAPE_H

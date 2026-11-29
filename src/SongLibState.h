@@ -50,6 +50,7 @@ private:
     void UpdateSongTiles();
     void OpenTitleState(string path);
     void PlaySong(const std::string &path);
+    void MakeSheetMusic(const std::string &path);
 
     void UpdateSongTilesPage();
     void LoadNextDuration();

@@ -37,6 +37,10 @@ public:
     return m_tracks;
   }
 
+  unsigned short PulsesPerBeat() const {
+    return m_pulses_per_quarter_note;
+  }
+
   const TranslatedNoteSet &Notes() const {
     return m_translated_notes;
   }

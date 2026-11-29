@@ -1,0 +1,42 @@
+// -*- mode: c++; coding: utf-8 -*-
+
+// Linthesia
+
+// See COPYING for license information
+
+#ifndef __SHEET_MUSIC_H
+#define __SHEET_MUSIC_H
+
+#include <string>
+#include <vector>
+
+#include "Notation.h"
+
+// Makes PDF files with MuseScore, a program of its own that may be installed.
+// Everything slow happens in a thread, which goes on if the screen changes.
+namespace SheetMusic {
+
+  // Looks for MuseScore 4. Until it's found, or if it isn't, this is false.
+  // LINTHESIA_MUSESCORE can name the program, or be empty not to use any.
+  bool Available();
+
+  bool IsBusy();
+
+  // Makes the file and opens it, or only opens it if it was made before
+  // from the same notes. Says what is happening.
+  std::string Make(const Notation::Score &score);
+
+  // How it ended, once
+  bool TakeMessage(std::string &message);
+
+  // Where the files are. Empty if it can't be used.
+  std::string Folder();
+
+  // Runs a program. Whether it ended well, within some seconds.
+  // Reads what it says, if output isn't null.
+  bool Run(const std::vector<std::string> &command, int timeout, std::string *output);
+
+  bool IsVersion4(const std::string &text);
+};
+
+#endif // __SHEET_MUSIC_H

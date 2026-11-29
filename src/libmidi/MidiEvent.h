@@ -106,6 +106,11 @@ public:
   // this isn't a text event.)
   std::string Text() const;
 
+  // What a time or key signature says, as it is in the file
+  const std::string &Data() const {
+    return m_data;
+  }
+
   // Returns the status code of the MIDI event
   unsigned char StatusCode() const {
     return m_status;
@@ -125,6 +130,7 @@ private:
 
   unsigned long m_tempo_uspqn;
   std::string m_text;
+  std::string m_data;
 };
 
 

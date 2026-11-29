@@ -3,6 +3,7 @@
 // Linthesia
 
 #include "SongLibState.h"
+#include "SheetMusic.h"
 #include "StringUtil.h"
 #include "MyMusic.h"
 #include "VolumeSlider.h"
@@ -134,6 +135,10 @@ void SongLibState::UpdateSongTiles() {
             // This follows links
             const bool is_dir = MyMusic::IsDirectory(path);
             if (!is_dir && !MyMusic::IsMidiName(name))
+                continue;
+
+            // What's made from songs isn't songs
+            if (is_dir && path == m_my_music + "/Sheet Music")
                 continue;
 
             m_song_tiles.push_back(SongTile(0, 0, path, FileSelector::TrimFilename(name), is_dir, graphics));
@@ -327,6 +332,11 @@ void SongLibState::Update() {
     PlaySample(static_cast<microseconds_t>(GetDeltaMicroseconds()));
     LoadNextDuration();
 
+    SheetMusic::TakeMessage(m_message);
+    const bool sheets = SheetMusic::Available();
+    for (SongTile &tile : m_song_tiles)
+        tile.SetSheet(sheets);
+
     MouseInfo mouse = Mouse();
 
     if (m_skip_next_mouse_up) {
@@ -459,6 +469,11 @@ void SongLibState::Update() {
                 return;
             }
 
+            if (m_song_tiles[i].ButtonSheet().hit) {
+                MakeSheetMusic(m_song_tiles[i].GetPath());
+                return;
+            }
+
             if (m_song_tiles[i].ButtonSample().hit) {
                 const string path = m_song_tiles[i].GetPath();
                 if (m_sample && m_sample_path == path)
@@ -554,6 +569,18 @@ void SongLibState::UseSong(SharedState &state, Midi *midi, const string &path) {
     state.track_properties.clear();
     state.song_title = FileSelector::TrimFilename(path.c_str());
     state.song_drill = Progress::DrillType(path);
+}
+
+void SongLibState::MakeSheetMusic(const string &path) {
+    try {
+        // With the hands as they were last split
+        Midi midi = Midi::ReadFromFile(path);
+        TrackStore::LoadSplit(midi);
+        m_message = SheetMusic::Make(Notation::FromMidi(midi, FileSelector::TrimFilename(path)));
+    }
+    catch (const MidiError &) {
+        m_message = "This song can't be read";
+    }
 }
 
 void SongLibState::OpenTitleState(string path) {

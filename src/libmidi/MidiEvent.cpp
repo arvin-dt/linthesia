@@ -118,11 +118,14 @@ void MidiEvent::ReadMeta(istream &stream) {
     break;
   }
 
+  case MidiMetaEvent_TimeSignature:
+  case MidiMetaEvent_KeySignature:
+    m_data = string(buffer, meta_length);
+    break;
+
   case MidiMetaEvent_SequenceNumber:
   case MidiMetaEvent_EndOfTrack:
   case MidiMetaEvent_SMPTEOffset:
-  case MidiMetaEvent_TimeSignature:
-  case MidiMetaEvent_KeySignature:
   case MidiMetaEvent_Proprietary:
   case MidiMetaEvent_ChannelPrefix:
   case MidiMetaEvent_MidiPort:

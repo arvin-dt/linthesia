@@ -5,6 +5,7 @@
 // See COPYING for license information
 
 #include "Progress.h"
+#include "StringUtil.h"
 
 #include <cstdint>
 #include <cstdio>
@@ -66,6 +67,11 @@ void AttemptRecorder::Wrong(const vector<TranslatedNote> &expected, bool replay)
 
 void AttemptRecorder::Wait(long long us, bool replay) {
   (replay ? m_attempt.replay_wait_us : m_attempt.wait_us) += us;
+}
+
+void AttemptRecorder::Practice(long long us, long long now) {
+  m_attempt.practice_us += us;
+  m_attempt.ended_at = now;
 }
 
 namespace Progress {
@@ -146,6 +152,21 @@ namespace Progress {
     "PRAGMA user_version = 1;"
     "COMMIT;";
 
+  // Attempts from before this have no session, nor a known duration
+  const static char *Upgrade2 =
+    "BEGIN IMMEDIATE;"
+    "CREATE TABLE sessions ("
+    " id INTEGER PRIMARY KEY,"
+    " profile_id INTEGER NOT NULL REFERENCES profiles(id),"
+    " started_at INTEGER NOT NULL, ended_at INTEGER NOT NULL);"
+    "CREATE INDEX sessions_by_time ON sessions (profile_id, started_at);"
+    "ALTER TABLE attempts ADD COLUMN session_id INTEGER REFERENCES sessions(id);"
+    "ALTER TABLE attempts ADD COLUMN practice_us INTEGER NOT NULL DEFAULT 0;"
+    "ALTER TABLE attempts ADD COLUMN drill TEXT NOT NULL DEFAULT '';"
+    "CREATE INDEX attempts_by_session ON attempts (session_id);"
+    "PRAGMA user_version = 2;"
+    "COMMIT;";
+
   bool Open(const string &path) {
     Close();
 
@@ -167,10 +188,17 @@ namespace Progress {
     bool ok = Exec("PRAGMA foreign_keys = ON");
     if (ok && version == 0) {
       ok = Exec(Schema);
-      if (!ok)
-        sqlite3_exec(db, "ROLLBACK", 0, 0, 0);
+      version = 1;
     }
-    else if (version != 1) {
+
+    if (ok && version == 1) {
+      ok = Exec(Upgrade2);
+      version = 2;
+    }
+
+    if (!ok)
+      sqlite3_exec(db, "ROLLBACK", 0, 0, 0);
+    else if (version != 2) {
       // Made by a newer version: leave it alone
       cerr << "[WARNING] Progress: unknown database version " << version << endl;
       ok = false;
@@ -256,24 +284,249 @@ namespace Progress {
     return s.Done() && sqlite3_changes(db) == 1;
   }
 
-  bool Save(const Attempt &a) {
-    if (!db)
-      return false;
+  // The session the attempt belongs to, extended to include it. 0 if it fails.
+  static long long SessionFor(long long profile, long long started, long long ended) {
+    {
+      Statement s("SELECT id FROM sessions WHERE profile_id = ? AND started_at <= ?"
+                  " AND ended_at >= ? ORDER BY started_at DESC, id DESC LIMIT 1");
+      s << profile << started << started - SessionBreak;
+      if (s.Row()) {
+        const long long id = s.Int(0);
+        Statement u("UPDATE sessions SET ended_at = MAX(ended_at, ?) WHERE id = ?");
+        u << ended << id;
+        return u.Done() ? id : 0;
+      }
+    }
 
+    Statement s("INSERT INTO sessions (profile_id, started_at, ended_at) VALUES (?,?,?)");
+    s << profile << started << ended;
+    return s.Done() ? sqlite3_last_insert_rowid(db) : 0;
+  }
+
+  static bool Insert(const Attempt &a, long long profile, long long session) {
     Statement s("INSERT INTO attempts (profile_id, song_id, song_title, started_at, hand, mode,"
                 " tracks, speed, completed, notes_total, notes_hit, notes_missed, notes_correct,"
                 " wrong_presses, on_time, early, late, timing_error_us, wait_us,"
-                " replay_hits, replay_misses, replay_wrong, replay_wait_us)"
-                " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)");
-    s << Current().id << a.song_id << a.song_title << a.started_at << a.hand << a.mode
+                " replay_hits, replay_misses, replay_wrong, replay_wait_us,"
+                " session_id, practice_us, drill)"
+                " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)");
+    s << profile << a.song_id << a.song_title << a.started_at << a.hand << a.mode
       << a.tracks << (long long)a.Speed() << (long long)a.completed
       << (long long)a.notes_total << (long long)a.notes_hit << (long long)a.notes_missed
       << (long long)a.notes_correct << (long long)a.wrong_presses
       << (long long)a.on_time << (long long)a.early << (long long)a.late
       << a.timing_error_us << a.wait_us
       << (long long)a.replay_hits << (long long)a.replay_misses
-      << (long long)a.replay_wrong << a.replay_wait_us;
-    return s.Done() || Fail("cannot save the attempt");
+      << (long long)a.replay_wrong << a.replay_wait_us
+      << session << a.practice_us << a.drill;
+    return s.Done();
+  }
+
+  bool Save(const Attempt &a) {
+    if (!db || !Exec("BEGIN IMMEDIATE"))
+      return false;
+
+    const long long profile = Current().id;
+    const long long session = SessionFor(profile, a.started_at, max(a.started_at, a.ended_at));
+
+    if (session && Insert(a, profile, session) && Exec("COMMIT"))
+      return true;
+
+    Fail("cannot save the attempt");
+    sqlite3_exec(db, "ROLLBACK", 0, 0, 0);
+    return false;
+  }
+
+  string DrillType(const string &path) {
+    vector<string> folders;
+    istringstream in(path.substr(0, path.find_last_of('/') + 1));
+    for (string name; getline(in, name, '/');)
+      if (!name.empty())
+        folders.push_back(name);
+
+    for (size_t i = folders.size(); i-- > 0;) {
+      const string lower = StringLower(folders[i]);
+      if (lower == "hannon")
+        return "Hannon";
+
+      if (lower == "drills") {
+        string type = (i + 1 < folders.size()) ? folders[i + 1] : "Drills";
+        replace(type.begin(), type.end(), '_', ' ');
+        return type;
+      }
+    }
+
+    return "";
+  }
+
+  // SQL for the accuracy of an attempt, in %
+  #define ACCURACY "(notes_correct * 100 / MAX(1, notes_hit + notes_missed))"
+
+  // Midnight, some days before today
+  static long long DayStart(int days_ago) {
+    const time_t now = time(0);
+    struct tm t = *localtime(&now);
+    t.tm_mday -= days_ago;
+    t.tm_hour = t.tm_min = t.tm_sec = 0;
+    t.tm_isdst = -1;
+    return static_cast<long long>(mktime(&t));
+  }
+
+  Summary Overall() {
+    Summary r;
+    if (!db)
+      return r;
+
+    const long long profile = Current().id;
+    const long long week = DayStart(6);
+
+    {
+      Statement s("SELECT COUNT(*), SUM(completed), SUM(notes_hit + notes_missed), SUM(notes_correct),"
+                  " SUM(practice_us),"
+                  " SUM(CASE WHEN started_at >= ?1 THEN notes_hit + notes_missed ELSE 0 END),"
+                  " SUM(CASE WHEN started_at >= ?1 THEN notes_correct ELSE 0 END),"
+                  " SUM(CASE WHEN started_at >= ?1 THEN practice_us ELSE 0 END)"
+                  " FROM attempts WHERE profile_id = ?2");
+      s << week << profile;
+      if (s.Row()) {
+        r.attempts = s.Int(0);
+        r.completed = s.Int(1);
+        r.notes_played = s.Int(2);
+        r.notes_correct = s.Int(3);
+        r.practice_us = s.Int(4);
+        r.week_played = s.Int(5);
+        r.week_correct = s.Int(6);
+        r.week_practice_us = s.Int(7);
+      }
+    }
+
+    {
+      Statement s("SELECT COUNT(*), SUM(ended_at - started_at), MAX(ended_at - started_at)"
+                  " FROM sessions WHERE profile_id = ?");
+      s << profile;
+      if (s.Row()) {
+        r.sessions = s.Int(0);
+        r.session_seconds = s.Int(1);
+        r.longest_session = s.Int(2);
+      }
+    }
+
+    for (int drills = 0; drills < 2; ++drills) {
+      const vector<Entry> songs = Songs(drills == 1);
+      int learned = 0;
+      for (size_t i = 0; i < songs.size(); ++i)
+        learned += (songs[i].completed > 0 && songs[i].accuracy >= LearnedAccuracy);
+
+      (drills ? r.drills : r.songs) = static_cast<int>(songs.size());
+      (drills ? r.drills_learned : r.songs_learned) = learned;
+    }
+
+    for (int i = 13; i >= 0; --i) {
+      Day day = { DayStart(i), 0 };
+      Statement s("SELECT SUM(practice_us) FROM attempts WHERE profile_id = ?"
+                  " AND started_at >= ? AND started_at < ?");
+      s << profile << day.start << DayStart(i - 1);
+      if (s.Row())
+        day.practice_us = s.Int(0);
+      r.days.push_back(day);
+    }
+
+    // Days are numbered, so that consecutive ones differ by one
+    Statement s("SELECT DISTINCT CAST(julianday(date(started_at, 'unixepoch', 'localtime')) + 0.5 AS INTEGER),"
+                " CAST(julianday(date('now', 'localtime')) + 0.5 AS INTEGER)"
+                " FROM attempts WHERE profile_id = ? ORDER BY 1 DESC");
+    s << profile;
+    long long previous = 0;
+    int run = 0;
+    bool current = false;
+    while (s.Row()) {
+      const long long day = s.Int(0);
+      if (run == 0)
+        current = (s.Int(1) - day <= 1);  // today's practice may be yet to come
+      else if (previous - day != 1) {
+        current = false;
+        run = 0;
+      }
+
+      ++run;
+      previous = day;
+      r.longest_streak = max(r.longest_streak, run);
+      if (current)
+        r.streak = run;
+    }
+
+    return r;
+  }
+
+  vector<Session> Sessions() {
+    vector<Session> result;
+    if (!db)
+      return result;
+
+    Statement s("SELECT s.id, s.started_at, s.ended_at, SUM(a.practice_us),"
+                " COUNT(DISTINCT CASE WHEN a.drill = '' THEN a.song_id END),"
+                " COUNT(DISTINCT CASE WHEN a.drill != '' THEN a.song_id END), COUNT(*)"
+                " FROM sessions s JOIN attempts a ON a.session_id = s.id"
+                " WHERE s.profile_id = ? GROUP BY s.id ORDER BY s.started_at DESC, s.id DESC");
+    s << Current().id;
+    while (s.Row()) {
+      Session v = { s.Int(0), s.Int(1), s.Int(2), s.Int(3), (int)s.Int(4), (int)s.Int(5), (int)s.Int(6) };
+      result.push_back(v);
+    }
+
+    return result;
+  }
+
+  static Entry ReadEntry(Statement &s) {
+    Entry e;
+    e.title = s.Str(0);
+    e.drill = s.Str(1);
+    e.hand = s.Str(2);
+    e.mode = s.Str(3);
+    e.speed = s.Int(4);
+    e.attempts = s.Int(5);
+    e.completed = s.Int(6);
+    e.accuracy = s.Int(7);
+    e.practice_us = s.Int(8);
+    e.last_at = s.Int(9);
+    return e;
+  }
+
+  vector<Entry> SessionEntries(long long session_id) {
+    vector<Entry> result;
+    if (!db)
+      return result;
+
+    Statement s("SELECT song_title, drill, hand, mode, speed, 1, completed, " ACCURACY ","
+                " practice_us, started_at FROM attempts"
+                " WHERE session_id = ? AND profile_id = ? ORDER BY started_at, id");
+    s << session_id << Current().id;
+    while (s.Row())
+      result.push_back(ReadEntry(s));
+
+    return result;
+  }
+
+  vector<Entry> Songs(bool drills) {
+    vector<Entry> result;
+    if (!db)
+      return result;
+
+    // The latest attempt decides the title, and whether it's a drill. Until
+    // one is completed, the best of the unfinished ones is shown.
+    Statement s("SELECT l.song_title, l.drill, l.hand, l.mode, l.speed, t.attempts, t.completed,"
+                " t.accuracy, t.practice, l.started_at"
+                " FROM (SELECT song_id, MAX(id) AS last_id, COUNT(*) AS attempts, SUM(completed) AS completed,"
+                "   COALESCE(MAX(CASE WHEN completed THEN " ACCURACY " END), MAX(" ACCURACY ")) AS accuracy,"
+                "   SUM(practice_us) AS practice"
+                "   FROM attempts WHERE profile_id = ? GROUP BY song_id) t"
+                " JOIN attempts l ON l.id = t.last_id WHERE (l.drill != '') = ?"
+                " ORDER BY l.started_at DESC, l.id DESC");
+    s << Current().id << (long long)drills;
+    while (s.Row())
+      result.push_back(ReadEntry(s));
+
+    return result;
   }
 
   // 64 bit FNV-1a

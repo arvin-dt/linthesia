@@ -17,7 +17,10 @@
 // comes up counts; repeats of it (retries, going back) are kept apart.
 struct Attempt {
   std::string song_id, song_title, hand, mode, tracks;
+  std::string drill;         // what kind of drill, empty for a song
   long long started_at = 0;  // Unix time
+  long long ended_at = 0;    // when the user was last playing
+  long long practice_us = 0; // without pauses, or being away from the keys
   bool completed = false;
 
   int notes_total = 0;       // what the user was asked to play
@@ -53,6 +56,9 @@ public:
   void Wrong(const std::vector<TranslatedNote> &expected, bool replay);
   void Wait(long long us, bool replay);
 
+  // The user kept playing until now
+  void Practice(long long us, long long now);
+
   const Attempt &Get() const { return m_attempt; }
 
 private:
@@ -83,8 +89,54 @@ namespace Progress {
   bool Create(const std::string &name);
   bool Rename(long long id, const std::string &name);
 
-  // Saved for the current profile
+  // Saved for the current profile, as part of a session: attempts
+  // that follow each other without a longer break than this one.
+  const static long long SessionBreak = 30 * 60;
   bool Save(const Attempt &attempt);
+
+  // What a file drills, like "Arpeggios" in Drills/Arpeggios/C_Major.mid.
+  // Empty if it's a song.
+  std::string DrillType(const std::string &path);
+
+  // Everything below is about the current profile
+
+  struct Session {
+    long long id, started_at, ended_at, practice_us;
+    int songs, drills, attempts;
+
+    long long Length() const { return ended_at - started_at; }
+  };
+
+  // One try at a song, or everything done with it
+  struct Entry {
+    std::string title, drill, hand, mode;
+    int speed, attempts, completed;
+    int accuracy;            // in %.  The best completed one, if there are many attempts
+    long long practice_us, last_at;
+  };
+
+  struct Day {
+    long long start;         // Unix time
+    long long practice_us;
+  };
+
+  struct Summary {
+    int sessions = 0, attempts = 0, completed = 0;
+    int songs = 0, songs_learned = 0, drills = 0, drills_learned = 0;
+    long long notes_played = 0, notes_correct = 0;
+    long long week_played = 0, week_correct = 0;  // the last 7 days
+    long long practice_us = 0, week_practice_us = 0, session_seconds = 0, longest_session = 0;
+    int streak = 0, longest_streak = 0;           // days in a row
+    std::vector<Day> days;                        // the last two weeks, today last
+  };
+
+  // A song is learned once it was completed with this accuracy
+  const static int LearnedAccuracy = 90;
+
+  Summary Overall();
+  std::vector<Session> Sessions();                // latest first
+  std::vector<Entry> SessionEntries(long long session_id);
+  std::vector<Entry> Songs(bool drills);          // latest first
 
   // Depends on the notes only, so renaming a file keeps its history
   std::string SongId(const TranslatedNoteSet &notes);

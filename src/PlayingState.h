@@ -110,6 +110,11 @@ private:
   static PlayingState *s_active;
   AttemptRecorder m_recorder;
   bool m_attempt_saved = false;
+
+  // To tell when the user is practicing
+  void countPractice();
+  int m_last_press_count = 0;
+  microseconds_t m_idle_time = 0;
   microseconds_t m_furthest_position = 0;
   bool isKeyPressed(int note_number);
   bool isUserPlayableTrack(size_t track_id);

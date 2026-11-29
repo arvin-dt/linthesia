@@ -538,6 +538,11 @@ int main(int argc, char *argv[]) {
         file_opt[file_opt.length()-1] == '\"')
       file_opt = file_opt.substr(0, file_opt.length() - 1);
     
+    // The whole path, since we change directory later
+    char *real_song = realpath(file_opt.c_str(), NULL);
+    const string song_path = real_song ? real_song : file_opt;
+    free(real_song);
+
     Midi *midi = 0;
 
     // attempt to open the midi file given on the command line first
@@ -689,6 +694,7 @@ int main(int argc, char *argv[]) {
     state.base_volume = VolumeSlider::Load();
     if (midi) {
       state.song_title = FileSelector::TrimFilename(file_opt);
+      state.song_drill = Progress::DrillType(song_path);
       state.midi = midi;
       state_manager->SetInitialState(new TitleState(state));
     }

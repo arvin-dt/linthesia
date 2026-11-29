@@ -72,6 +72,7 @@ private:
 
     ButtonState m_back_button;
     ButtonState m_path_up_button;
+    ButtonState m_progress_button;
     ButtonState m_next_page_button;
     ButtonState m_prev_page_button;
 

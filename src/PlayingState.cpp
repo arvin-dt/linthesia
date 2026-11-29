@@ -107,6 +107,7 @@ void PlayingState::StartAttempt() {
   Attempt a;
   a.song_id = Progress::SongId(m_state.midi->Notes());
   a.song_title = m_state.song_title;
+  a.drill = m_state.song_drill;
   a.started_at = static_cast<long long>(time(0));
 
   bool left = false, right = false, unknown = false, learning = false, you_play = false;
@@ -131,6 +132,8 @@ void PlayingState::StartAttempt() {
 
   m_recorder.Start(a);
   m_attempt_saved = false;
+  m_last_press_count = 0;
+  m_idle_time = 0;
   m_furthest_position = m_state.midi->GetSongPositionInMicroseconds();
   s_active = this;
 }
@@ -150,6 +153,24 @@ void PlayingState::SaveAttempt() {
   // Looking at a song without touching the keys isn't an attempt
   if (m_state.midi_in && a.notes_total > 0 && m_state.stats.total_notes_user_pressed > 0)
     m_state.stats.saved = Progress::Save(a);
+}
+
+void PlayingState::countPractice() {
+  // Someone who hasn't pressed a key for this long has left
+  const static microseconds_t MaxIdle = 60000000;
+
+  const microseconds_t delta = static_cast<microseconds_t>(GetDeltaMicroseconds());
+  const int presses = m_state.stats.total_notes_user_pressed;
+
+  if (presses != m_last_press_count) {
+    m_last_press_count = presses;
+    m_idle_time = 0;
+  }
+  else
+    m_idle_time += delta;
+
+  if (!m_paused && m_idle_time < MaxIdle)
+    m_recorder.Practice(delta, static_cast<long long>(time(0)));
 }
 
 bool PlayingState::isLearningTrack(size_t track_id) const {
@@ -371,7 +392,8 @@ void PlayingState::Listen() {
     if (m_state.midi_in->ShouldReconnect())
     {
         m_state.midi_in->Reconnect();
-        m_state.midi_out->Reconnect();
+        if (m_state.midi_out)
+          m_state.midi_out->Reconnect();
         continue;
     }
 
@@ -642,6 +664,7 @@ void PlayingState::Update() {
     }
 
     Listen();
+    countPractice();
   }
 
   m_first_update = false;
@@ -751,7 +774,8 @@ void PlayingState::Update() {
     m_state.midi->GoTo(new_time);
     m_required_notes.clear();
     m_wait_time = 0;
-    m_state.midi_out->Reset();
+    if (m_state.midi_out)
+      m_state.midi_out->Reset();
     m_keyboard->ResetActiveKeys();
     m_notes = m_state.midi->Notes();
     m_notes_history.clear();
@@ -768,7 +792,8 @@ void PlayingState::Update() {
     m_state.midi->GoTo(new_time);
     m_required_notes.clear();
     m_wait_time = 0;
-    m_state.midi_out->Reset();
+    if (m_state.midi_out)
+      m_state.midi_out->Reset();
     m_keyboard->ResetActiveKeys();
     m_notes = m_state.midi->Notes();
     m_notes_history.clear();
@@ -808,7 +833,8 @@ void PlayingState::Update() {
         m_required_notes.clear();
     m_wait_time = 0;
         m_pressed_notes.clear();
-        m_state.midi_out->Reset();
+        if (m_state.midi_out)
+          m_state.midi_out->Reset();
         m_keyboard->ResetActiveKeys();
         TranslatedNoteSet def = m_state.midi->Notes();
 

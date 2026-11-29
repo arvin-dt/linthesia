@@ -13,6 +13,7 @@
 #include "UserSettings.h"
 #include "MenuLayout.h"
 #include "TitleState.h"
+#include "ProgressState.h"
 #include "LinthesiaError.h"
 
 #include "libmidi/Midi.h"
@@ -168,6 +169,7 @@ void SongLibState::PlaceControls() {
     m_next_page_button.SetY(y);
     m_prev_page_button.SetX(m_next_page_button.x - Layout::ButtonWidth - 8);
     m_prev_page_button.SetY(y);
+    m_progress_button = ButtonState(Layout::ScreenMarginX + Layout::ButtonWidth + 12, y + 6, 100, 34);
 
     m_appearance.Resize(GetStateWidth(), GetStateHeight());
     m_profile.Resize(GetStateWidth(), GetStateHeight());
@@ -310,6 +312,12 @@ void SongLibState::Update() {
     }
 
     m_back_button.Update(mouse);
+    m_progress_button.Update(mouse);
+
+    if (m_progress_button.hit) {
+        ChangeState(new ProgressState(m_state));
+        return;
+    }
 
     if (IsKeyPressed(KeyEscape) || m_back_button.hit) {
         if (m_state.midi) {
@@ -445,6 +453,7 @@ void SongLibState::OpenTitleState(string path) {
         // The modes chosen for another song's tracks don't apply
         m_state.track_properties.clear();
         m_state.song_title = FileSelector::TrimFilename(path.c_str());
+        m_state.song_drill = Progress::DrillType(path);
         ChangeState(new TitleState(m_state));
     }
 }
@@ -482,14 +491,21 @@ void SongLibState::Draw(Renderer &renderer) const {
     }
 
     // Between the buttons, however many there are
-    const int message_left = Layout::ScreenMarginX + Layout::ButtonWidth + 12;
+    const int message_left = m_progress_button.x + m_progress_button.w + 12;
     const int message_right = m_prev_page_button.x - 12;
     int message_size = 14;
     while (message_size > 9 && TextWriter::Width(m_message, message_size) > message_right - message_left)
         --message_size;
-    TextWriter message((message_left + message_right) / 2,
-                       GetStateHeight() - Layout::ScreenMarginY/2 - 9, renderer, true, message_size);
+    // Or above them, if they leave too little space
+    const bool fits = TextWriter::Width(m_message, message_size) <= message_right - message_left;
+    TextWriter message(fits ? (message_left + message_right) / 2 : GetStateWidth() / 2,
+                       GetStateHeight() - (fits ? Layout::ScreenMarginY/2 + 9 : Layout::ScreenMarginY + 20),
+                       renderer, true, fits ? message_size : 14);
     message << m_message;
+
+    HomeButton::DrawFrame(renderer, m_progress_button);
+    TextWriter progress(m_progress_button.x + m_progress_button.w / 2, m_progress_button.y + 8, renderer, true, 14);
+    progress << "Progress";
 
     if (m_song_tiles.empty()) {
         const bool mine = IsInside(m_current_path, m_my_music);

@@ -75,6 +75,7 @@ struct SharedState {
 
   std::vector<Track::Properties> track_properties;
   std::string song_title;
+  std::string song_drill;  // see Progress::DrillType
   Keyboard keyboard;
 };
 

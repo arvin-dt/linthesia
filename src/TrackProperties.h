@@ -13,7 +13,7 @@
 
 namespace Track {
 
-  // See ModeText in TrackTile.cpp for titles
+  // See ModeName for titles
   // See TractSelectionState.cpp for description
   enum Mode {
 
@@ -27,6 +27,9 @@ namespace Track {
 
     ModeCount
   };
+
+  // Short title of a mode
+  const char *ModeName(Mode mode);
 
   // Based on the Open Source icon theme "Tango" color scheme
   // with a few changes.  (e.g. Chameleon NoteBlack is a little

@@ -18,9 +18,18 @@
 
 using namespace std;
 
-// Narrow enough to fit beside the logo on an 800 wide screen
-const static int PanelWidth = 126;
+// Labels on the left, controls on the right
+const static int PanelWidth = 340;
+const static int PanelHeight = 306;
+const static int PanelPadding = 14;
+const static int LabelWidth = 84;
+const static int ControlWidth = PanelWidth - 2*PanelPadding - LabelWidth;
+
 const static int RowHeight = 34;
+
+// Black to white
+const static int Shades[] = { 0, 32, 64, 96, 168, 200, 232, 255 };
+const static int ShadeCount = sizeof(Shades) / sizeof(Shades[0]);
 
 const static int SwatchHues[] = { Appearance::NoHue, 0, 30, 55, 120, 180, 220, 285 };
 const static int SwatchCount = sizeof(SwatchHues) / sizeof(SwatchHues[0]);
@@ -54,7 +63,7 @@ static string Shorten(const string &s, size_t length) {
 }
 
 AppearancePanel::AppearancePanel() :
-  m_width(0), m_height(0), m_page(0), m_list_open(false), m_hue_dragging(false) {
+  m_width(0), m_height(0), m_page(0), m_list_open(false) {
 }
 
 void AppearancePanel::Resize(int width, int height) {
@@ -63,29 +72,29 @@ void AppearancePanel::Resize(int width, int height) {
   m_height = height;
 
   const int left = Layout::ScreenMarginX;
-  // Below the home button
-  const int top = 48;
-  m_dark = ButtonState(left, top + 22, 60, 26);
-  m_light = ButtonState(left + 66, top + 22, 60, 26);
 
-  m_swatches.clear();
-  for (int i = 0; i < SwatchCount; ++i)
-    m_swatches.push_back(ButtonState(left + (i % 4) * 33, top + 76 + (i / 4) * 33, 27, 27));
+  m_button = ButtonState(Header::ControlX(m_position, width), 12, Header::ControlWidth, 26);
+  m_panel = ButtonState(width - left - PanelWidth, 44, PanelWidth, PanelHeight);
 
-  m_hue_bar = ButtonState(left, top + 144, PanelWidth, 18);
-  m_font = ButtonState(width - left - PanelWidth, 34, PanelWidth, 26);
+  const int x = m_panel.x + PanelPadding + LabelWidth;
+  const int y = m_panel.y + PanelPadding;
 
-  if (m_compact) {
-    const int x = width - left - 390;
-    m_dark = ButtonState(x, 12, 60, 26);
-    m_light = ButtonState(x + 66, 12, 60, 26);
-    m_font = ButtonState(x + 132, 12, PanelWidth, 26);
+  const int theme_width = (ControlWidth - 12) / 3;
+  m_dark = ButtonState(x, y, theme_width, 28);
+  m_light = ButtonState(x + theme_width + 6, y, theme_width, 28);
+  m_system = ButtonState(x + 2*(theme_width + 6), y, theme_width, 28);
 
-    m_swatches.clear();
-    for (int i = 0; i < SwatchCount; ++i)
-      m_swatches.push_back(ButtonState(x + i * 26, 48, 22, 22));
-    m_hue_bar = ButtonState(x + SwatchCount * 26 + 4, 50, 390 - SwatchCount * 26 - 4 - FullscreenButton::Width - 12, 18);
-  }
+  const auto row = [&](vector<ButtonState> &buttons, int count, int row_y) {
+    buttons.clear();
+    const int step = ControlWidth / count;
+    for (int i = 0; i < count; ++i)
+      buttons.push_back(ButtonState(x + i * step, row_y, step - 4, step - 4));
+  };
+  row(m_shades, ShadeCount, y + 44);
+  m_level_bar = ButtonState(x, y + 84, ControlWidth, 20);
+  row(m_swatches, SwatchCount, y + 124);
+  m_hue_bar = ButtonState(x, y + 164, ControlWidth, 20);
+  m_font = ButtonState(x, y + 204, ControlWidth, 28);
 
   // Font list
   const int button_y = height - 56;
@@ -120,6 +129,24 @@ void AppearancePanel::TurnPage(int delta) {
   m_page = max(0, min(PageCount() - 1, m_page + delta));
 }
 
+void AppearancePanel::Close() {
+  // What was dragged to so far is kept
+  if (m_drag != NoDrag)
+    Appearance::Save();
+
+  m_drag = NoDrag;
+  m_pressed_outside = false;
+  m_open = false;
+  m_list_open = false;
+}
+
+void AppearancePanel::OnEscape() {
+  if (m_list_open)
+    m_list_open = false;
+  else
+    Close();
+}
+
 void AppearancePanel::Update(const MouseInfo &mouse) {
 
   m_tooltip = "";
@@ -129,49 +156,106 @@ void AppearancePanel::Update(const MouseInfo &mouse) {
     return;
   }
 
+  m_button.Update(mouse);
+  if (m_button.hovering)
+    m_tooltip = "Choose the theme, color and font.";
+
+  if (m_open)
+    UpdatePanel(mouse);
+  else if (m_button.hit) {
+    m_open = true;
+    m_tooltip = "";
+
+    // Not from when it was last open
+    for (ButtonState *b : { &m_dark, &m_light, &m_system, &m_font, &m_level_bar, &m_hue_bar })
+      b->Update(mouse);
+  }
+}
+
+static int AlongBar(const ButtonState &bar, int x) {
+  return max(0, min(bar.w - 1, x - bar.x));
+}
+
+void AppearancePanel::UpdatePanel(const MouseInfo &mouse) {
+
+  // The whole click goes to closing it, so nothing below gets any of it
+  m_panel.Update(mouse);
+  if (mouse.newPress.left)
+    m_pressed_outside = !m_panel.hovering && !m_button.hovering;
+
+  if (m_drag == NoDrag && (m_button.hit || (m_pressed_outside && mouse.released.left))) {
+    Close();
+    return;
+  }
+
   m_dark.Update(mouse);
   m_light.Update(mouse);
+  m_system.Update(mouse);
   m_font.Update(mouse);
+  m_level_bar.Update(mouse);
   m_hue_bar.Update(mouse);
 
   if (m_dark.hovering) m_tooltip = "Use the dark theme.";
   if (m_light.hovering) m_tooltip = "Use the light theme.";
+  if (m_system.hovering) m_tooltip = "Light or dark, like the rest of the desktop.";
   if (m_font.hovering) m_tooltip = "Choose the text font and size.";
+  if (m_level_bar.hovering) m_tooltip = "Drag to make it darker or lighter.";
   if (m_hue_bar.hovering) m_tooltip = "Drag to pick any color.";
 
-  if (m_dark.hit || m_light.hit) {
-    Appearance::SetLight(m_light.hit);
+  // Letting go of a slider elsewhere isn't a click there
+  const bool can_click = (m_drag == NoDrag);
+
+  if (can_click && (m_dark.hit || m_light.hit || m_system.hit)) {
+    Appearance::SetTheme(m_system.hit ? Appearance::System : m_light.hit ? Appearance::Light : Appearance::Dark);
     Appearance::Save();
+  }
+
+  for (int i = 0; i < ShadeCount; ++i) {
+    m_shades[i].Update(mouse);
+
+    if (m_shades[i].hovering)
+      m_tooltip = (Shades[i] == 0) ? "Black." : (Shades[i] == 255) ? "White." : "Use this gray.";
+
+    if (can_click && m_shades[i].hit) {
+      Appearance::SetShade(Shades[i]);
+      Appearance::Save();
+    }
   }
 
   for (int i = 0; i < SwatchCount; ++i) {
     m_swatches[i].Update(mouse);
 
     if (m_swatches[i].hovering)
-      m_tooltip = (SwatchHues[i] == Appearance::NoHue) ? "Use plain gray." : "Use this color.";
+      m_tooltip = (SwatchHues[i] == Appearance::NoHue) ? "No color." : "Use this color.";
 
-    if (m_swatches[i].hit) {
+    if (can_click && m_swatches[i].hit) {
       Appearance::SetHue(SwatchHues[i]);
       Appearance::Save();
     }
   }
 
   // A drag starts on the bar, but may wander off it
-  if (m_hue_bar.hovering && mouse.newPress.left)
-    m_hue_dragging = true;
+  if (mouse.newPress.left && m_hue_bar.hovering) m_drag = DragHue;
+  if (mouse.newPress.left && m_level_bar.hovering) m_drag = DragLevel;
 
-  if (m_hue_dragging) {
-    const int offset = max(0, min(m_hue_bar.w - 1, mouse.x - m_hue_bar.x));
-    Appearance::SetHue(offset * 360 / m_hue_bar.w);
+  if (m_drag == DragHue)
+    Appearance::SetHue(AlongBar(m_hue_bar, mouse.x) * 360 / m_hue_bar.w);
 
-    if (!mouse.held.left) {
-      m_hue_dragging = false;
-      Appearance::Save();
-    }
+  if (m_drag == DragLevel) {
+    const bool light = Appearance::IsLight();
+    const int lowest = Appearance::LowestLevel(light);
+    const int range = Appearance::HighestLevel(light) - lowest;
+    Appearance::SetLevel(lowest + static_cast<int>(lround(AlongBar(m_level_bar, mouse.x) * range / (m_level_bar.w - 1.0))));
   }
 
-  if (m_font.hit) {
+  if (m_drag != NoDrag && !mouse.held.left) {
+    m_drag = NoDrag;
+    Appearance::Save();
+  }
+
+  if (can_click && m_font.hit) {
     m_list_open = true;
+    m_tooltip = "";
 
     // Open on the page with the current font
     m_page = 0;
@@ -223,41 +307,76 @@ void AppearancePanel::SetScale(double scale) {
 }
 
 void AppearancePanel::Draw(Renderer &renderer) const {
+  renderer.ForceTexture(0);
+  DrawTextButton(renderer, m_button, "Theme", m_open);
+}
+
+static void DrawKnob(Renderer &renderer, const ButtonState &bar, int x) {
+  renderer.SetColor(Appearance::Map(Gray8(0xFF)));
+  renderer.DrawQuad(bar.x + x - 2, bar.y - 4, 5, bar.h + 8);
+  renderer.SetColor(Appearance::Map(Gray8(0x40)));
+  renderer.DrawQuad(bar.x + x - 1, bar.y - 3, 3, bar.h + 6);
+}
+
+void AppearancePanel::DrawPanel(Renderer &renderer) const {
+  if (!m_open)
+    return;
 
   renderer.ForceTexture(0);
-  renderer.SetColor(White);
+  DrawBox(renderer, m_panel, Appearance::Map(Gray8(0x40)), Appearance::Map(Gray8(0xA0)));
 
-  TextWriter theme(m_dark.x, m_dark.y - 22, renderer, false, 14);
-  if (!m_compact) theme << "Theme";
-  DrawTextButton(renderer, m_dark, "Dark", !Appearance::IsLight());
-  DrawTextButton(renderer, m_light, "Light", Appearance::IsLight());
+  const auto label = [&](const char *text, const ButtonState &beside) {
+    TextWriter writer(m_panel.x + PanelPadding, beside.y + beside.h/2 - 9, renderer, false, 14);
+    writer << text;
+  };
+  label("Theme", m_dark);
+  label("Shade", m_shades[0]);
+  label("Lightness", m_level_bar);
+  label("Color", m_swatches[0]);
+  label("Any color", m_hue_bar);
+  label("Font", m_font);
 
-  TextWriter color(m_dark.x, m_dark.y + 32, renderer, false, 14);
-  if (!m_compact) color << "Color";
+  DrawTextButton(renderer, m_dark, "Dark", Appearance::GetTheme() == Appearance::Dark);
+  DrawTextButton(renderer, m_light, "Light", Appearance::GetTheme() == Appearance::Light);
+  DrawTextButton(renderer, m_system, "Auto", Appearance::GetTheme() == Appearance::System);
+
+  const auto border = [](bool selected, bool hovering) {
+    return Appearance::Map(Gray8(selected ? 0xFF : hovering ? 0xA0 : 0x60));
+  };
+
+  for (int i = 0; i < ShadeCount; ++i)
+    DrawBox(renderer, m_shades[i], Gray8(Shades[i]),
+            border(Appearance::GetLevel() == Shades[i], m_shades[i].hovering));
+
+  const bool light = Appearance::IsLight();
+  const int lowest = Appearance::LowestLevel(light);
+  const int range = Appearance::HighestLevel(light) - lowest;
+  DrawBox(renderer, ButtonState(m_level_bar.x - 2, m_level_bar.y - 2, m_level_bar.w + 4, m_level_bar.h + 4),
+          Gray8(lowest), border(false, m_level_bar.hovering));
+  for (int x = 0; x < m_level_bar.w; ++x) {
+    renderer.SetColor(Gray8(lowest + x * range / (m_level_bar.w - 1)));
+    renderer.DrawQuad(m_level_bar.x + x, m_level_bar.y, 1, m_level_bar.h);
+  }
+  DrawKnob(renderer, m_level_bar, (Appearance::GetLevel() - lowest) * (m_level_bar.w - 1) / range);
 
   for (int i = 0; i < SwatchCount; ++i) {
-    const SDL_Color fill = (SwatchHues[i] == Appearance::NoHue) ?
-      Gray8(0x80) : Appearance::HueColor(SwatchHues[i]);
-    const bool selected = (Appearance::GetHue() == SwatchHues[i]);
-    DrawBox(renderer, m_swatches[i], fill,
-            Appearance::Map(Gray8(selected ? 0xFF : (m_swatches[i].hovering ? 0xA0 : 0x38))));
+    const bool none = (SwatchHues[i] == Appearance::NoHue);
+    DrawBox(renderer, m_swatches[i], none ? Gray8(0x80) : Appearance::HueColor(SwatchHues[i]),
+            border(Appearance::GetHue() == SwatchHues[i], m_swatches[i].hovering));
   }
 
   for (int x = 0; x < m_hue_bar.w; ++x) {
     renderer.SetColor(Appearance::HueColor(x * 360 / m_hue_bar.w));
     renderer.DrawQuad(m_hue_bar.x + x, m_hue_bar.y, 1, m_hue_bar.h);
   }
-
-  if (Appearance::GetHue() != Appearance::NoHue) {
-    const int x = m_hue_bar.x + Appearance::GetHue() * m_hue_bar.w / 360;
-    renderer.SetColor(Appearance::Map(Gray8(0xFF)));
-    renderer.DrawQuad(x - 1, m_hue_bar.y - 3, 3, m_hue_bar.h + 6);
-  }
+  if (Appearance::GetHue() != Appearance::NoHue)
+    DrawKnob(renderer, m_hue_bar, Appearance::GetHue() * m_hue_bar.w / 360);
   renderer.SetColor(White);
 
-  TextWriter font(m_font.x, 12, renderer, false, 14);
-  if (!m_compact) font << "Font";
-  DrawTextButton(renderer, m_font, Shorten(Appearance::GetFont().name, 14), false);
+  DrawTextButton(renderer, m_font, Shorten(Appearance::GetFont().name, 22), false);
+
+  Layout::DrawFitted(renderer, m_tooltip, m_panel.x + PanelPadding, m_panel.x + m_panel.w - PanelPadding,
+                     m_panel.y + m_panel.h - 24, 14);
 }
 
 void AppearancePanel::DrawFontList(Renderer &renderer) const {

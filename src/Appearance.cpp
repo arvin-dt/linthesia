@@ -7,6 +7,7 @@
 #include "Appearance.h"
 #include "CompatibleSystem.h"
 #include "ProfileSettings.h"
+#include "SystemTheme.h"
 #include "Tga.h"
 
 #include <algorithm>
@@ -26,7 +27,21 @@ namespace Appearance {
 
   static const Font BundledFont = { "FreeSans", "" };
 
+  static Theme theme = Dark;
   static bool light = false;
+
+  // Dark, light
+  const static int DefaultLevels[2] = { 64, 232 };
+  const static int LowestLevels[2] = { 0, 168 };
+  const static int HighestLevels[2] = { 96, 255 };
+  static int levels[2] = { DefaultLevels[0], DefaultLevels[1] };
+  const static char *LevelKeys[2] = { "dark_level", "light_level" };
+
+  static void ResetLevels() {
+    for (int i = 0; i < 2; ++i)
+      levels[i] = DefaultLevels[i];
+  }
+
   static int hue = NoHue;
   static Font font = BundledFont;
 
@@ -62,6 +77,14 @@ namespace Appearance {
     return usable;
   }
 
+  static bool ResolveLight() {
+    if (theme != System)
+      return theme == Light;
+
+    // Without an answer, it stays dark
+    return SystemTheme::Get() == SystemTheme::Light;
+  }
+
   void LoadScale() {
     Compatible::SetUIScaleOverride(0);
 
@@ -78,14 +101,18 @@ namespace Appearance {
 
   void Reset() {
     Compatible::SetUIScaleOverride(0);
+    theme = Dark;
     light = false;
+    ResetLevels();
     hue = NoHue;
     font = BundledFont;
     Tga::RecolorAll();
   }
 
   void Reload() {
+    theme = Dark;
     light = false;
+    ResetLevels();
     hue = NoHue;
     font = BundledFont;
     Load();
@@ -97,9 +124,24 @@ namespace Appearance {
     GKeyFile *file = g_key_file_new();
     if (g_key_file_load_from_file(file, ProfileSettings::ReadPath(FileName).c_str(), G_KEY_FILE_NONE, nullptr)) {
 
-      light = g_key_file_get_boolean(file, Group, "light", nullptr);
+      // Older versions only had light or not
+      theme = g_key_file_get_boolean(file, Group, "light", nullptr) ? Light : Dark;
+      char *name = g_key_file_get_string(file, Group, "theme", nullptr);
+      const string saved_theme = name ? name : "";
+      g_free(name);
+      if (saved_theme == "dark") theme = Dark;
+      if (saved_theme == "light") theme = Light;
+      if (saved_theme == "system") theme = System;
+      light = ResolveLight();
 
       GError *error = nullptr;
+      for (int i = 0; i < 2; ++i) {
+        const int level = g_key_file_get_integer(file, Group, LevelKeys[i], &error);
+        if (!error && level >= LowestLevels[i] && level <= HighestLevels[i])
+          levels[i] = level;
+        g_clear_error(&error);
+      }
+
       const int saved_hue = g_key_file_get_integer(file, Group, "hue", &error);
       if (!error && saved_hue >= 0 && saved_hue < 360)
         hue = saved_hue;
@@ -119,7 +161,10 @@ namespace Appearance {
   void Save() {
 
     GKeyFile *file = g_key_file_new();
+    g_key_file_set_string(file, Group, "theme", theme == System ? "system" : theme == Light ? "light" : "dark");
     g_key_file_set_boolean(file, Group, "light", light);
+    for (int i = 0; i < 2; ++i)
+      g_key_file_set_integer(file, Group, LevelKeys[i], levels[i]);
     g_key_file_set_integer(file, Group, "hue", hue);
     g_key_file_set_string(file, Group, "font", font.path.c_str());
     g_key_file_set_integer(file, Group, "scale", static_cast<int>(lround(Compatible::GetUIScaleOverride() * 100)));
@@ -134,11 +179,47 @@ namespace Appearance {
 
   bool IsLight() { return light; }
 
-  void SetLight(bool value) {
+  Theme GetTheme() { return theme; }
+
+  static void UpdateLight() {
+    const bool value = ResolveLight();
     if (light == value)
       return;
     light = value;
     Tga::RecolorAll();
+  }
+
+  void SetTheme(Theme value) {
+    theme = value;
+    UpdateLight();
+  }
+
+  void Update() {
+    if (theme != System)
+      return;
+    SystemTheme::Poll();
+    UpdateLight();
+  }
+
+  int DefaultLevel(bool of_light) { return DefaultLevels[of_light]; }
+  int LowestLevel(bool of_light) { return LowestLevels[of_light]; }
+  int HighestLevel(bool of_light) { return HighestLevels[of_light]; }
+
+  int GetLevel() { return levels[light]; }
+
+  void SetLevel(int value) {
+    value = max(LowestLevels[light], min(HighestLevels[light], value));
+    if (levels[light] == value)
+      return;
+    levels[light] = value;
+    Tga::RecolorAll();
+  }
+
+  void SetShade(int level) {
+    const bool want_light = (level >= LowestLevels[1]);
+    if (want_light != light)
+      SetTheme(want_light ? Light : Dark);
+    SetLevel(level);
   }
 
   int GetHue() { return hue; }
@@ -220,18 +301,19 @@ namespace Appearance {
 
   SDL_Color Map(SDL_Color c) {
 
-    if (!light && hue == NoHue)
+    if (!light && hue == NoHue && levels[0] == DefaultLevels[0])
       return c;
 
     const double in[3] = { double(c.r), double(c.g), double(c.b) };
     const double luma = Luma(in[0], in[1], in[2]);
 
-    // The dark look is drawn on gray 64. For the light one, shadows below that
-    // stay shadows, and everything brighter than it becomes darker instead.
-    double level = luma;
-    if (light)
-      level = (luma <= 64.0) ? luma * 232.0 / 64.0
-                             : 232.0 - (luma - 64.0) * 212.0 / 191.0;
+    // The original is drawn on gray 64, which becomes the chosen level. Shadows
+    // below that stay shadows. Everything brighter goes up to white, or in the
+    // light look, down to almost black.
+    const double base = levels[light];
+    const double text = light ? 20.0 : 255.0;
+    const double level = (luma <= 64.0) ? luma * base / 64.0
+                                        : base + (luma - 64.0) * (text - base) / 191.0;
 
     double tint[3] = { 1.0, 1.0, 1.0 };
     if (hue != NoHue) {

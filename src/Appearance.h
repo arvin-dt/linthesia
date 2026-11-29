@@ -11,7 +11,7 @@
 #include <vector>
 #include <SDL.h>
 
-// User selectable look: light or dark, a color tint, and a text font
+// User selectable look: light, dark or like the desktop, a color tint, and a text font
 namespace Appearance {
 
   // Hue used for "no tint"
@@ -33,8 +33,30 @@ namespace Appearance {
   void Reset();
   void Save();
 
+  // System is whichever of them the desktop uses
+  enum Theme { Dark, Light, System };
+
+  Theme GetTheme();
+  void SetTheme(Theme theme);
+
+  // Follows the desktop, if that's the theme. To be called regularly.
+  void Update();
+
+  // What the theme comes to
   bool IsLight();
-  void SetLight(bool light);
+
+  // How light the background is, up to 255. Light and dark have their own,
+  // and only go as far as text can still be read.
+  int DefaultLevel(bool light);
+  int LowestLevel(bool light);
+  int HighestLevel(bool light);
+
+  // Of the current look
+  int GetLevel();
+  void SetLevel(int level);
+
+  // A level of either look, which is switched to if needed
+  void SetShade(int level);
 
   // NoHue, or 0-359
   int GetHue();

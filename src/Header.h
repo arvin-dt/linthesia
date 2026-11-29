@@ -22,6 +22,16 @@ namespace Header {
   const static int ButtonHeight = 34;
   const static int TextX = HomeX + 40 + 6;
 
+  // Buttons at the top right: theme, progress and profile
+  const static int ControlWidth = 126;
+  const static int ControlGap = 6;
+  const static int ControlsWidth = 3*ControlWidth + 2*ControlGap;
+
+  // Left edge of one of them, counted from the right
+  inline int ControlX(int index, int state_width) {
+    return state_width - LogoX - ControlWidth - index * (ControlWidth + ControlGap);
+  }
+
   void DrawLogo(Renderer &renderer, const Tga *logo);
 
   // Logo and credits

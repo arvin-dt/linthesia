@@ -27,7 +27,7 @@ namespace Header {
 
     // Clear of the controls at the top right
     const string credits = "Music: Game Music Themes and Mutopia Project (www.mutopiaproject.org)";
-    const int width = state_width - LogoX - (16 + 390 + 16);
+    const int width = state_width - LogoX - (16 + ControlsWidth + 16);
 
     int size = 11;
     while (size > 8 && TextWriter::Width(credits, size) > width)

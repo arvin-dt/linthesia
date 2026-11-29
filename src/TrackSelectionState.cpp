@@ -43,6 +43,10 @@ const static char* ModeLabels[Track::ModeCount] = {
   "Not Played"
 };
 
+const char *Track::ModeName(Track::Mode mode) {
+  return mode < ModeCount ? ModeLabels[mode] : "";
+}
+
 static string ModeTooltip(Track::Mode mode) {
   switch (mode) {
   case Track::ModeNotPlayed:

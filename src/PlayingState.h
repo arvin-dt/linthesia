@@ -127,6 +127,14 @@ private:
   void Play(microseconds_t delta_microseconds);
   void Listen();
 
+  struct ModeLabel {
+    std::string text;
+    bool has_color;
+    Track::TrackColor color;
+  };
+  std::vector<ModeLabel> modeLabels() const;
+  void drawModes(Renderer &renderer) const;
+
   // Section of the song being practiced
   size_t barAt(microseconds_t time) const;
   size_t barAtX(int x) const;

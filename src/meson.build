@@ -26,6 +26,7 @@ game_sources = files(
   'MenuLayout.cpp',
   'CompatibleSystem.cpp',
   'StringTile.cpp',
+  'SystemTheme.cpp',
   'TileIcons.cpp',
   'HomeButton.cpp',
   'Header.cpp',

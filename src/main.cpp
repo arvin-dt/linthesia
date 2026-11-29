@@ -456,6 +456,8 @@ void DrawingArea::on_hide_event(SDL_WindowEvent& /* event */) {
 
 bool DrawingArea::GameLoop() {
 
+  Appearance::Update();
+
   if (!m_focused || !window_state.IsActive())
     SDL_Delay(2);
 

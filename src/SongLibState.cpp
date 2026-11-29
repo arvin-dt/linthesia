@@ -51,8 +51,10 @@ void SongLibState::Init() {
 
     UpdateSongTiles();
 
-    m_appearance.SetCompact();
     m_profile.SetCompact();
+
+    // Beside the progress, which is beside the profile
+    m_appearance.SetPosition(2);
     PlaceControls();
 }
 
@@ -164,9 +166,9 @@ void SongLibState::PlaceControls() {
 
     m_path_up_button = Layout::BottomLeft(0, height);
     m_exit_button = Layout::BottomLeft(1, height);
-    m_progress_button = Layout::BottomLeft(2, height);
-    m_help_button = Layout::BottomLeft(3, height);
-    m_song_button = Layout::BottomLeft(4, height);
+    m_progress_button = ButtonState(Header::ControlX(1, width), 12, Header::ControlWidth, 26);
+    m_help_button = Layout::BottomLeft(2, height);
+    m_song_button = Layout::BottomLeft(3, height);
 
     m_next_page_button = Layout::BottomRight(0, width, height);
     m_prev_page_button = Layout::BottomRight(1, width, height);
@@ -317,7 +319,7 @@ void SongLibState::StopSample() {
 void SongLibState::Update() {
     if (MyMusic::HasDrops()) {
         m_profile.Close();
-        m_appearance.CloseFontList();
+        m_appearance.Close();
         ImportDrops();
         return;
     }
@@ -336,23 +338,24 @@ void SongLibState::Update() {
         m_state.base_volume = VolumeSlider::Load();
 
     m_fullscreen.PlaceInHeader(GetStateWidth());
-    if (!m_profile.IsOpen() && !m_appearance.IsFontListOpen())
+    if (!m_profile.IsOpen() && !m_appearance.IsOpen())
         m_fullscreen.Update(mouse);
     m_home_button.Update(mouse);
     if (IsKeyPressed(KeyHome) || m_home_button.Hit()) {
         m_profile.Close();
-        m_appearance.CloseFontList();
+        m_appearance.Close();
         GoHome();
         return;
     }
 
-    const bool list_was_open = m_appearance.IsFontListOpen() || m_profile.IsOpen();
+    const bool appearance_was_open = m_appearance.IsOpen();
+    const bool list_was_open = m_appearance.IsOpen() || m_profile.IsOpen();
     if (!m_profile.IsOpen())
         m_appearance.Update(mouse);
-    if (!m_appearance.IsFontListOpen())
+    if (!appearance_was_open && !m_appearance.IsOpen())
         m_profile.Update(mouse);
 
-    if (list_was_open || m_appearance.IsFontListOpen() || m_profile.IsOpen()) {
+    if (list_was_open || m_appearance.IsOpen() || m_profile.IsOpen()) {
         StopSample();
         const int turn = IsKeyPressed(KeyRight) ? 1 : IsKeyPressed(KeyLeft) ? -1 : 0;
 
@@ -361,8 +364,8 @@ void SongLibState::Update() {
             else if (IsKeyPressed(KeyEnter)) m_profile.OnEnter();
             if (turn) m_profile.TurnPage(turn);
         }
-        else if (m_appearance.IsFontListOpen()) {
-            if (IsKeyPressed(KeyEscape)) m_appearance.CloseFontList();
+        else if (m_appearance.IsOpen()) {
+            if (IsKeyPressed(KeyEscape)) m_appearance.OnEscape();
             if (turn) m_appearance.TurnPage(turn);
         }
         return;
@@ -663,11 +666,13 @@ void SongLibState::Draw(Renderer &renderer) const {
         TextWriter title(path_x, 17, renderer, false, 14);
 
         // Keep the end of a long path clear of the pickers
-        const int path_width = GetStateWidth() - Layout::ScreenMarginX - 390 - 16 - path_x;
+        const int path_width = GetStateWidth() - Layout::ScreenMarginX - Header::ControlsWidth - 16 - path_x;
         while (path_title.length() > 4 && TextWriter::Width(path_title, 14) > path_width)
             path_title = ".." + path_title.substr(3);
         title << path_title.c_str();
     }
+
+    m_appearance.DrawPanel(renderer);
 
     //TextWriter dbg(Layout::ScreenMarginX, GetStateHeight() - Layout::ScreenMarginY * 2, renderer, false, 14);
     //dbg << m_current_page;

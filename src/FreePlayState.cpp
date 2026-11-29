@@ -785,6 +785,24 @@ string FreePlayState::StatusText() const {
   return m_message;
 }
 
+const static int LabelPadding = 8;
+
+// Notes and bar lines pass behind the text, and they're the same in every theme
+static void DrawLabel(Renderer &renderer, const string &text, int x, int text_y, int size) {
+  if (text.empty())
+    return;
+
+  const unsigned char back = Appearance::IsLight() ? 0xFF : 0x00;
+  const unsigned char front = 0xFF - back;
+  renderer.ForceTexture(0);
+  renderer.SetColor(back, back, back);
+  renderer.DrawQuad(x, 12, TextWriter::Width(text, size) + 2*LabelPadding, 26);
+  renderer.SetColor(White);
+
+  TextWriter writer(x + LabelPadding, text_y, renderer, false, size);
+  writer.keep_colors() << Text(text, Renderer::ToColor(front, front, front));
+}
+
 void FreePlayState::Draw(Renderer &renderer) const {
   const Tga *key_tex[3] = { GetTexture(PlayKeyRail),
                             GetTexture(PlayKeyShadow),
@@ -830,8 +848,13 @@ void FreePlayState::Draw(Renderer &renderer) const {
 
   Layout::DrawTextButton(renderer, m_split_button, m_split_on ? "Split " + MidiEvent::NoteName(m_split) : "Split", m_split_on);
 
-  TextWriter status(m_back.x + m_back.w + 14, 16, renderer, false, Layout::ButtonFontSize);
-  status << StatusText();
+  // Up to the split button, even in a wide font
+  const string status = StatusText();
+  const int status_x = m_back.x + m_back.w + 6;
+  int status_size = Layout::ButtonFontSize;
+  while (status_size > 10 && status_x + TextWriter::Width(status, status_size) + 2*LabelPadding > m_split_button.x - 6)
+    --status_size;
+  DrawLabel(renderer, status, status_x, 16 + (Layout::ButtonFontSize - status_size) / 2, status_size);
 
   // Tape
   renderer.ForceTexture(0);
@@ -872,9 +895,8 @@ void FreePlayState::Draw(Renderer &renderer) const {
     return STRING(tenths / 600 << ":" << setfill('0') << setw(2) << (tenths / 10) % 60 << "." << tenths % 10);
   };
   const string time = clock(shown) + " / " + clock(length);
-  TextWriter time_text(GetStateWidth() - Layout::ScreenMarginX - TextWriter::Width(time, Layout::TimeFontSize),
-                       18, renderer, false, Layout::TimeFontSize);
-  time_text << time;
+  const int time_width = TextWriter::Width(time, Layout::TimeFontSize) + 2*LabelPadding;
+  DrawLabel(renderer, time, GetStateWidth() - Layout::ScreenMarginX - time_width, 17, Layout::TimeFontSize);
 
   // Metronome and speed
   Layout::DrawTextButton(renderer, m_click, "Metronome", m_metronome.on, !IsRecording());

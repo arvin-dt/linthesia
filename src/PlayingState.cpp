@@ -9,6 +9,7 @@
 #include "PlayingState.h"
 #include "SongLibState.h"
 #include "SectionStore.h"
+#include "TrackStore.h"
 #include "Appearance.h"
 #include "TrackSelectionState.h"
 #include "StatsState.h"
@@ -1092,6 +1093,8 @@ void PlayingState::Draw(Renderer &renderer) const {
     time_text << " " << m_state.midi->Tracks()[i].LastText();
   }
 
+  drawModes(renderer);
+
   // Draw a song progress bar along the top of the screen
   const int time_pb_width = static_cast<int>(m_state.midi->GetSongPercentageComplete() * (GetStateWidth() -
                                                                                           Layout::ScreenMarginX*2));
@@ -1566,6 +1569,105 @@ void PlayingState::updateSection()
   }
 }
 
+vector<PlayingState::ModeLabel> PlayingState::modeLabels() const
+{
+  // Of the tracks, what the user plays comes first
+  const static Track::Mode Order[] = { Track::ModeLearning, Track::ModeLearningSilently, Track::ModeYouPlay,
+                                       Track::ModeYouPlaySilently, Track::ModePlayedAutomatically, Track::ModePlayedButHidden };
+  vector<ModeLabel> labels;
+
+  // Shown nowhere else, so it goes where it's never cut off
+  if (m_section_dragging)
+    labels.push_back({ sectionText(min(m_drag_from, m_drag_to), max(m_drag_from, m_drag_to)), false, Track::FlatGray });
+  else if (m_state.section.active)
+    labels.push_back({ sectionText(m_state.section.first, m_state.section.last) +
+                       (m_state.section.repeat ? ", repeated" : ", once"), false, Track::FlatGray });
+
+  for (Track::Mode mode : Order) {
+    const bool user = TrackStore::IsPlayedByUser(mode);
+
+    // Retry only does something for the user's tracks
+    for (int retry = user ? 1 : 0; retry >= 0; --retry) {
+      for (TrackHand hand : { HandLeft, HandRight, HandUnknown }) {
+        int count = 0;
+        Track::TrackColor color = Track::FlatGray;
+        for (size_t i = 0; i < m_state.track_properties.size(); ++i) {
+          const Track::Properties &p = m_state.track_properties[i];
+          const MidiTrack &track = m_state.midi->Tracks()[i];
+          if (p.mode != mode || !track.hasNotes() || track.Hand() != hand || (user && p.is_retry_on != (retry == 1)))
+            continue;
+
+          if (count++ == 0)
+            color = p.color;
+        }
+        if (count == 0)
+          continue;
+
+        string who = (hand == HandLeft) ? "Left" : (hand == HandRight) ? "Right" : count > 1 ? "tracks" : "Track";
+        if (count > 1)
+          who = STRING(count << " " << who);
+
+        // Hidden tracks have no notes to recognize by their color
+        labels.push_back({ STRING(who << ": " << Track::ModeName(mode) << (retry ? " + Retry" : "")),
+                           mode != Track::ModePlayedButHidden, color });
+      }
+    }
+  }
+
+  if (m_note_offset != 0)
+    labels.push_back({ STRING("Octave " << showpos << m_note_offset / 12), false, Track::FlatGray });
+
+  return labels;
+}
+
+// How the song is being played, in the bottom line
+void PlayingState::drawModes(Renderer &renderer) const
+{
+  const static int SquareWidth = 16, Gap = 18;
+  const vector<ModeLabel> labels = modeLabels();
+  const int right = GetStateWidth() - Layout::ScreenMarginX;
+  const auto width = [](const ModeLabel &l, int size) {
+    return (l.has_color ? SquareWidth : 0) + TextWriter::Width(l.text, size);
+  };
+
+  int size = Layout::TimeFontSize;
+  for (; size > 10; --size) {
+    int end = Layout::ScreenMarginX - Gap;
+    for (const ModeLabel &l : labels)
+      end += Gap + width(l, size);
+    if (end <= right)
+      break;
+  }
+
+  int x = Layout::ScreenMarginX;
+  const int y = GetStateHeight() - 21;
+  for (size_t i = 0; i < labels.size(); ++i) {
+    const ModeLabel &l = labels[i];
+    const int w = width(l, size);
+
+    // The last ones matter least. Leaves room to show that there are more.
+    const int needed = (i + 1 < labels.size()) ? w + Gap + TextWriter::Width("...", size) : w;
+    if (x + needed > right) {
+      TextWriter more(x, y, renderer, false, size);
+      more << "...";
+      break;
+    }
+
+    int text_x = x;
+    if (l.has_color) {
+      renderer.ForceTexture(0);
+      renderer.SetColor(Track::ColorNoteWhite[l.color]);
+      renderer.DrawQuad(x, y + 3, 11, 11);
+      renderer.SetColor(White);
+      text_x += SquareWidth;
+    }
+    TextWriter writer(text_x, y, renderer, false, size);
+    writer << l.text;
+    x += w + Gap;
+  }
+  renderer.SetColor(White);
+}
+
 void PlayingState::drawSection(Renderer &renderer) const
 {
   const Section &section = m_state.section;
@@ -1589,13 +1691,6 @@ void PlayingState::drawSection(Renderer &renderer) const
     renderer.SetColor(114, 159, 207);
     renderer.DrawQuad(left, y - 2, width, 2);
     renderer.DrawQuad(left, y + 16, width, 2);
-
-    string text = sectionText(first, last);
-    if (!m_section_dragging)
-      text += section.repeat ? ", repeated" : ", once";
-
-    TextWriter label(m_remember_button.x + m_remember_button.w + 14, 16, renderer, false, Layout::ButtonFontSize);
-    label << text;
   }
 
   drawMeasures(renderer);

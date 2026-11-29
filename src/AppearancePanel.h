@@ -15,34 +15,50 @@
 
 class Renderer;
 
-// Light/dark, color and font controls, placed either side of the title logo
+// A button in the header, and the panel with theme, shade, color and font it opens
 class AppearancePanel {
 public:
   AppearancePanel();
 
-  // In a row at the top right, without headings
-  void SetCompact() { m_compact = true; }
+  // Where the button goes, see Header::ControlX
+  void SetPosition(int index) { m_position = index; }
 
   void Resize(int width, int height);
   void Update(const MouseInfo &mouse);
-  void Draw(Renderer &renderer) const;
 
-  // The font list covers the screen. While it's open nothing else should
-  // react to input.
+  // Only the button. The panel goes on top of everything else.
+  void Draw(Renderer &renderer) const;
+  void DrawPanel(Renderer &renderer) const;
+
+  // While the panel or the font list is open, nothing else should react to input
+  bool IsOpen() const { return m_open || m_list_open; }
+  void Close();
+
+  // From the font list back to the panel, or out of that
+  void OnEscape();
+
+  // The font list covers the screen
   bool IsFontListOpen() const { return m_list_open; }
-  void CloseFontList() { m_list_open = false; }
   void TurnPage(int delta);
   void DrawFontList(Renderer &renderer) const;
 
   const std::string &Tooltip() const { return m_tooltip; }
 
 private:
+  enum Drag { NoDrag, DragHue, DragLevel };
+
+  void UpdatePanel(const MouseInfo &mouse);
   void UpdateFontList(const MouseInfo &mouse);
   size_t PageSize() const { return m_font_rows.size(); }
   int PageCount() const;
 
+  ButtonState m_button;
+  ButtonState m_panel;
+  ButtonState m_level_bar;
+  std::vector<ButtonState> m_shades;
   ButtonState m_dark;
   ButtonState m_light;
+  ButtonState m_system;
   ButtonState m_font;
   ButtonState m_hue_bar;
   std::vector<ButtonState> m_swatches;
@@ -60,9 +76,11 @@ private:
   int m_width;
   int m_height;
   int m_page;
+  int m_position = 1;
+  bool m_open = false;
   bool m_list_open;
-  bool m_hue_dragging;
-  bool m_compact = false;
+  bool m_pressed_outside = false;
+  Drag m_drag = NoDrag;
   std::string m_tooltip;
 };
 

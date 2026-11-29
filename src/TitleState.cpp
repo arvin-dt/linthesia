@@ -128,7 +128,6 @@ void TitleState::Init() {
    m_exit_button = Layout::BottomLeft(1, GetStateHeight());
    m_continue_button = Layout::BottomRight(0, GetStateWidth(), GetStateHeight());
 
-   m_appearance.SetCompact();
    m_profile.SetCompact();
    m_appearance.Resize(GetStateWidth(), GetStateHeight());
    m_profile.Resize(GetStateWidth(), GetStateHeight());
@@ -234,6 +233,7 @@ void TitleState::Update() {
 
   if (MyMusic::HasDrops()) {
     m_profile.Close();
+    m_appearance.Close();
 
     if (m_state.midi_out)
       m_state.midi_out->Reset();
@@ -246,11 +246,12 @@ void TitleState::Update() {
     m_state.base_volume = VolumeSlider::Load();
 
   m_fullscreen.PlaceInHeader(GetStateWidth());
-  if (!m_profile.IsOpen() && !m_appearance.IsFontListOpen())
+  if (!m_profile.IsOpen() && !m_appearance.IsOpen())
     m_fullscreen.Update(mouse);
   m_home_button.Update(mouse);
   if (IsKeyPressed(KeyHome) || m_home_button.Hit()) {
     m_profile.Close();
+    m_appearance.Close();
 
     if (m_state.midi_out)
       m_state.midi_out->Reset();
@@ -260,7 +261,8 @@ void TitleState::Update() {
   }
 
   const bool profile_was_open = m_profile.IsOpen();
-  m_profile.Update(mouse);
+  if (!m_appearance.IsOpen())
+    m_profile.Update(mouse);
 
   if (m_profile.IsOpen() || profile_was_open) {
 
@@ -278,17 +280,20 @@ void TitleState::Update() {
     return;
   }
 
-  const bool list_was_open = m_appearance.IsFontListOpen();
+  const bool list_was_open = m_appearance.IsOpen();
   m_appearance.Update(mouse);
 
-  if (m_appearance.IsFontListOpen() || list_was_open) {
+  if (m_appearance.IsOpen() || list_was_open) {
 
     if (!list_was_open && m_state.midi_out) {
       m_state.midi_out->Reset();
       m_output_tile->TurnOffPreview();
     }
 
-    if (IsKeyPressed(KeyEscape)) m_appearance.CloseFontList();
+    // It shows its own
+    m_tooltip = "";
+
+    if (IsKeyPressed(KeyEscape)) m_appearance.OnEscape();
     if (IsKeyPressed(KeyLeft)) m_appearance.TurnPage(-1);
     if (IsKeyPressed(KeyRight)) m_appearance.TurnPage(1);
     return;
@@ -610,4 +615,6 @@ void TitleState::Draw(Renderer &renderer) const {
   const int tooltip_font_size = (compress_width ? Layout::ButtonFontSize : Layout::TitleFontSize);
   Layout::DrawFitted(renderer, m_tooltip, m_exit_button.x + m_exit_button.w + 12, m_continue_button.x - 12,
                      GetStateHeight() - Layout::ScreenMarginY/2, tooltip_font_size);
+
+  m_appearance.DrawPanel(renderer);
 }

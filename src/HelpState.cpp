@@ -38,7 +38,8 @@ static const vector<HelpTopic> &Topics() {
                      "The Q and number rows are the keys of a piano." },
       { "Choose tracks", "Decide who plays each track, or hand, then press Play Song." },
       { "Play", "Press each key when its note reaches the keyboard. Afterwards you see your grade, "
-                "your timing and the wrong notes." } } },
+                "your timing and the wrong notes." },
+      { "Bottom line", "While playing, shows how each hand or track is played, next to the color of its notes." } } },
 
     { "Tracks", {
       { "You Play", "You play this track, and the song doesn't wait for you." },
@@ -105,8 +106,10 @@ static const vector<HelpTopic> &Topics() {
       { "Practice time", "Leaves out pauses, and anything after a minute without pressing a key." } } },
 
     { "Looks", {
-      { "Theme, color", "Choose dark or light, and one of the colors. Drag on the rainbow for any other color." },
-      { "Font, size", "The button with the name of the font opens the list of fonts. The size is at its top right." },
+      { "Theme, color", "The Theme button at the top right has dark, light, and auto to be like the desktop. "
+                        "Drag on the rainbow for any color." },
+      { "Lightness", "Also there: pick a shade from black to white, or drag the slider. Dark and light each keep their own." },
+      { "Font, size", "Also there. The button with the name of the font opens the list of fonts. The size is at its top right." },
       { "Full screen", "Press F11, or the button with four corners." },
       { "Volume", "Drag the slider when choosing tracks, or while playing." } } },
 

@@ -30,9 +30,6 @@ struct SongStatistics {
     total_notes_user_pressed(0),
     longest_combo(0),
     score(0),
-    left_score(0),
-    right_score(0),
-    best_streak(0),
     saved(false) {
   }
 
@@ -48,15 +45,6 @@ struct SongStatistics {
 
   int longest_combo;
   double score;
-
-  // What each hand added to it, and the moments played right in a row (see Streak)
-  double left_score, right_score;
-  int best_streak;
-
-  // In whole points, where the hands add up to the score
-  int Points() const { return static_cast<int>(score); }
-  int LeftPoints() const { return static_cast<int>(left_score); }
-  int RightPoints() const { return Points() - LeftPoints(); }
 
   // Detailed results of the attempt, and whether they were saved
   Attempt attempt;

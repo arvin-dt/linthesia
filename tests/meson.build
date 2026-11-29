@@ -18,7 +18,7 @@ game = static_library('game-for-tests', game_sources, config,
 # Tests look inside of the game. Not all of them use all of the harness.
 test_flags = test_args + ['-fno-access-control', '-Wno-unused-function', '-Wno-unused-variable']
 
-foreach name : ['tape', 'sections', 'library', 'freeplay', 'split', 'streak', 'help', 'alsa_metronome', 'alsa_input']
+foreach name : ['tape', 'sections', 'library', 'freeplay', 'split', 'help', 'alsa_metronome', 'alsa_input']
   program = executable('test-' + name, name + '.cpp', config,
                        cpp_args: test_flags,
                        dependencies: dependencies,

@@ -535,12 +535,6 @@ void TrackSelectionState::Draw(Renderer &renderer) const {
                     TextWriter::Width(volume_text, 14), 17, renderer, false, 14);
   volume << volume_text;
 
-  int song_size = Layout::TitleFontSize;
-  const string song = Layout::Fit(m_state.song_title, GetStateWidth() - 2*Layout::ScreenMarginX - FullscreenButton::Width - 12,
-                                  song_size, 14);
-  TextWriter song_title(Layout::ScreenMarginX, Layout::ScreenMarginY - song_size - 10, renderer, false, song_size);
-  song_title << song;
-
   TextWriter apply(Layout::ScreenMarginX, ApplyTitleY, renderer, false, Layout::TitleFontSize);
   apply << "Apply to all tracks";
   Layout::DrawHorizontalRule(renderer, GetStateWidth(), Layout::ScreenMarginY);
@@ -571,8 +565,7 @@ void TrackSelectionState::Draw(Renderer &renderer) const {
   // Write our page count on the screen
   // Centered between the two buttons, and as large as fits there
   const int text_width = GetStateWidth() - 2 * (Layout::ScreenMarginX + Layout::BottomButtonWidth + 12);
-  // With one page there's nothing to turn to
-  const string page_text = m_page_count <= 1 ? "" : STRING("Page " << (m_current_page+1) << " of " <<
+  const string page_text = STRING("Page " << (m_current_page+1) << " of " <<
                                   m_page_count << " (arrow keys change page)");
 
   int page_size = Layout::ButtonFontSize;

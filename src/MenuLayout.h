@@ -73,14 +73,6 @@ namespace Layout {
   // Text drawn as large as fits there, up to a size
   void DrawFitted(Renderer &renderer, const std::string &text, int left, int right, int middle_y, int size);
 
-  // Text in a box, at the top of where the notes fall. They look
-  // the same in every theme, so the box is what makes it readable.
-  const static int LabelPadding = 8;
-  void DrawLabel(Renderer &renderer, const std::string &text, int x, int text_y, int size);
-
-  // Makes the size smaller, down to a smallest one, and then the text shorter
-  std::string Fit(const std::string &text, int width, int &size, int smallest = 10);
-
   // Only the background of a button
   void DrawButtonBox(Renderer &renderer, const ButtonState &button, bool selected = false, bool enabled = true);
 

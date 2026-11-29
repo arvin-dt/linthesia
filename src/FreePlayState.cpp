@@ -36,6 +36,7 @@ const static int SplitHandleHeight = 20;
 const static microseconds_t EarlyWindow = 150000;
 
 const static microseconds_t EndWindow = 500000;
+const static microseconds_t DoubleClickTime = 400000;
 
 Tape FreePlayState::s_tape;
 vector<Tape> FreePlayState::s_undo;
@@ -143,7 +144,7 @@ void FreePlayState::LoadSplit() {
 
     const int note = g_key_file_get_integer(file, SplitGroup, "note", nullptr);
     if (note > 0 && note < 128)
-      m_split = note;
+      m_split = m_new_split = note;
   }
   g_key_file_free(file);
 }
@@ -152,7 +153,7 @@ void FreePlayState::SaveSplit() {
   GKeyFile *file = g_key_file_new();
   if (ProfileSettings::ReadOwn(file, SplitFile)) {
     g_key_file_set_boolean(file, SplitGroup, "on", m_split_on);
-    g_key_file_set_integer(file, SplitGroup, "note", m_split);
+    g_key_file_set_integer(file, SplitGroup, "note", m_new_split);
     ProfileSettings::WriteOwn(file, SplitFile);
   }
   g_key_file_free(file);
@@ -165,32 +166,150 @@ void FreePlayState::UpdateSplit() {
   m_split_handle.Update(Mouse());
   m_split_button.Update(Mouse());
 
-  const bool was_on = m_split_on;
-  const int old_note = m_split;
+  // Started or ended by a key, or by itself
+  if (m_split_dragging && m_split_recording != IsRecording()) {
+    m_split_dragging = false;
+    SaveSplit();
+  }
 
-  if (m_split_button.hit && !m_split_dragging)
+  if (m_split_button.hit && !m_split_dragging) {
     m_split_on = !m_split_on;
 
-  if (m_split_on && m_split_handle.hovering && Mouse().newPress.left)
-    m_split_dragging = true;
-
-  if (m_split_dragging) {
-    const int note = m_keyboard->NoteAt(Layout::ScreenMarginX, 0, Mouse().x, top);
-    if (note > 0)
-      m_split = note;
-  }
-
-  // What was saved has other hands
-  if (was_on != m_split_on || old_note != m_split) {
+    // What was saved has other hands
     s_saved = s_tape.Notes().empty();
     UpdateShownNotes();
+    SaveSplit();
   }
 
-  const bool dropped = (m_split_dragging && !Mouse().held.left);
-  if (dropped)
+  if (m_split_on && m_split_handle.hovering && Mouse().newPress.left) {
+    m_split_dragging = true;
+    m_split_moved = m_split_remembered = false;
+    m_split_recording = IsRecording();
+    m_split_drag_x = Mouse().x;
+    m_split_from = HasSelection() ? m_selection_start : 0;
+    m_split_to = HasSelection() ? m_selection_end : Tape::Forever;
+  }
+
+  if (!m_split_dragging)
+    return;
+
+  // A click changes nothing
+  m_split_moved |= (abs(Mouse().x - m_split_drag_x) > 4);
+  if (m_split_moved) {
+    const int note = m_keyboard->NoteAt(Layout::ScreenMarginX, 0, Mouse().x, top);
+    if (note > 0 && note != m_split)
+      MoveSplit(note);
+  }
+
+  if (!Mouse().held.left) {
     m_split_dragging = false;
-  if (dropped || was_on != m_split_on)
     SaveSplit();
+  }
+}
+
+// To where it is on the tape. Once moved in a recording, it stays there.
+void FreePlayState::FollowSplit() {
+  if (m_split_dragging || (IsRecording() && !m_recorded_splits.empty()))
+    return;
+  m_split = s_tape.SplitAt(IsRecording() ? RecordTime() : m_position, m_new_split);
+}
+
+void FreePlayState::MoveSplit(int note) {
+  m_split = note;
+
+  // From now on
+  if (IsRecording()) {
+    m_recorded_splits[RecordTime()] = note;
+    if (s_tape.Empty() && m_recorded.empty())
+      m_new_split = note;
+    return;
+  }
+
+  if (m_split_to == Tape::Forever)
+    m_new_split = note;
+  if (s_tape.Empty())
+    return;
+
+  // Where it can be seen
+  if (m_position < m_split_from || m_position >= m_split_to)
+    Seek(m_split_from);
+
+  // All of the drag is undone at once
+  if (!m_split_remembered)
+    Remember();
+  m_split_remembered = true;
+
+  s_tape.SetSplit(m_split_from, m_split_to, note);
+  s_saved = s_tape.Notes().empty();
+  UpdateShownNotes();
+}
+
+// By a semitone, as far as the keyboard goes
+void FreePlayState::NudgeSplit(int step) {
+  const int x = Layout::ScreenMarginX;
+  const int edge = m_keyboard->KeyLeft(x, m_split);
+  const bool fits = step < 0 ? m_split > 1 && edge > m_keyboard->KeyLeft(x, 0) :
+                    m_keyboard->KeyLeft(x, m_split + 1) < m_keyboard->KeyLeft(x, 128);
+  if (!m_split_on || m_split_dragging || !fits)
+    return;
+
+  m_split_from = HasSelection() ? m_selection_start : 0;
+  m_split_to = HasSelection() ? m_selection_end : Tape::Forever;
+
+  // Many in a row are undone at once
+  const bool same = (m_nudged && m_nudge_from == m_split_from && m_nudge_to == m_split_to);
+  m_split_remembered = same;
+  const bool on_tape = (!IsRecording() && !s_tape.Empty());
+  MoveSplit(m_split + step);
+
+  if (on_tape) {
+    m_nudged = true;
+    m_nudge_from = m_split_from;
+    m_nudge_to = m_split_to;
+    m_message = HasSelection() ? "Moved the split of the selected part" : "Moved the split of the whole tape";
+  }
+  SaveSplit();
+}
+
+// A right click on a falling note, or a double click or tap, gives it to the other hand
+void FreePlayState::UpdateHands() {
+  const bool left = Mouse().newPress.left, right = Mouse().newPress.right;
+  if (!left && !right)
+    return;
+
+  // Only the click right before can be the first of two
+  const TranslatedNote first = m_clicked;
+  const bool in_time = (m_since_click < DoubleClickTime);
+  m_since_click = DoubleClickTime;
+
+  m_back.Update(Mouse());
+  if (IsRecording() || m_split_dragging || m_back.hovering || m_split_button.hovering ||
+      m_home_button.Hovering() || m_fullscreen.Hovering())
+    return;
+
+  const TranslatedNote *note = m_keyboard->FallingNoteAt(Layout::ScreenMarginX, 0, m_shown, m_show_duration,
+                                                         m_position, Mouse().x, Mouse().y);
+  if (!note)
+    return;
+
+  // It may have moved meanwhile, but has to be the same
+  if (!right && !(in_time && first.start == note->start && first.end == note->end && first.note_id == note->note_id)) {
+    m_clicked = *note;
+    m_since_click = 0;
+    return;
+  }
+
+  if (!m_split_on) {
+    m_message = "Turn on Split to change hands";
+    return;
+  }
+
+  Remember();
+  s_tape.SwapHand(note->start, note->end, note->note_id);
+  m_message = "Moved " + MidiEvent::NoteName(note->note_id) + " to the " + (note->track_id == 1 ? "right hand" : "left hand");
+
+  // Also the note itself
+  UpdateShownNotes();
 }
 
 microseconds_t FreePlayState::TimeAt(int x) const {
@@ -238,7 +357,7 @@ void FreePlayState::NotePressed(int note, int velocity) {
   NoteReleased(note);
   const microseconds_t start = max(m_position, m_count_end);
   m_open[note] = m_recorded.size();
-  m_recorded.push_back({ start, start, note, velocity });
+  m_recorded.push_back({ start, start, note, velocity, note < m_split });
 }
 
 // Only ends the recorded note
@@ -359,7 +478,7 @@ void FreePlayState::PlayTape(microseconds_t from, microseconds_t to) {
       continue;
 
     Write(0x90, n.note, VolumeSlider::Velocity(n.velocity, m_state.base_volume));
-    m_keyboard->SetKeyActive(MidiEvent::NoteName(n.note), true, HandColor(n.note));
+    m_keyboard->SetKeyActive(MidiEvent::NoteName(n.note), true, HandColor(n));
     m_sounding[n.note] = n.end;
   }
 }
@@ -367,6 +486,7 @@ void FreePlayState::PlayTape(microseconds_t from, microseconds_t to) {
 void FreePlayState::Advance(microseconds_t delta) {
   const microseconds_t from = m_position;
   m_since_end += delta;
+  m_since_click += delta;
 
   switch (m_mode) {
   case Stopped:
@@ -428,6 +548,7 @@ void FreePlayState::Record() {
 
   m_message = "";
   m_recorded.clear();
+  m_recorded_splits.clear();
   m_open.clear();
   m_record_start = m_count_end = m_position;
   m_record_end = HasSelection() ? m_selection_end : 0;
@@ -484,6 +605,12 @@ void FreePlayState::Stop() {
   }
 
   Remember();
+  if (!s_tape.HasSplit())
+    s_tape.MoveSplit(0, Tape::Forever, m_new_split);
+  for (auto i = m_recorded_splits.begin(); i != m_recorded_splits.end() && i->first < end; ++i) {
+    const auto next = std::next(i);
+    s_tape.MoveSplit(i->first, next == m_recorded_splits.end() ? end : min(end, next->first), i->second);
+  }
   s_tape.Overwrite(m_record_start, end, notes);
   m_position = end;
   UpdateShownNotes();
@@ -515,6 +642,7 @@ void FreePlayState::Seek(microseconds_t position) {
 }
 
 void FreePlayState::Remember() {
+  m_nudged = false;
   s_undo.push_back(s_tape);
   if (s_undo.size() > MaxUndo)
     s_undo.erase(s_undo.begin());
@@ -523,6 +651,7 @@ void FreePlayState::Remember() {
 
 void FreePlayState::Undo() {
   Stop();
+  m_nudged = false;
   if (s_undo.empty())
     return;
 
@@ -638,7 +767,7 @@ void FreePlayState::SaveNamed() {
     return;
   }
 
-  if (folder.empty() || !s_tape.Save(path, m_metronome.bpm, m_metronome.beats, m_split_on ? m_split : 0)) {
+  if (folder.empty() || !s_tape.Save(path, m_metronome.bpm, m_metronome.beats, m_split_on)) {
     m_name_error = "It couldn't be saved.";
     return;
   }
@@ -687,7 +816,7 @@ void FreePlayState::UpdateShownNotes() {
     t.start = n.start;
     t.end = n.end;
     t.note_id = n.note;
-    t.track_id = IsLeft(n.note) ? 1 : 0;
+    t.track_id = IsLeft(n) ? 1 : 0;
     t.channel = 0;
     t.velocity = n.velocity;
     t.state = t.retry_state = AutoPlayed;
@@ -818,6 +947,9 @@ void FreePlayState::UpdateButtons() {
   if (IsKeyPressed(KeyGreater)) m_note_offset = min(48, m_note_offset + 12);
   if (IsKeyPressed(KeyLess)) m_note_offset = max(-48, m_note_offset - 12);
 
+  if (IsKeyPressed(KeySectionStart)) NudgeSplit(-1);
+  if (IsKeyPressed(KeySectionEnd)) NudgeSplit(1);
+
   if (IsKeyPressed(KeyVolumeUp)) VolumeSlider::Change(m_state.base_volume, 1);
   if (IsKeyPressed(KeyVolumeDown)) VolumeSlider::Change(m_state.base_volume, -1);
 }
@@ -831,6 +963,7 @@ void FreePlayState::Update() {
   if (!m_first_update)
     Advance(chrono::duration_cast<chrono::microseconds>(now - m_last_update).count());
   m_last_update = now;
+  FollowSplit();
   Listen();
   if (!m_naming)
     UpdatePointers();
@@ -858,6 +991,7 @@ void FreePlayState::Update() {
   }
 
   UpdateSplit();
+  UpdateHands();
   UpdateTapeBar();
   UpdateButtons();
 
@@ -977,7 +1111,7 @@ void FreePlayState::Draw(Renderer &renderer) const {
 
   for (const TapeNote &n : s_tape.Notes()) {
     const int x = XAt(n.start);
-    const SDL_Color c = Track::ColorNoteWhite[HandColor(n.note)];
+    const SDL_Color c = Track::ColorNoteWhite[HandColor(n)];
     renderer.SetColor(c.r, c.g, c.b, 0xB0);
     const int y = m_bar.y + m_bar.h - 2 - (n.note * (m_bar.h - 3)) / 127;
     renderer.DrawQuad(x, y, max(1, XAt(n.end) - x), 2);

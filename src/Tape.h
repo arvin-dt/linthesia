@@ -7,6 +7,8 @@
 #ifndef __TAPE_H
 #define __TAPE_H
 
+#include <limits>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -15,6 +17,7 @@
 struct TapeNote {
   microseconds_t start, end;
   int note, velocity;
+  bool left = false;  // the hand
 };
 
 // What was played in Free Play
@@ -33,12 +36,26 @@ public:
   // The tape ends there
   void EraseFrom(microseconds_t from);
 
+  // Where the hands are split (the lowest note of the right one) can change
+  bool HasSplit() const { return !m_splits.empty(); }
+  int SplitAt(microseconds_t time, int otherwise) const;
+
+  // Between two times. Up to the end of the tape, it also goes on after it.
+  // SetSplit gives the notes to the hands again, MoveSplit leaves them alone.
+  const static microseconds_t Forever;
+  void SetSplit(microseconds_t from, microseconds_t to, int note);
+  void MoveSplit(microseconds_t from, microseconds_t to, int note);
+
+  // Gives one note to the other hand
+  bool SwapHand(microseconds_t start, microseconds_t end, int note);
+
   // As a file with one track, or one for each hand if both play.
-  // Split is the lowest note of the right hand. Never replaces a file.
-  bool Save(const std::string &path, int bpm, int beats, int split = 0) const;
+  // Never replaces a file.
+  bool Save(const std::string &path, int bpm, int beats, bool hands = false) const;
 
 private:
   std::vector<TapeNote> m_notes;  // by start
+  std::map<microseconds_t, int> m_splits;  // from when -> note
   microseconds_t m_length = 0;
 };
 

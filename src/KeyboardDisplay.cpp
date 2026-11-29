@@ -160,12 +160,10 @@ void KeyboardDisplay::Draw(Renderer &renderer, const Tga *key_tex[3], const Tga 
   // for the note blocks themselves.  This is to avoid shadows being drawn
   // on top of notes.
   renderer.SetColor(Renderer::ToColor(255, 255, 255));
-  DrawNotePass(renderer, note_tex[0], note_tex[1], white_width, white_space, black_width,
-               black_offset, x + x_offset, y, y_offset, final_width, y_roll_under, notes, show_duration,
+  DrawNotePass(renderer, note_tex[0], note_tex[1], x + x_offset, y, notes, show_duration,
                current_time, track_properties);
 
-  DrawNotePass(renderer, note_tex[2], note_tex[3], white_width, white_space, black_width,
-               black_offset, x + x_offset, y, y_offset, final_width, y_roll_under, notes, show_duration,
+  DrawNotePass(renderer, note_tex[2], note_tex[3], x + x_offset, y, notes, show_duration,
                current_time, track_properties);
 
   const int ActualKeyboardWidth = white_width*white_key_count + white_space*(white_key_count-1);
@@ -462,11 +460,8 @@ void KeyboardDisplay::DrawNote(Renderer &renderer, const Tga *tex, const NoteTex
 }
 
 
-void KeyboardDisplay::DrawNotePass(Renderer &renderer, const Tga *tex_white, const Tga *tex_black, int white_width,
-                                   int key_space, int black_width, int black_offset, int x_offset, int y,
-                                   int y_offset, int final_width, int y_roll_under, const TranslatedNoteSet &notes,
-                                   microseconds_t show_duration, microseconds_t current_time,
-                                   const vector<Track::Properties> &track_properties) const {
+bool KeyboardDisplay::GetNoteBox(const TranslatedNote &note, const KeySizes &sizes, int x_offset, int y,
+                                 microseconds_t show_duration, microseconds_t current_time, NoteBox &box) const {
 
   // Shiny music domain knowledge
   const static unsigned int NotesPerOctave = 12;
@@ -484,6 +479,99 @@ void KeyboardDisplay::DrawNotePass(Renderer &renderer, const Tga *tex_white, con
 
   const static int MinNoteHeight = 3;
 
+  const int y_roll_under = sizes.white_height*3/4;
+  const int final_width = (sizes.white_width + sizes.white_space) * m_keyboard.GetWhiteKeyCount();
+
+  const int octave = (note.note_id / NotesPerOctave) - m_keyboard.GetStartingOctave();
+  const int octave_base = note.note_id % NotesPerOctave;
+  const int stack_offset = NoteToWhiteNoteOffset[octave_base];
+  const bool is_black = IsBlackNote[octave_base];
+
+  const int octave_offset = (octave - 1) * WhiteNotesPerOctave;
+  const int inner_octave_offset = (octave_base + stack_offset);
+  const int generalized_black_offset = (is_black?sizes.black_offset:0);
+
+  const double scaling_factor = static_cast<double>(sizes.y_offset) / static_cast<double>(show_duration);
+
+  const long long roll_under = static_cast<int>(y_roll_under / scaling_factor);
+  const long long adjusted_start = max(note.start - current_time, -roll_under);
+  const long long adjusted_end   = max(note.end   - current_time, 0LL);
+
+  if (adjusted_end < adjusted_start)
+    return false;
+
+  // Convert our times to pixel coordinates
+  const int y_end   = y - static_cast<int>(adjusted_start * scaling_factor) + sizes.y_offset;
+  const int y_start = y - static_cast<int>(adjusted_end   * scaling_factor) + sizes.y_offset;
+
+  const int start_x = (octave_offset + inner_octave_offset + keyboard_type_offset) * (sizes.white_width + sizes.white_space)
+    + generalized_black_offset + x_offset;
+
+  const int left = start_x - 1;
+  const int top = y_start;
+  const int width = (is_black ? sizes.black_width : sizes.white_width) + 2;
+  if ((start_x < x_offset) || (left + width > final_width + x_offset ))
+    return false;
+  int height = y_end - y_start;
+
+  // Force a note to be a minimum height at all times
+  // except when scrolling off underneath the keyboard and
+  // coming in from the top of the screen.
+  const bool hitting_bottom = (adjusted_start + current_time != note.start);
+  const bool hitting_top    = (adjusted_end   + current_time != note.end);
+
+  if (!hitting_bottom && !hitting_top) {
+    while ( (height) < MinNoteHeight) height++;
+  }
+
+  box = { left, top, width, height, is_black };
+  return true;
+}
+
+// The last one drawn is on top, and black ones are drawn after white ones
+const TranslatedNote *KeyboardDisplay::FallingNoteAt(int x, int y, const TranslatedNoteSet &notes,
+                                                     microseconds_t show_duration, microseconds_t current_time,
+                                                     int point_x, int point_y) const {
+  // Short notes are hard to hit
+  const static int MinHitHeight = 10;
+
+  // Those under the keys can't be seen
+  if (point_y < y || point_y >= KeysTop(y))
+    return 0;
+
+  const KeySizes sizes = GetKeySizes();
+  const TranslatedNote *found = 0;
+  bool found_exact = false, found_black = false;
+  for (const TranslatedNote &note : notes) {
+    if (note.start > current_time + show_duration)
+      break;
+
+    NoteBox box;
+    if (!GetNoteBox(note, sizes, x + sizes.x_offset, y, show_duration, current_time, box))
+      continue;
+
+    const int around = max(0, MinHitHeight - box.h) / 2;
+    if (point_x < box.x || point_x >= box.x + box.w || point_y < box.y - around || point_y >= box.y + box.h + around)
+      continue;
+
+    const bool exact = (point_y >= box.y && point_y < box.y + box.h);
+    if (found && (found_exact != exact ? found_exact : found_black && !box.black))
+      continue;
+
+    found = &note;
+    found_exact = exact;
+    found_black = box.black;
+  }
+  return found;
+}
+
+void KeyboardDisplay::DrawNotePass(Renderer &renderer, const Tga *tex_white, const Tga *tex_black,
+                                   int x_offset, int y, const TranslatedNoteSet &notes, microseconds_t show_duration,
+                                   microseconds_t current_time,
+                                   const vector<Track::Properties> &track_properties) const {
+
+  const KeySizes sizes = GetKeySizes();
+
   bool drawing_black = false;
   for (int toggle = 0; toggle < 2; ++toggle) {
 
@@ -497,56 +585,15 @@ void KeyboardDisplay::DrawNotePass(Renderer &renderer, const Tga *tex_white, con
       if (mode == Track::ModeNotPlayed || mode == Track::ModePlayedButHidden)
         continue;
 
-      const int octave = (i->note_id / NotesPerOctave) - m_keyboard.GetStartingOctave();
-      const int octave_base = i->note_id % NotesPerOctave;
-      const int stack_offset = NoteToWhiteNoteOffset[octave_base];
-      const bool is_black = IsBlackNote[octave_base];
-
-      if (drawing_black != is_black)
+      NoteBox box;
+      if (!GetNoteBox(*i, sizes, x_offset, y, show_duration, current_time, box) || drawing_black != box.black)
         continue;
-
-      const int octave_offset = (octave - 1) * WhiteNotesPerOctave;
-      const int inner_octave_offset = (octave_base + stack_offset);
-      const int generalized_black_offset = (is_black?black_offset:0);
-
-      const double scaling_factor = static_cast<double>(y_offset) / static_cast<double>(show_duration);
-
-      const long long roll_under = static_cast<int>(y_roll_under / scaling_factor);
-      const long long adjusted_start = max(i->start - current_time, -roll_under);
-      const long long adjusted_end   = max(i->end   - current_time, 0LL);
-
-      if (adjusted_end < adjusted_start)
-        continue;
-
-      // Convert our times to pixel coordinates
-      const int y_end   = y - static_cast<int>(adjusted_start * scaling_factor) + y_offset;
-      const int y_start = y - static_cast<int>(adjusted_end   * scaling_factor) + y_offset;
-
-      const int start_x = (octave_offset + inner_octave_offset + keyboard_type_offset) * (white_width + key_space)
-        + generalized_black_offset + x_offset;
-
-      const int left = start_x - 1;
-      const int top = y_start;
-      const int width = (is_black ? black_width : white_width) + 2;
-      if ((start_x < x_offset) || (left + width > final_width + x_offset ))
-        continue;
-      int height = y_end - y_start;
-
-      // Force a note to be a minimum height at all times
-      // except when scrolling off underneath the keyboard and
-      // coming in from the top of the screen.
-      const bool hitting_bottom = (adjusted_start + current_time != i->start);
-      const bool hitting_top    = (adjusted_end   + current_time != i->end);
-
-      if (!hitting_bottom && !hitting_top) {
-        while ( (height) < MinNoteHeight) height++;
-      }
 
       const Track::TrackColor color = track_properties[i->track_id].color;
       const int &brush_id = (((i->state == UserMissed) || (i->retry_state == UserMissed)) ? Track::MissedNote : color);
 
       DrawNote(renderer, (drawing_black ? tex_black : tex_white),
-               (drawing_black ? BlackNoteDimensions : WhiteNoteDimensions), left, top, width, height, brush_id);
+               (drawing_black ? BlackNoteDimensions : WhiteNoteDimensions), box.x, box.y, box.w, box.h, brush_id);
 
       //const SDL_Color text_color (Renderer::ToColor(0x90,0x90,0x90));
       //TextWriter note_text(left + 3, y + height - 20, renderer, false, 11);

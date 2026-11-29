@@ -15,6 +15,8 @@
 
 using namespace std;
 
+const microseconds_t Tape::Forever = numeric_limits<microseconds_t>::max();
+
 void Tape::EraseBetween(microseconds_t from, microseconds_t to) {
   vector<TapeNote> kept;
   for (TapeNote n : m_notes) {
@@ -32,6 +34,9 @@ void Tape::EraseBetween(microseconds_t from, microseconds_t to) {
 void Tape::EraseFrom(microseconds_t from) {
   EraseBetween(from, m_length + 1);
   m_length = min(m_length, max<microseconds_t>(0, from));
+
+  // The split at the end goes on
+  m_splits.erase(m_length > 0 ? m_splits.lower_bound(m_length) : m_splits.begin(), m_splits.end());
 }
 
 void Tape::Overwrite(microseconds_t from, microseconds_t to, const vector<TapeNote> &notes) {
@@ -40,6 +45,44 @@ void Tape::Overwrite(microseconds_t from, microseconds_t to, const vector<TapeNo
   stable_sort(m_notes.begin(), m_notes.end(),
               [](const TapeNote &a, const TapeNote &b) { return a.start < b.start; });
   m_length = max(m_length, to);
+}
+
+int Tape::SplitAt(microseconds_t time, int otherwise) const {
+  auto i = m_splits.upper_bound(time);
+  return i == m_splits.begin() ? otherwise : (--i)->second;
+}
+
+void Tape::MoveSplit(microseconds_t from, microseconds_t to, int note) {
+  if (from >= to)
+    return;
+
+  if (to < m_length) {
+    const int after = SplitAt(to, -1);
+    if (after >= 0)
+      m_splits[to] = after;
+  }
+  else
+    to = Forever;
+
+  m_splits.erase(m_splits.lower_bound(from), m_splits.lower_bound(to));
+  m_splits[from] = note;
+}
+
+void Tape::SetSplit(microseconds_t from, microseconds_t to, int note) {
+  MoveSplit(from, to, note);
+  for (TapeNote &n : m_notes)
+    if (n.start >= from && n.start < to)
+      n.left = (n.note < note);
+}
+
+bool Tape::SwapHand(microseconds_t start, microseconds_t end, int note) {
+  for (TapeNote &n : m_notes) {
+    if (n.start == start && n.end == end && n.note == note) {
+      n.left = !n.left;
+      return true;
+    }
+  }
+  return false;
 }
 
 static void Number(string &out, unsigned long value, int bytes) {
@@ -62,14 +105,10 @@ static void Name(string &out, const string &name) {
   out += name;
 }
 
-// The notes from one up to (but without) another
-static void WriteNotes(string &out, const vector<TapeNote> &notes, int from, int to, unsigned long tempo) {
+static void WriteNotes(string &out, const vector<TapeNote> &notes, unsigned long tempo) {
   struct Event { unsigned long pulse; bool on; TapeNote note; };
   vector<Event> events;
   for (const TapeNote &n : notes) {
-    if (n.note < from || n.note >= to)
-      continue;
-
     const unsigned long on = static_cast<unsigned long>(n.start * PulsesPerBeat / static_cast<long long>(tempo));
     const unsigned long off = static_cast<unsigned long>(n.end * PulsesPerBeat / static_cast<long long>(tempo));
     events.push_back({ on, true, n });
@@ -94,12 +133,12 @@ static void WriteNotes(string &out, const vector<TapeNote> &notes, int from, int
   }
 }
 
-bool Tape::Save(const string &path, int bpm, int beats, int split) const {
+bool Tape::Save(const string &path, int bpm, int beats, bool hands) const {
   const unsigned long tempo = 60000000 / bpm;
 
-  bool left = false, right = false;
+  vector<TapeNote> left, right;
   for (const TapeNote &n : m_notes)
-    (n.note < split ? left : right) = true;
+    (n.left ? left : right).push_back(n);
 
   // Tempo and time signature, before everything else
   vector<string> tracks(1, string("\x00\xFF\x51\x03", 4));
@@ -108,15 +147,15 @@ bool Tape::Save(const string &path, int bpm, int beats, int split) const {
   Number(tracks[0], beats, 1);
   tracks[0] += string("\x02\x18\x08", 3);
 
-  if (left && right) {
+  if (hands && !left.empty() && !right.empty()) {
     tracks.resize(3);
     Name(tracks[1], "Right Hand");
-    WriteNotes(tracks[1], m_notes, split, 128, tempo);
+    WriteNotes(tracks[1], right, tempo);
     Name(tracks[2], "Left Hand");
-    WriteNotes(tracks[2], m_notes, 0, split, tempo);
+    WriteNotes(tracks[2], left, tempo);
   }
   else
-    WriteNotes(tracks[0], m_notes, 0, 128, tempo);
+    WriteNotes(tracks[0], m_notes, tempo);
 
   string file = "MThd";
   Number(file, 6, 4);

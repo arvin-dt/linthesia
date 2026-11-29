@@ -79,10 +79,14 @@ static const vector<HelpTopic> &Topics() {
                  "While waiting for it to start, Space cancels it. Esc ends it, like Enter." },
       { "Play", "Space plays or pauses the tape, when not recording. Rewind goes to the start, Page Up and Down move 5 seconds, and a click on the tape goes there." },
       { "Part", "Drag over the tape to select a part. Play, Record and Erase then only use that part. Right click to deselect." },
-      { "Split", "Drag the handle above the keys to where the hands meet. The left one is orange, and Save makes a track "
-                 "for each. It can be moved after recording. The button at the top turns it off." },
+      { "Split", "Drag the handle above the keys to where the hands meet, or use F2 and F3. The left hand is orange, and Save "
+                 "makes a track for each. The button at the top turns it off, without forgetting the hands." },
+      { "Shifting split", "While recording, moving it counts from then on. Otherwise it changes the selected part, or the whole tape "
+                          "if there's none. It follows the tape, also when a part is recorded again." },
+      { "Crossed hands", "Right click or double click (or tap) a falling note, when not recording, to give it to the other hand. "
+                         "Moving the split there later sorts its notes again." },
       { "Erase", "Erase rest ends the tape at the marker, Erase part leaves silence, and Clear tape removes everything. "
-                 "Undo takes back each of these, and recordings." },
+                 "Undo takes back each of these, recordings, and changes of hands." },
       { "Save", "Asks for a name, and adds a MIDI file to My Music, in Recordings. Practice, in its place, then opens it "
                 "like any song, with sections to repeat. The tape stays until you close the game." },
       { "Metronome", "Left and Right change its tempo, and the button beside it the beats of a bar. It keeps the beat in the background." },
@@ -121,7 +125,7 @@ static const vector<HelpTopic> &Topics() {
       { "Left, Right", "Slower or faster, while playing. In Free Play, the metronome. In lists, they turn the page." },
       { "Up, Down", "Show less or more of the song at once." },
       { "Page Up, Down", "Go back or forward 5 seconds." },
-      { "F2, F3", "Start or end a section at the bar being played." },
+      { "F2, F3", "Start or end a section at the bar being played. In Free Play, move the split a key down or up." },
       { "F4, F5", "Repeat the section or play it once, and go back to the whole song." },
       { "Enter", "Start the section again. In Free Play, start or end recording." },
       { ", and .", "Move what you play an octave down or up." },

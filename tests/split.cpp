@@ -32,14 +32,17 @@ static Tape MakeTape() {
 
   Tape tape;
   tape.Overwrite(0, 7000000, notes);
+  tape.SetSplit(0, Tape::Forever, 60);
   return tape;
 }
 
 static void TestSave(const Tape &tape) {
   const string dir = TestDir();
   CHECK(tape.Save(dir + "/one.mid", 100, 4));
-  CHECK(tape.Save(dir + "/two.mid", 100, 4, 60));
-  CHECK(tape.Save(dir + "/right.mid", 100, 4, 20));  // only the right hand plays
+  CHECK(tape.Save(dir + "/two.mid", 100, 4, true));
+  Tape high = tape;
+  high.SetSplit(0, Tape::Forever, 20);
+  CHECK(high.Save(dir + "/right.mid", 100, 4, true));  // only the right hand plays
 
   const Midi one = Midi::ReadFromFile(dir + "/one.mid");
   const Midi two = Midi::ReadFromFile(dir + "/two.mid");
@@ -312,6 +315,306 @@ static void TestFreePlay(const SharedState &shared, const Tape &tape) {
   CHECK(s_free->m_split_on);
 }
 
+// Only the selected part, the whole tape, or from now on
+static void TestShifting(const SharedState &shared, const Tape &tape) {
+  Press(KeyEscape);
+  Start(new FreePlayState(shared));
+  s_free = Is<FreePlayState>();
+  REQUIRE(s_free);
+  Tape &t = FreePlayState::s_tape;
+  t = tape;
+  FreePlayState::s_undo.clear();
+  s_free->m_split_on = true;
+  s_free->m_new_split = 60;
+  s_free->UpdateShownNotes();
+  Frame();
+  CHECK(s_free->m_split == 60);
+
+  // Notes 12 to 15 are 64, 66, 68 and 70
+  s_free->m_selection_start = 3000000;
+  s_free->m_selection_end = 4000000;
+  s_free->Seek(0);
+  Frame();
+
+  // A click isn't a drag
+  Click(s_free->m_split_handle);
+  CHECK(FreePlayState::s_undo.empty() && LeftNotes() == 10);
+
+  DragSplit(72);
+  CHECK(LeftNotes() == 14 && FreePlayState::s_undo.size() == 1 && s_free->m_new_split == 60);
+  for (microseconds_t at : { 0, 2999999, 4000000, 6900000 }) {
+    s_free->Seek(at);
+    Frame();
+    CHECK(s_free->m_split == 60);
+  }
+  s_free->Seek(3000000);
+  Frame();
+  CHECK(s_free->m_split == 72);
+  Screenshot("freeplay-shifting");
+
+  // Off only hides it
+  Click(s_free->m_split_button);
+  CHECK(LeftNotes() == 0);
+  Click(s_free->m_split_button);
+  CHECK(LeftNotes() == 14);
+
+  const string path = TestDir() + "/shifting.mid";
+  CHECK(t.Save(path, 100, 4, true));
+  const Midi midi = Midi::ReadFromFile(path);
+  CHECK(midi.Tracks()[1].Notes().size() == 10 && midi.Tracks()[2].Notes().size() == 14);
+
+  // Recording a part again follows the split that's there
+  s_free->m_metronome.on = false;
+  s_free->m_selection_start = 2000000;
+  s_free->m_selection_end = 5000000;
+  s_free->Record();
+  s_free->m_mode = FreePlayState::Recording;
+  for (microseconds_t at : { 2500000, 3500000, 4500000 }) {
+    s_free->m_position = at;
+    s_free->FollowSplit();
+    s_free->NotePressed(65, 80);
+    s_free->m_position += 100000;
+    s_free->NoteReleased(65);
+  }
+  REQUIRE(s_free->m_recorded.size() == 3);
+  CHECK(!s_free->m_recorded[0].left && s_free->m_recorded[1].left && !s_free->m_recorded[2].left);
+
+  // Moved now, a held key keeps its hand
+  s_free->NotePressed(64, 80);
+  s_free->MoveSplit(70);
+  s_free->FollowSplit();
+  CHECK(s_free->m_split == 70);
+  s_free->m_position += 100000;
+  s_free->NotePressed(66, 80);
+  s_free->m_position += 100000;
+  s_free->Stop();
+  CHECK(t.SplitAt(2999999, 0) == 60 && t.SplitAt(3500000, 0) == 72 && t.SplitAt(4550000, 0) == 60);
+  CHECK(t.SplitAt(4650000, 0) == 70 && t.SplitAt(5500000, 0) == 60);
+  for (const TapeNote &n : t.Notes()) {
+    if (n.note == 64 && n.start > 4500000) CHECK(!n.left);
+    if (n.note == 66 && n.start > 4500000) CHECK(n.left);
+  }
+  s_free->Undo();
+  CHECK(LeftNotes() == 14);
+
+  // Whole tape, in one step
+  s_free->Seek(0);
+  Frame();
+  DragSplit(50);
+  CHECK(LeftNotes() == 5 && t.SplitAt(3500000, 0) == 50 && s_free->m_new_split == 50);
+  s_free->Undo();
+  CHECK(LeftNotes() == 14 && t.SplitAt(3500000, 0) == 72);
+
+  // A recording that ends doesn't let the drag go on with the tape
+  const size_t undo = FreePlayState::s_undo.size();
+  s_free->Record();
+  Frame();
+  MoveMouse(s_free->m_split_handle.x + 20, s_free->m_split_handle.y + 8);
+  MouseDown();
+  CHECK(s_free->m_split_dragging);
+  s_free->Stop();
+  MoveMouse(s_free->m_split_handle.x + 120, s_free->m_split_handle.y + 8);
+  MouseUp();
+  CHECK(!s_free->m_split_dragging && FreePlayState::s_undo.size() == undo && LeftNotes() == 14);
+
+  // The first recording
+  s_free->Clear();
+  s_free->Record();
+  s_free->m_mode = FreePlayState::Recording;
+  s_free->m_split = 60;
+  s_free->NotePressed(55, 80);
+  s_free->m_position = 1000000;
+  s_free->MoveSplit(50);
+  s_free->NotePressed(56, 80);
+  s_free->m_position = 2000000;
+  s_free->Stop();
+  REQUIRE(t.Notes().size() == 2);
+  CHECK(t.Notes()[0].left && !t.Notes()[1].left);
+  CHECK(t.SplitAt(0, 0) == s_free->m_new_split && t.SplitAt(1500000, 0) == 50);
+  t.EraseFrom(500000);
+  CHECK(t.SplitAt(1500000, 0) == s_free->m_new_split);
+  t.EraseFrom(0);
+  CHECK(!t.HasSplit());
+}
+
+static void RightClick(int x, int y) {
+  MoveMouse(x, y);
+  state_manager->MousePress(MouseRight);
+  Frame();
+  state_manager->MouseRelease(MouseRight);
+  Frame();
+}
+
+// Right on the note, where it's drawn
+static void RightClickOn(const TranslatedNote &n) {
+  const auto sizes = s_free->m_keyboard->GetKeySizes();
+  KeyboardDisplay::NoteBox box;
+  REQUIRE(s_free->m_keyboard->GetNoteBox(n, sizes, Layout::ScreenMarginX + sizes.x_offset, 0,
+                                         s_free->m_show_duration, s_free->m_position, box));
+  RightClick(box.x + box.w / 2, box.y + box.h / 2);
+}
+
+static void TestNudge(const Tape &tape) {
+  Tape &t = FreePlayState::s_tape;
+  s_free->Stop();
+  t = tape;
+  FreePlayState::s_undo.clear();
+  s_free->m_nudged = false;
+  s_free->m_new_split = 60;
+  s_free->m_selection_start = s_free->m_selection_end = 0;
+  s_free->Seek(0);
+  s_free->UpdateShownNotes();
+  Frame();
+
+  // All in one step
+  Press(KeySectionEnd);
+  CHECK(s_free->m_split == 61);
+  Press(KeySectionEnd);
+  CHECK(s_free->m_split == 62 && LeftNotes() == 11 && FreePlayState::s_undo.size() == 1);
+  Press(KeySectionStart);
+  CHECK(s_free->m_split == 61 && FreePlayState::s_undo.size() == 1);
+  s_free->Undo();
+  Frame();
+  CHECK(s_free->m_split == 60 && LeftNotes() == 10 && FreePlayState::s_undo.empty());
+
+  // Another part is another step
+  Press(KeySectionEnd);
+  s_free->m_selection_start = 3000000;
+  s_free->m_selection_end = 4000000;
+  Press(KeySectionEnd);
+  CHECK(FreePlayState::s_undo.size() == 2 && s_free->m_position == 3000000);
+  CHECK(t.SplitAt(3500000, 0) == 62 && t.SplitAt(5000000, 0) == 61);
+  s_free->m_selection_start = s_free->m_selection_end = 0;
+
+  // The keyboard ends somewhere
+  for (int i = 0; i < 100; ++i)
+    Press(KeySectionEnd);
+  CHECK(s_free->m_split == 108);
+  for (int i = 0; i < 100; ++i)
+    Press(KeySectionStart);
+  CHECK(s_free->m_split == 21);
+
+  // Nothing while it's off
+  Click(s_free->m_split_button);
+  Press(KeySectionEnd);
+  CHECK(s_free->m_split == 21);
+  Click(s_free->m_split_button);
+
+  // From now on, while recording
+  t = tape;
+  s_free->m_metronome.on = false;
+  s_free->Seek(0);
+  s_free->Record();
+  s_free->m_mode = FreePlayState::Paused;
+  s_free->m_position = 1000000;
+  const size_t undo = FreePlayState::s_undo.size();
+  Press(KeySectionStart);
+  CHECK(s_free->m_split == 59 && s_free->m_recorded_splits.size() == 1 && FreePlayState::s_undo.size() == undo);
+  s_free->Stop();
+  CHECK(t.SplitAt(1500000, 0) == 60);  // nothing was played
+}
+
+static void TestSwap(const Tape &tape) {
+  Tape &t = FreePlayState::s_tape;
+  t = tape;
+  FreePlayState::s_undo.clear();
+  s_free->Seek(1500000);
+  s_free->UpdateShownNotes();
+  Frame();
+
+  // Every note on the screen, white and black
+  int swapped = 0;
+  for (size_t i = 8; i < 18; ++i) {
+    const TapeNote n = t.Notes()[i];
+    TranslatedNote shown = TranslatedNote();
+    for (const TranslatedNote &s : s_free->m_shown)
+      if (s.start == n.start)
+        shown = s;
+    RightClickOn(shown);
+    CHECK(t.Notes()[i].left != n.left);
+    ++swapped;
+    CHECK(FreePlayState::s_undo.size() == static_cast<size_t>(swapped) && !FreePlayState::s_saved);
+  }
+  CHECK(LeftNotes() == 10 - 2 + 8);
+  Screenshot("freeplay-swapped");
+  for (int i = 0; i < swapped; ++i)
+    s_free->Undo();
+  CHECK(LeftNotes() == 10);
+
+  // Beside the notes, on the keys, with the split off and when recording
+  const auto now = [&] { return FreePlayState::s_undo.size(); };
+  TranslatedNote shown = TranslatedNote();
+  for (const TranslatedNote &s : s_free->m_shown)
+    if (s.start == 2500000)
+      shown = s;
+  RightClick(s_free->m_keyboard->KeyLeft(Layout::ScreenMarginX, 100) + 2, 200);
+  RightClick(s_free->m_keyboard->KeyLeft(Layout::ScreenMarginX, 52) + 2, s_free->m_keyboard->KeysTop(0) + 3);
+  CHECK(now() == 0);
+  Click(s_free->m_split_button);
+  RightClickOn(shown);
+  CHECK(now() == 0);
+  Click(s_free->m_split_button);
+  s_free->Record();
+  RightClickOn(shown);
+  CHECK(now() == 0);
+  s_free->Stop();
+
+  // Two clicks, but not one, three, slow ones, or on two notes
+  s_free->Seek(1500000);
+  Frame();
+  const auto sizes = s_free->m_keyboard->GetKeySizes();
+  const auto click = [&](microseconds_t start) {
+    for (const TranslatedNote &n : s_free->m_shown) {
+      KeyboardDisplay::NoteBox box;
+      if (n.start == start && s_free->m_keyboard->GetNoteBox(n, sizes, Layout::ScreenMarginX + sizes.x_offset, 0,
+                                                             s_free->m_show_duration, s_free->m_position, box)) {
+        Click(box.x + box.w / 2, box.y + box.h / 2);
+        return;
+      }
+    }
+    CHECK(false);
+  };
+  click(2500000);
+  CHECK(now() == 0);
+  click(2500000);
+  CHECK(now() == 1);
+  click(2500000);
+  CHECK(now() == 1);
+  s_free->m_since_click = 1000000;
+  click(2500000);
+  CHECK(now() == 1);
+  click(2750000);
+  click(2500000);
+  CHECK(now() == 1);
+
+  // It moves while playing
+  s_free->m_since_click = 1000000;
+  click(2500000);
+  s_free->Seek(1600000);
+  click(2500000);
+  CHECK(now() == 2);
+
+  // A button over the notes, pressed twice
+  Click(s_free->m_split_button);
+  Click(s_free->m_split_button);
+  CHECK(now() == 2 && s_free->m_split_on);
+  s_free->Undo();
+  s_free->Undo();
+
+  // Saved with its hand
+  s_free->Seek(1500000);
+  RightClickOn(shown);
+  const string path = TestDir() + "/swapped.mid";
+  CHECK(now() == 1 && t.Save(path, 100, 4, true));
+  const Midi midi = Midi::ReadFromFile(path);
+  CHECK(midi.Tracks()[1].Notes().size() == 13 && midi.Tracks()[2].Notes().size() == 11);
+
+  // Until the split is moved there
+  t.SetSplit(0, Tape::Forever, 60);
+  s_free->UpdateShownNotes();
+  CHECK(LeftNotes() == 10);
+}
+
 int main(int argc, char **argv) {
   StartGame(argc, argv);
   const Tape tape = MakeTape();
@@ -323,5 +626,8 @@ int main(int argc, char **argv) {
   TestTiles(state);
   TestStored(state);
   TestFreePlay(state, tape);
+  TestShifting(state, tape);
+  TestNudge(tape);
+  TestSwap(tape);
   Finish();
 }

@@ -37,6 +37,10 @@ public:
   // Note of the key at a point, or -1. Takes the position given to Draw.
   int NoteAt(int x, int y, int point_x, int point_y) const;
 
+  // The falling note at a point, or 0. Takes what was given to Draw.
+  const TranslatedNote *FallingNoteAt(int x, int y, const TranslatedNoteSet &notes, microseconds_t show_duration,
+                                      microseconds_t current_time, int point_x, int point_y) const;
+
   // Left edge of a key, or the end of the keyboard on its side. And the top of all keys.
   int KeyLeft(int x, int note) const;
   int KeysTop(int y) const;
@@ -106,9 +110,12 @@ private:
                 microseconds_t show_duration, microseconds_t current_time,
                 const MidiEventMicrosecondList &bar_line_usecs) const;
 
-  void DrawNotePass(Renderer &renderer, const Tga *tex_white, const Tga *tex_black,
-                    int white_width, int key_space, int black_width, int black_offset,
-                    int x_offset, int y, int y_offset, int final_width, int y_roll_under,
+  // Where a falling note is drawn, if it is
+  struct NoteBox { int x, y, w, h; bool black; };
+  bool GetNoteBox(const TranslatedNote &note, const KeySizes &sizes, int x_offset, int y,
+                  microseconds_t show_duration, microseconds_t current_time, NoteBox &box) const;
+
+  void DrawNotePass(Renderer &renderer, const Tga *tex_white, const Tga *tex_black, int x_offset, int y,
                     const TranslatedNoteSet &notes, microseconds_t show_duration,
                     microseconds_t current_time, const std::vector<Track::Properties> &track_properties) const;
 

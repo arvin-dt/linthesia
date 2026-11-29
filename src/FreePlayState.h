@@ -7,6 +7,7 @@
 #ifndef __FREE_PLAY_STATE_H
 #define __FREE_PLAY_STATE_H
 
+#include <algorithm>
 #include <chrono>
 #include <map>
 #include <set>
@@ -94,8 +95,13 @@ private:
   void LoadSplit();
   void SaveSplit();
   void UpdateSplit();
-  bool IsLeft(int note) const { return m_split_on && note < m_split; }
-  Track::TrackColor HandColor(int note) const { return IsLeft(note) ? Track::TangoOrange : Track::TangoChameleon; }
+  void FollowSplit();
+  void MoveSplit(int note);
+  void NudgeSplit(int step);
+  void UpdateHands();
+  microseconds_t RecordTime() const { return std::max(m_position, m_count_end); }
+  bool IsLeft(const TapeNote &n) const { return m_split_on && n.left; }
+  Track::TrackColor HandColor(const TapeNote &n) const { return IsLeft(n) ? Track::TangoOrange : Track::TangoChameleon; }
 
   bool IsRecording() const { return m_mode == Armed || m_mode == CountIn || m_mode == Recording || m_mode == Paused; }
   bool IsResuming() const { return m_mode == CountIn && m_count_end > m_record_start; }
@@ -153,8 +159,23 @@ private:
   int m_drag_x = 0;
 
   bool m_split_on = true;
-  int m_split = 60;  // lowest note of the right hand
-  bool m_split_dragging = false;
+  int m_split = 60;       // lowest note of the right hand, at this time
+  int m_new_split = 60;   // what a new tape starts with
+  std::map<microseconds_t, int> m_recorded_splits;  // moved during the recording
+
+  // What is dragged stays the same until it's dropped
+  bool m_split_dragging = false, m_split_moved = false, m_split_remembered = false;
+  bool m_split_recording = false;
+
+  // The falling note of the first of two clicks
+  TranslatedNote m_clicked = TranslatedNote();
+  microseconds_t m_since_click = 1000000;
+
+  // The last change was by the keys, to this part
+  bool m_nudged = false;
+  microseconds_t m_nudge_from = 0, m_nudge_to = 0;
+  int m_split_drag_x = 0;
+  microseconds_t m_split_from = 0, m_split_to = 0;
   ButtonState m_split_button, m_split_handle;
 
   ButtonState m_back, m_bar;

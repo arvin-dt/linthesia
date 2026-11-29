@@ -50,6 +50,11 @@ private:
   ButtonState m_prev;
   ButtonState m_next;
   ButtonState m_close;
+
+  void SetScale(double scale);
+  ButtonState m_smaller;
+  ButtonState m_larger;
+  ButtonState m_default_size;
   std::vector<ButtonState> m_font_rows;
 
   int m_width;

@@ -50,6 +50,15 @@ private:
     int ContentRight();
 
     void GoHome();
+    void OpenFolder(const std::string &path);
+    void ImportDrops();
+    bool IsHome() const;
+
+    // Where we are, as shown to the user. Empty at home.
+    std::string PathTitle() const;
+
+    std::string m_my_music;
+    std::string m_message;
 
     const bool m_home;
     HomeButton m_home_button;

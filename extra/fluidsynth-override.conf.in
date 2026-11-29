@@ -1,0 +1,29 @@
+# Ubuntu doesn't allow the namespaces that the packaged sandboxing needs
+# (the service failed with 218/CAPABILITIES), and the default gain is low.
+# Installed by "make service". To undo: make service-uninstall
+
+[Unit]
+# No lock file: a crash would leave it behind and prevent the next start
+ConditionPathExists=
+
+[Service]
+PrivateUsers=no
+ProtectSystem=no
+ProtectHome=no
+ProtectHostname=no
+ProtectKernelTunables=no
+ProtectKernelModules=no
+ProtectKernelLogs=no
+ProtectControlGroups=no
+
+ExecStartPre=
+ExecStopPost=
+Type=simple
+NotifyAccess=none
+Restart=on-failure
+RestartSec=3
+
+# Without a terminal it would exit when its input ends, so keep that open
+# (its server mode would too, but opens a network port)
+ExecStart=
+ExecStart=/bin/bash -c 'exec /usr/bin/fluidsynth -q -g @GAIN@ -a pulseaudio -m alsa_seq -p FluidSynth -r 48000 -z 512 /usr/share/sounds/sf2/FluidR3_GM.sf2 < <(exec sleep infinity)'

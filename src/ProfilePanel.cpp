@@ -6,6 +6,7 @@
 
 #include "ProfilePanel.h"
 #include "Appearance.h"
+#include "ProfileSettings.h"
 #include "Renderer.h"
 #include "StringUtil.h"
 #include "TextWriter.h"
@@ -27,6 +28,18 @@ namespace TextInput {
 
   static size_t Length() {
     return text.size() - count_if(text.begin(), text.end(), IsContinuation);
+  }
+
+  // "name copy", shortened to fit
+  static string CopyName(const string &name) {
+    const string suffix = " copy";
+    string result = name;
+    while (result.size() - count_if(result.begin(), result.end(), IsContinuation) + suffix.size() > MaxLength) {
+      while (result.size() > 1 && IsContinuation(result[result.size() - 1]))
+        result.erase(result.size() - 1);
+      result.erase(result.size() - 1);
+    }
+    return result + suffix;
   }
 
   void Begin(const string &initial) {
@@ -135,10 +148,11 @@ void ProfilePanel::Resize(int width, int height) {
     m_button.y = 12;
 
   const int y = height - 56;
-  m_new    = ButtonState(left + 24,  y, 120, 32);
-  m_rename = ButtonState(left + 154, y, 160, 32);
-  m_prev   = ButtonState(left + 344, y, 90, 32);
-  m_next   = ButtonState(left + 444, y, 90, 32);
+  m_new     = ButtonState(left + 24,  y, 110, 32);
+  m_save_as = ButtonState(left + 142, y, 110, 32);
+  m_rename  = ButtonState(left + 260, y, 90, 32);
+  m_prev   = ButtonState(left + 374, y, 90, 32);
+  m_next   = ButtonState(left + 472, y, 90, 32);
   m_close  = ButtonState(width - left - 134, y, 110, 32);
   m_ok     = ButtonState(width/2 - 120, height/2 + 30, 110, 32);
   m_cancel = ButtonState(width/2 + 10,  height/2 + 30, 110, 32);
@@ -157,7 +171,7 @@ void ProfilePanel::Edit(Editing editing) {
   if (editing == NotEditing)
     TextInput::End();
   else
-    TextInput::Begin(editing == Renaming ? m_current.name : "");
+    TextInput::Begin(editing == Renaming ? m_current.name : editing == SavingAs ? TextInput::CopyName(m_current.name) : "");
 }
 
 void ProfilePanel::Close() {
@@ -173,13 +187,15 @@ void ProfilePanel::OnEnter() {
   }
 
   const bool ok = (m_editing == Creating) ?
-    Progress::Create(TextInput::text) : Progress::Rename(m_current.id, TextInput::text);
+    ProfileSettings::CreateWithDefaults(TextInput::text) : (m_editing == SavingAs) ?
+    ProfileSettings::SaveAs(TextInput::text) : Progress::Rename(m_current.id, TextInput::text);
 
   if (!ok) {
     m_error = "Couldn't use that name. It may be empty or already taken.";
     return;
   }
 
+  m_changed = true;
   Edit(NotEditing);
   Refresh();
 }
@@ -221,6 +237,7 @@ void ProfilePanel::Update(const MouseInfo &mouse) {
   }
 
   m_new.Update(mouse);
+  m_save_as.Update(mouse);
   m_rename.Update(mouse);
   m_prev.Update(mouse);
   m_next.Update(mouse);
@@ -230,6 +247,7 @@ void ProfilePanel::Update(const MouseInfo &mouse) {
   if (m_next.hit) TurnPage(1);
   if (m_close.hit) m_open = false;
   if (m_new.hit) Edit(Creating);
+  if (m_save_as.hit) Edit(SavingAs);
   if (m_rename.hit) Edit(Renaming);
 
   for (size_t i = 0; i < m_rows.size(); ++i) {
@@ -237,7 +255,10 @@ void ProfilePanel::Update(const MouseInfo &mouse) {
 
     const size_t index = m_page * m_rows.size() + i;
     if (m_rows[i].hit && index < m_profiles.size()) {
-      Progress::Select(m_profiles[index].id);
+      if (Progress::Select(m_profiles[index].id)) {
+        ProfileSettings::Apply();
+        m_changed = true;
+      }
       m_open = false;
       Refresh();
       return;
@@ -266,7 +287,8 @@ void ProfilePanel::DrawList(Renderer &renderer) const {
 
   if (m_editing != NotEditing) {
     TextWriter title(m_width/2, m_height/2 - 80, renderer, true, Layout::TitleFontSize);
-    title << (m_editing == Creating ? "Name of the new profile" : "New name for this profile");
+    title << (m_editing == Creating ? "Name of the new profile" :
+              m_editing == SavingAs ? "Save these settings as a new profile" : "New name for this profile");
 
     ButtonState box(m_width/2 - 150, m_height/2 - 30, 300, 36);
     box.hovering = false;
@@ -292,7 +314,8 @@ void ProfilePanel::DrawList(Renderer &renderer) const {
   }
 
   DrawTextButton(renderer, m_new, "New profile");
-  DrawTextButton(renderer, m_rename, "Rename selected");
+  DrawTextButton(renderer, m_save_as, "Save as...");
+  DrawTextButton(renderer, m_rename, "Rename");
   if (m_page > 0)
     DrawTextButton(renderer, m_prev, "Previous");
   if (m_page + 1 < PageCount())

@@ -124,11 +124,33 @@ void TrackSelectionState::Init() {
   
   m_track_tiles.clear();
   
+  // Tracks in the order they're shown, with the number that decides their
+  // default color (which doesn't depend on where they're shown)
+  vector<pair<size_t, int> > order;
+  vector<size_t> left_hands, right_hands;
   for (size_t i = 0; i < m.Tracks().size(); ++i) {
-
     const MidiTrack &t = m.Tracks()[i];
     if (t.Notes().size() == 0)
       continue;
+
+    if (t.Hand() == HandLeft)
+      left_hands.push_back(order.size());
+    if (t.Hand() == HandRight)
+      right_hands.push_back(order.size());
+
+    order.push_back(make_pair(i, static_cast<int>(order.size())));
+  }
+
+  // Files usually list the right hand first, but
+  // the left one belongs on the left
+  if (order.size() == 2 && left_hands.size() == 1 && right_hands.size() == 1 &&
+      left_hands[0] > right_hands[0])
+    swap(order[0], order[1]);
+
+  for (size_t n = 0; n < order.size(); ++n) {
+
+    const size_t i = order[n].first;
+    const MidiTrack &t = m.Tracks()[i];
 
     int x = global_x_offset + (TrackTileWidth + Layout::ScreenMarginX)*tiles_on_this_line;
     int y = current_y;
@@ -138,7 +160,7 @@ void TrackSelectionState::Init() {
     if (t.IsPercussion())
       mode = Track::ModePlayedButHidden;
 
-    Track::TrackColor color = static_cast<Track::TrackColor>((m_track_tiles.size()) % Track::UserSelectableColorCount);
+    Track::TrackColor color = static_cast<Track::TrackColor>(order[n].second % Track::UserSelectableColorCount);
 
     // If we came back here from StatePlaying, reload all our preferences
     if (m_state.track_properties.size() > i) {
@@ -217,6 +239,9 @@ void TrackSelectionState::Update() {
 
   m_continue_button.Update(MouseInfo(Mouse()));
   m_back_button.Update(MouseInfo(Mouse()));
+
+  m_volume.Place(GetStateWidth() - Layout::ScreenMarginX - VolumeSlider::Width, 16);
+  m_volume.Update(Mouse(), m_state.base_volume);
 
   m_home_button.Update(MouseInfo(Mouse()));
   if (IsKeyPressed(KeyHome) || m_home_button.Hit()) {
@@ -317,18 +342,21 @@ void TrackSelectionState::Update() {
 
   m_tooltip = "";
 
+  if (m_volume.Hovering())
+    m_tooltip = "Drag to change how loud notes are played.";
+
   if (m_home_button.Hovering())
-    m_tooltip = "Go to the song library.                                                   ";
+    m_tooltip = "Go to the song library.";
 
   if (m_back_button.hovering)
-    m_tooltip = "Click to return to the title screen.                                      ";
+    m_tooltip = "Click to return to the title screen.";
 
   if (m_continue_button.hovering)
-    m_tooltip = "Click to begin playing with these settings.                               ";
+    m_tooltip = "Click to begin playing with these settings.";
 
   // Stays up until the user changes the mode (or points at something else)
   if (m_input_warning && !m_back_button.hovering)
-    m_tooltip = "Learning needs an input device. Go back and choose one.                   ";
+    m_tooltip = "Learning needs an input device. Go back and choose one.";
 
   // Our delta milliseconds on the first frame after we seek down to the
   // first note is extra long because the seek takes a while.  By skipping
@@ -356,11 +384,11 @@ void TrackSelectionState::Update() {
 
       switch (t.GetMode()) {
       case Track::ModeNotPlayed:
-        m_tooltip = "Track won't be played or shown during the game.                           ";
+        m_tooltip = "Track won't be played or shown during the game.";
         break;
 
       case Track::ModePlayedAutomatically:
-        m_tooltip = "Track will be played automatically by the game.                           ";
+        m_tooltip = "Track will be played automatically by the game.";
         break;
 
       case Track::ModePlayedButHidden:
@@ -368,19 +396,19 @@ void TrackSelectionState::Update() {
         break;
 
       case Track::ModeYouPlay:
-        m_tooltip = "'You Play' means you want to play this track yourself.                    ";
+        m_tooltip = "'You Play' means you want to play this track yourself.";
         break;
 
       case Track::ModeYouPlaySilently:
-        m_tooltip = "Same as 'You Play', do not produce sounds from MIDI.                      ";
+        m_tooltip = "Same as 'You Play', do not produce sounds from MIDI.";
         break;
 
       case Track::ModeLearning:
-        m_tooltip = "Wait for you to play.                                                     ";
+        m_tooltip = "Wait for you to play.";
         break;
 
       case Track::ModeLearningSilently:
-        m_tooltip = "Wait for you to play, do not produce sounds from MIDI.                    ";
+        m_tooltip = "Wait for you to play, do not produce sounds from MIDI.";
         break;
 
       case Track::ModeCount:
@@ -390,21 +418,21 @@ void TrackSelectionState::Update() {
 
     if (t.ButtonPreview().hovering) {
       if (t.IsPreviewOn())
-        m_tooltip = "Turn track preview off.                                                   ";
+        m_tooltip = "Turn track preview off.";
 
       else
-        m_tooltip = "Preview how this track sounds.                                            ";
+        m_tooltip = "Preview how this track sounds.";
     }
 
     if (t.ButtonColor().hovering)
-        m_tooltip = "Pick a color for this track's notes.                                      ";
+        m_tooltip = "Pick a color for this track's notes.";
 
     if (t.ButtonRetry().hovering) {
       if (t.IsRetryOn())
-        m_tooltip = "Ignore failed tempo blocks.                                               ";
+        m_tooltip = "Ignore failed tempo blocks.";
 
       else
-        m_tooltip = "Repeat failed tempo blocks.                                               ";
+        m_tooltip = "Repeat failed tempo blocks.";
     }
 
     if (t.HitPreviewButton()) {
@@ -460,19 +488,28 @@ void TrackSelectionState::PlayTrackPreview(microseconds_t delta_microseconds) {
   MidiEventListWithTrackId evs = m_state.midi->Update(delta_microseconds);
 
   for (MidiEventListWithTrackId::const_iterator i = evs.begin(); i != evs.end(); ++i) {
-    const MidiEvent &ev = i->second;
+    MidiEvent ev = i->second;
 
     if (i->first != m_preview_track_id)
       continue;
 
-    if (m_state.midi_out)
+    if (m_state.midi_out) {
+      if (ev.Type() == MidiEventType_NoteOn)
+        ev.SetVelocity(VolumeSlider::Velocity(ev.NoteVelocity(), m_state.base_volume));
       m_state.midi_out->Write(ev);
+    }
   }
 }
 
 void TrackSelectionState::Draw(Renderer &renderer) const {
 
   m_home_button.Draw(renderer);
+
+  m_volume.Draw(renderer, m_state.base_volume);
+  const string volume_text = STRING(static_cast<int>(m_state.base_volume * 100 + 0.5) << "% Volume");
+  TextWriter volume(GetStateWidth() - Layout::ScreenMarginX - VolumeSlider::Width - 14 -
+                    TextWriter::Width(volume_text, 14), 17, renderer, false, 14);
+  volume << volume_text;
 
   Layout::DrawTitle(renderer, "Apply parameters to all tracks");
   Layout::DrawHorizontalRule(renderer, GetStateWidth(), Layout::ScreenMarginY);
@@ -493,15 +530,25 @@ void TrackSelectionState::Draw(Renderer &renderer) const {
   Layout::DrawButton(renderer, m_back_button, GetTexture(ButtonBackToTitle));
 
   // Write our page count on the screen
-  TextWriter pagination(GetStateWidth()/2+200, GetStateHeight() - Layout::SmallFontSize - 30,
-                        renderer, true, Layout::ButtonFontSize);
+  // Centered between the two buttons, and as large as fits there
+  const int text_width = GetStateWidth() - 2 * (Layout::ScreenMarginX + Layout::ButtonWidth + 12);
+  const string page_text = STRING("Page " << (m_current_page+1) << " of " <<
+                                  m_page_count << " (arrow keys change page)");
 
-  pagination << Text(STRING("Page " << (m_current_page+1) << " of " <<
-                            m_page_count << " (arrow keys change page)                                      "), Gray);
+  int page_size = Layout::ButtonFontSize;
+  while (page_size > 9 && TextWriter::Width(page_text, page_size) > text_width)
+    --page_size;
 
-  TextWriter tooltip(GetStateWidth()/2+200, GetStateHeight() - Layout::SmallFontSize - 54,
-                     renderer, true, Layout::ButtonFontSize);
+  int tooltip_size = Layout::ButtonFontSize;
+  while (tooltip_size > 9 && TextWriter::Width(m_tooltip, tooltip_size) > text_width)
+    --tooltip_size;
 
+  TextWriter pagination(GetStateWidth()/2, GetStateHeight() - Layout::SmallFontSize - 30,
+                        renderer, true, page_size);
+  pagination << Text(page_text, Gray);
+
+  TextWriter tooltip(GetStateWidth()/2, GetStateHeight() - Layout::SmallFontSize - 54,
+                     renderer, true, tooltip_size);
   tooltip << m_tooltip;
 
   Tga *buttons = GetTexture(InterfaceButtons);

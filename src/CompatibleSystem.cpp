@@ -78,9 +78,40 @@ namespace Compatible {
 
   static double requested_ui_scale = 2.0;
   static double ui_scale = 1.0;
+  static double ui_scale_override = 0.0;
+  static double largest_ui_scale = 1.0;
 
   void SetRequestedUIScale(double scale) {
     requested_ui_scale = scale;
+  }
+
+  double GetRequestedUIScale() {
+    return ui_scale_override > 0 ? ui_scale_override : requested_ui_scale;
+  }
+
+  void SetUIScaleOverride(double scale) {
+    ui_scale_override = scale;
+  }
+
+  double GetUIScaleOverride() {
+    return ui_scale_override;
+  }
+
+  void RequestLayout() {
+    int w, h;
+    SDL_GetWindowSize(sdl_window, &w, &h);
+    SDL_Event event;
+    SDL_zero(event);
+    event.type = SDL_WINDOWEVENT;
+    event.window.windowID = SDL_GetWindowID(sdl_window);
+    event.window.event = SDL_WINDOWEVENT_SIZE_CHANGED;
+    event.window.data1 = w;
+    event.window.data2 = h;
+    SDL_PushEvent(&event);
+  }
+
+  double GetLargestUIScale() {
+    return largest_ui_scale;
   }
 
   double GetUIScale() {
@@ -94,7 +125,8 @@ namespace Compatible {
     // Quarter steps, so resizing doesn't load a new font for every pixel
     double fit = min(w / MinLogicalWidth, h / MinLogicalHeight);
     fit = max(1.0, floor(fit * 4.0) / 4.0);
-    ui_scale = min(requested_ui_scale, fit);
+    largest_ui_scale = fit;
+    ui_scale = min(GetRequestedUIScale(), fit);
   }
 
 

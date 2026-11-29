@@ -12,6 +12,7 @@
 #include "SharedState.h"
 #include "GameState.h"
 #include "HomeButton.h"
+#include "VolumeSlider.h"
 #include "TrackTile.h"
 #include "libmidi/MidiTypes.h"
 #include "MidiComm.h"
@@ -62,6 +63,7 @@ private:
 
   SharedState m_state;
   HomeButton m_home_button;
+  VolumeSlider m_volume;
 };
 
 #endif // __TRACKSELECTION_STATE_H

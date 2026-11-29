@@ -41,6 +41,13 @@ public:
 
   void Close();
 
+  // True once after the profile, and so the settings, changed
+  bool TakeChanged() {
+    const bool changed = m_changed;
+    m_changed = false;
+    return changed;
+  }
+
   void OnEnter();
   void OnEscape();
   void TurnPage(int delta);
@@ -48,19 +55,20 @@ public:
   const std::string &Tooltip() const { return m_tooltip; }
 
 private:
-  enum Editing { NotEditing, Creating, Renaming };
+  enum Editing { NotEditing, Creating, SavingAs, Renaming };
 
   void Refresh();
   void Edit(Editing editing);
   int PageCount() const;
 
-  ButtonState m_button, m_new, m_rename, m_close, m_prev, m_next, m_ok, m_cancel;
+  ButtonState m_button, m_new, m_save_as, m_rename, m_close, m_prev, m_next, m_ok, m_cancel;
   std::vector<ButtonState> m_rows;
   std::vector<Progress::Profile> m_profiles;
   Progress::Profile m_current;
 
   int m_width = 0, m_height = 0, m_page = 0;
   bool m_open = false;
+  bool m_changed = false;
   bool m_compact = false;
   Editing m_editing = NotEditing;
   std::string m_error, m_tooltip;

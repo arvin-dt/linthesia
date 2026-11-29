@@ -6,11 +6,13 @@
 
 #include "AppearancePanel.h"
 #include "Appearance.h"
+#include "CompatibleSystem.h"
 #include "Renderer.h"
 #include "StringUtil.h"
 #include "TextWriter.h"
 
 #include <algorithm>
+#include <cmath>
 
 using namespace std;
 
@@ -39,6 +41,10 @@ static void DrawTextButton(Renderer &renderer, const ButtonState &b, const strin
           Appearance::Map(Gray8(selected ? 0xF0 : 0x38)));
   TextWriter writer(b.x + b.w/2, b.y + b.h/2 - 9, renderer, true, 14);
   writer << text;
+}
+
+static double LargestScale() {
+  return min(4.0, Compatible::GetLargestUIScale());
 }
 
 static string Shorten(const string &s, size_t length) {
@@ -85,6 +91,10 @@ void AppearancePanel::Resize(int width, int height) {
   m_next = ButtonState(left + 144, button_y, 110, 32);
   m_close = ButtonState(width - left - 134, button_y, 110, 32);
 
+  m_default_size = ButtonState(width - left - 114, 14, 90, 28);
+  m_larger = ButtonState(m_default_size.x - 44, 14, 36, 28);
+  m_smaller = ButtonState(m_larger.x - 106, 14, 36, 28);
+
   const int columns = max(1, (width - 2*left - 48) / 300);
   const int column_width = (width - 2*left - 48) / columns;
   const int rows = max(1, (button_y - 80) / RowHeight);
@@ -124,7 +134,7 @@ void AppearancePanel::Update(const MouseInfo &mouse) {
 
   if (m_dark.hovering) m_tooltip = "Use the dark theme.";
   if (m_light.hovering) m_tooltip = "Use the light theme.";
-  if (m_font.hovering) m_tooltip = "Choose the text font.";
+  if (m_font.hovering) m_tooltip = "Choose the text font and size.";
   if (m_hue_bar.hovering) m_tooltip = "Drag to pick any color.";
 
   if (m_dark.hit || m_light.hit) {
@@ -180,6 +190,16 @@ void AppearancePanel::UpdateFontList(const MouseInfo &mouse) {
   if (m_next.hit) TurnPage(1);
   if (m_close.hit) m_list_open = false;
 
+  m_smaller.Update(mouse);
+  m_larger.Update(mouse);
+  m_default_size.Update(mouse);
+
+  // The next or previous quarter
+  const double scale = Compatible::GetUIScale();
+  if (m_smaller.hit && scale > 1.0) SetScale(max(1.0, ceil(scale * 4 - 1) / 4));
+  if (m_larger.hit && scale < LargestScale()) SetScale(min(LargestScale(), floor(scale * 4 + 1) / 4));
+  if (m_default_size.hit) SetScale(0);
+
   const vector<Appearance::Font> &fonts = Appearance::AvailableFonts();
   for (size_t i = 0; i < m_font_rows.size(); ++i) {
     m_font_rows[i].Update(mouse);
@@ -191,6 +211,13 @@ void AppearancePanel::UpdateFontList(const MouseInfo &mouse) {
       m_list_open = false;
     }
   }
+}
+
+void AppearancePanel::SetScale(double scale) {
+  Compatible::SetUIScaleOverride(scale);
+  Appearance::Save();
+
+  Compatible::RequestLayout();
 }
 
 void AppearancePanel::Draw(Renderer &renderer) const {
@@ -239,7 +266,20 @@ void AppearancePanel::DrawFontList(Renderer &renderer) const {
   renderer.SetColor(White);
 
   TextWriter title(72, 16, renderer, false, Layout::TitleFontSize);
-  title << "Choose a font";
+  title << "Font and size";
+
+  const double scale = Compatible::GetUIScale();
+  const string percent = STRING(lround(scale * 100) << "%");
+  TextWriter size_label(m_smaller.x - 12 - TextWriter::Width("Size", 14), 19, renderer, false, 14);
+  size_label << "Size";
+  TextWriter size_value((m_smaller.x + m_smaller.w + m_larger.x) / 2, 19, renderer, true, 14);
+  size_value << percent;
+
+  if (scale > 1.0)
+    DrawTextButton(renderer, m_smaller, "-", false);
+  if (scale < LargestScale())
+    DrawTextButton(renderer, m_larger, "+", false);
+  DrawTextButton(renderer, m_default_size, "Default", Compatible::GetUIScaleOverride() == 0);
 
   const vector<Appearance::Font> &fonts = Appearance::AvailableFonts();
   for (size_t i = 0; i < m_font_rows.size(); ++i) {

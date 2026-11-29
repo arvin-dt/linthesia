@@ -29,6 +29,8 @@
 #include "libmidi/Midi.h"
 #include "libmidi/MidiUtil.h"
 #include "PlayingState.h"
+#include "VolumeSlider.h"
+#include "MyMusic.h"
 #include "ProfilePanel.h"
 #include "Progress.h"
 
@@ -160,6 +162,12 @@ void DrawingArea::PollEvent(SDL_Event& event)
       break;
     case SDL_KEYUP:
       on_key_release(event.key);
+      break;
+    case SDL_DROPFILE:
+      if (event.drop.file) {
+        MyMusic::QueueDrop(event.drop.file);
+        SDL_free(event.drop.file);
+      }
       break;
     case SDL_WINDOWEVENT:
       on_window_event(event.window);
@@ -312,8 +320,8 @@ bool DrawingArea::on_key_press(SDL_KeyboardEvent& event) {
   case SDLK_PAGEDOWN: state_manager->KeyPress(KeyForward);  break;
   case SDLK_PAGEUP:   state_manager->KeyPress(KeyBackward); break;
 
-  case SDLK_KP_PLUS:  state_manager->KeyPress(KeyVolumeDown); break; // [
-  case SDLK_KP_MINUS: state_manager->KeyPress(KeyVolumeUp);   break; // ]
+  case SDLK_KP_PLUS:  state_manager->KeyPress(KeyVolumeUp);   break;
+  case SDLK_KP_MINUS: state_manager->KeyPress(KeyVolumeDown); break;
 
   default:
     return false;
@@ -430,7 +438,7 @@ void show_help() {
      << "\t" << "--max-key" << " " << _("to define max key") << endl
      << "\t" << "--lib-path" << " " << _("to define directory for music library") << endl
      << "\t" << "--reset-lib-path" << " " << _("reset directory for music library to "MUSICDIR) << endl
-     << "\t" << "--scale" << " " << _("to set the interface and text scale, from 1 to 4 (default 2)") << endl
+     << "\t" << "--scale" << " " << _("to set the interface and text scale, from 1 to 4 (default 2), unless a size was chosen in the font picker") << endl
      << "\t" << "-h, --help" << " " << _("show this help") << endl
      << "\t" << "-v, --version" << " " << _("show linthesia version") << endl
      << endl;
@@ -495,7 +503,17 @@ int main(int argc, char *argv[]) {
     bool windowed = cmdOptionExists(argv, argv+argc, "-w");
     bool fullscreen = cmdOptionExists(argv, argv+argc, "-W");
     if (cmdOptionExists(argv, argv+argc, "--lib-path")) {
-      string path(getCmdOption(argv, argv + argc, "--lib-path"));
+      // Absolute, since we change directory later
+      const char *option = getCmdOption(argv, argv + argc, "--lib-path");
+      char *real = option ? realpath(option, NULL) : NULL;
+      const string path = real ? real : "";
+      free(real);
+
+      if (path.empty() || !MyMusic::IsDirectory(path)) {
+        cout << _("--lib-path needs an existing directory") << endl;
+        return 1;
+      }
+
       UserSetting::Set(SONG_LIB_PATH_KEY, path);
       UserSetting::Set(SONG_LIB_DIR_SETTINGS_KEY, path);
     }
@@ -581,6 +599,10 @@ int main(int argc, char *argv[]) {
     }
     Compatible::SetRequestedUIScale(scale);
 
+    // A size chosen in the font picker wins
+    Appearance::LoadScale();
+    scale = Compatible::GetRequestedUIScale();
+
     // Grow the window along with the interface, as far as the screen allows
     int default_sw = static_cast<int>(1280 * scale);
     int default_sh = static_cast<int>(720 * scale);
@@ -659,6 +681,7 @@ int main(int argc, char *argv[]) {
     // do this after gl context is created (ie. after da realized)
     SharedState state;
     state.dpms_thread = dpms_thread;
+    state.base_volume = VolumeSlider::Load();
     if (midi) {
       state.song_title = FileSelector::TrimFilename(file_opt);
       state.midi = midi;

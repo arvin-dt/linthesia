@@ -73,8 +73,13 @@ namespace TileIcons {
       --size;
 
     string text = name;
-    for (size_t length = name.size(); length > 1 && TextWriter::Width(text, size) > width; --length)
-      text = name.substr(0, length - 1) + "..";
+    for (size_t end = name.size(); end > 1 && TextWriter::Width(text, size) > width;) {
+      // Only cut between characters
+      do
+        --end;
+      while (end > 0 && (static_cast<unsigned char>(name[end]) & 0xC0) == 0x80);
+      text = name.substr(0, end) + "..";
+    }
 
     TextWriter writer(x, middle_y - size * 2 / 3, renderer, false, size);
     writer << text;

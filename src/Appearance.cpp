@@ -5,6 +5,8 @@
 // See COPYING for license information
 
 #include "Appearance.h"
+#include "CompatibleSystem.h"
+#include "ProfileSettings.h"
 #include "Tga.h"
 
 #include <algorithm>
@@ -28,13 +30,7 @@ namespace Appearance {
   static int hue = NoHue;
   static Font font = BundledFont;
 
-  static string ConfigDir() {
-    return Glib::build_filename(Glib::get_user_config_dir(), "linthesia");
-  }
-
-  static string ConfigFile() {
-    return Glib::build_filename(ConfigDir(), "appearance.ini");
-  }
+  const static char *FileName = "appearance.ini";
 
   // Opens a font to check we can draw ordinary text with it
   static bool ReadFont(const string &path, Font &out, string &style) {
@@ -66,10 +62,40 @@ namespace Appearance {
     return usable;
   }
 
+  void LoadScale() {
+    Compatible::SetUIScaleOverride(0);
+
+    GKeyFile *file = g_key_file_new();
+    if (g_key_file_load_from_file(file, ProfileSettings::ReadPath(FileName).c_str(), G_KEY_FILE_NONE, nullptr)) {
+      GError *error = nullptr;
+      const int percent = g_key_file_get_integer(file, Group, "scale", &error);
+      if (!error && percent >= 100 && percent <= 400)
+        Compatible::SetUIScaleOverride(percent / 100.0);
+      g_clear_error(&error);
+    }
+    g_key_file_free(file);
+  }
+
+  void Reset() {
+    Compatible::SetUIScaleOverride(0);
+    light = false;
+    hue = NoHue;
+    font = BundledFont;
+    Tga::RecolorAll();
+  }
+
+  void Reload() {
+    light = false;
+    hue = NoHue;
+    font = BundledFont;
+    Load();
+    Tga::RecolorAll();
+  }
+
   void Load() {
 
     GKeyFile *file = g_key_file_new();
-    if (g_key_file_load_from_file(file, ConfigFile().c_str(), G_KEY_FILE_NONE, nullptr)) {
+    if (g_key_file_load_from_file(file, ProfileSettings::ReadPath(FileName).c_str(), G_KEY_FILE_NONE, nullptr)) {
 
       light = g_key_file_get_boolean(file, Group, "light", nullptr);
 
@@ -92,15 +118,14 @@ namespace Appearance {
 
   void Save() {
 
-    g_mkdir_with_parents(ConfigDir().c_str(), 0700);
-
     GKeyFile *file = g_key_file_new();
     g_key_file_set_boolean(file, Group, "light", light);
     g_key_file_set_integer(file, Group, "hue", hue);
     g_key_file_set_string(file, Group, "font", font.path.c_str());
+    g_key_file_set_integer(file, Group, "scale", static_cast<int>(lround(Compatible::GetUIScaleOverride() * 100)));
 
     GError *error = nullptr;
-    if (!g_key_file_save_to_file(file, ConfigFile().c_str(), &error))
+    if (!g_key_file_save_to_file(file, ProfileSettings::WritePath(FileName).c_str(), &error))
       cerr << "Could not save appearance: " << error->message << endl;
 
     g_clear_error(&error);

@@ -35,6 +35,20 @@ namespace Compatible {
   // GetUIScale() window pixels. The requested scale is reduced when the window
   // is too small to hold the layout at that size.
   void SetRequestedUIScale(double scale);
+
+  // Chosen by the user inside of the game. Takes precedence over
+  // the requested one, unless it's 0.
+  void SetUIScaleOverride(double scale);
+  double GetUIScaleOverride();
+
+  // Whichever of them applies, which may not fit in the window
+  double GetRequestedUIScale();
+
+  // Lays everything out again, like when the window is resized
+  void RequestLayout();
+
+  // The largest scale that fits in the window
+  double GetLargestUIScale();
   double GetUIScale();
   void UpdateUIScale();
 

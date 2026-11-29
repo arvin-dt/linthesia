@@ -97,6 +97,29 @@ TextWriter::TextWriter(int in_x, int in_y, Renderer &in_renderer,
 }
 
 
+// Names of files and profiles are UTF-8, but text in MIDI files is
+// usually Latin-1, which is hardly ever valid UTF-8
+static bool IsUTF8(const string &s) {
+  for (size_t i = 0; i < s.size(); ++i) {
+    const unsigned char b = static_cast<unsigned char>(s[i]);
+    int more = (b < 0x80) ? 0 : (b >= 0xC2 && b < 0xE0) ? 1 : (b >= 0xE0 && b < 0xF0) ? 2 :
+               (b >= 0xF0 && b < 0xF5) ? 3 : -1;
+    if (more < 0)
+      return false;
+
+    for (; more > 0; --more) {
+      ++i;
+      if (i >= s.size() || (static_cast<unsigned char>(s[i]) & 0xC0) != 0x80)
+        return false;
+    }
+  }
+  return true;
+}
+
+static int SizeText(TTF_Font *font, const string &s, int *w, int *h) {
+  return IsUTF8(s) ? TTF_SizeUTF8(font, s.c_str(), w, h) : TTF_SizeText(font, s.c_str(), w, h);
+}
+
 int TextWriter::Width(const string &text, int size) {
   string fontname = Appearance::GetFont().path;
   if (fontname.empty())
@@ -105,7 +128,7 @@ int TextWriter::Width(const string &text, int size) {
   // Measured like it's drawn
   const double scale = Compatible::GetUIScale();
   int w = 0;
-  TTF_SizeText(get_font(max(1, static_cast<int>(lround(size * scale))), fontname), text.c_str(), &w, nullptr);
+  SizeText(get_font(max(1, static_cast<int>(lround(size * scale))), fontname), text, &w, nullptr);
   return static_cast<int>(ceil(w / scale));
 }
 
@@ -130,7 +153,8 @@ void Text::DrawText(TextWriter& tw, SDL_Color color, int draw_x, int draw_y) con
     color = { mapped.b, mapped.g, mapped.r, mapped.a };
   }
 
-  SDL_Surface* sFont = TTF_RenderText_Blended(tw.font, m_text.c_str(), color);
+  SDL_Surface* sFont = IsUTF8(m_text) ? TTF_RenderUTF8_Blended(tw.font, m_text.c_str(), color) :
+                                        TTF_RenderText_Blended(tw.font, m_text.c_str(), color);
   if (sFont == nullptr)
     throw LinthesiaSDLTTFError("error rendering text");
 
@@ -190,8 +214,8 @@ TextWriter& Text::operator<<(TextWriter& tw) const {
 
 void Text::calculate_position_and_advance_cursor(TextWriter &tw, int *out_x, int *out_y) const {
   int w, h;
-  if(TTF_SizeUTF8(tw.font, m_text.c_str(), &w, &h)) {
-    throw LinthesiaSDLTTFError("TTF_SizeUTF8 returned an error");
+  if(SizeText(tw.font, m_text, &w, &h)) {
+    throw LinthesiaSDLTTFError("measuring text returned an error");
   }
 
   w = static_cast<int>(ceil(w / Compatible::GetUIScale()));

@@ -339,7 +339,7 @@ void PlayingState::Play(microseconds_t delta_microseconds) {
       MidiEvent ev_out = ev;
       int vel = ev.NoteVelocity();
       // Scale note's volume before playing
-      ev_out.SetVelocity(vel * m_state.base_volume);
+      ev_out.SetVelocity(scaledVelocity(vel));
       m_state.midi_out->Write(ev_out);
 
       if (ev.Type() == MidiEventType_NoteOn && vel > 0)
@@ -468,7 +468,7 @@ void PlayingState::Listen() {
 
       // Play it
       ev.SetChannel(n.channel);
-      ev.SetVelocity(n.velocity);
+      ev.SetVelocity(scaledVelocity(n.velocity));
 
       bool silently =
           m_state.track_properties[closest_match->track_id].mode == Track::ModeYouPlaySilently ||
@@ -520,7 +520,7 @@ void PlayingState::Listen() {
         m_active_notes.insert(n);
 
         ev.SetChannel(n.channel);
-        ev.SetVelocity(n.velocity);
+        ev.SetVelocity(scaledVelocity(n.velocity));
 
         const Track::Mode mode = m_state.track_properties[again->track_id].mode;
         if (m_state.midi_out && mode != Track::ModeYouPlaySilently && mode != Track::ModeLearningSilently)
@@ -561,7 +561,7 @@ void PlayingState::updateCursor() {
   m_cursor_idle = moved ? 0 : m_cursor_idle + static_cast<microseconds_t>(GetDeltaMicroseconds());
 
   // Don't take the button away from under the cursor
-  const bool visible = moved || (m_cursor_visible && (m_cursor_idle < HideAfter || m_home_button.Hovering()));
+  const bool visible = moved || (m_cursor_visible && (m_cursor_idle < HideAfter || m_home_button.Hovering() || m_volume.Hovering()));
   if (visible != m_cursor_visible) {
     m_cursor_visible = visible;
 
@@ -577,6 +577,10 @@ void PlayingState::updateCursor() {
 
 void PlayingState::Update() {
   updateCursor();
+
+  m_volume.Place(Layout::ScreenMarginX + 642, CalcKeyboardHeight() + 42 + 46);
+  if (m_cursor_visible)
+    m_volume.Update(Mouse(), m_state.base_volume);
 
 
   // Calculate how visible the title bar should be
@@ -727,12 +731,14 @@ void PlayingState::Update() {
     m_state.base_volume -= 0.1;
     if (m_state.base_volume < 0.1)
       m_state.base_volume = 0;
+    VolumeSlider::Save(m_state.base_volume);
   }
 
   if (IsKeyPressed(KeyVolumeUp)) {
     m_state.base_volume += 0.1;
     if (m_state.base_volume > 1.9) // Maximum volume is 200%
       m_state.base_volume = 2;
+    VolumeSlider::Save(m_state.base_volume);
   }
 
   if (IsKeyPressed(KeyForward)) {
@@ -913,6 +919,7 @@ void PlayingState::Draw(Renderer &renderer) const {
     renderer.SetColor(0, 0, 0, int(alpha * 160));
     renderer.DrawQuad(0, GetStateHeight() / 3 - 40, GetStateWidth(), 80);
     const SDL_Color c = Renderer::ToColor(255, 255, 255, int(alpha * 0xFF));
+    renderer.SetColor(White);
     TextWriter title(GetStateWidth()/2, GetStateHeight()/3 - 15, renderer, true, Layout::TitleFontSize);
     title.keep_colors() << Text(title_text, c);
 
@@ -951,7 +958,7 @@ void PlayingState::Draw(Renderer &renderer) const {
                    renderer, false, Layout::TitleFontSize+2);
   retry << Text(retry_text, Renderer::ToColor(114, 159, 207));
 
-  string volume_text = STRING(m_state.base_volume * 100 << "% Volume");
+  string volume_text = STRING(static_cast<int>(m_state.base_volume * 100 + 0.5) << "% Volume");
 
   TextWriter volume(Layout::ScreenMarginX + 642, text_y + 12,
                    renderer, false, Layout::TitleFontSize+2);
@@ -1028,6 +1035,8 @@ void PlayingState::Draw(Renderer &renderer) const {
     TextWriter combo_text(combo_x, combo_y, renderer, true, combo_font_size);
     combo_text.keep_colors() << STRING(m_current_combo << " Combo!");
   }
+
+  m_volume.Draw(renderer, m_state.base_volume);
 
   if (m_cursor_visible)
     m_home_button.Draw(renderer);
@@ -1116,6 +1125,11 @@ TranslatedNoteSet::const_iterator PlayingState::findHitNoteDueNow(int note_numbe
   }
 
   return m_notes.end();
+}
+
+int PlayingState::scaledVelocity(int velocity) const
+{
+  return VolumeSlider::Velocity(velocity, m_state.base_volume);
 }
 
 // Turns off automatically played notes, except those the user is holding

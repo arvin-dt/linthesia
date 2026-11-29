@@ -20,6 +20,8 @@
 #include "Textures.h"
 #include "GameState.h"
 #include "SongLibState.h"
+#include "MyMusic.h"
+#include "VolumeSlider.h"
 
 #include "libmidi/Midi.h"
 #include "libmidi/MidiUtil.h"
@@ -208,6 +210,19 @@ void TitleState::Update() {
     mouse.released.left = false;
     m_skip_next_mouse_up = false;
   }
+
+  if (MyMusic::HasDrops()) {
+    m_profile.Close();
+
+    if (m_state.midi_out)
+      m_state.midi_out->Reset();
+
+    ChangeState(new SongLibState(m_state));
+    return;
+  }
+
+  if (m_profile.TakeChanged())
+    m_state.base_volume = VolumeSlider::Load();
 
   m_home_button.Update(mouse);
   if (IsKeyPressed(KeyHome) || m_home_button.Hit()) {

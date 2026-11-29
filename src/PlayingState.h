@@ -18,6 +18,7 @@
 #include "SharedState.h"
 #include "GameState.h"
 #include "HomeButton.h"
+#include "VolumeSlider.h"
 #include "KeyboardDisplay.h"
 #include "MidiComm.h"
 
@@ -89,6 +90,7 @@ private:
   bool wasNoteHitEarly(int note_number) const;
   TranslatedNoteSet::const_iterator findHitNoteDueNow(int note_number) const;
   void silenceBackingNotes();
+  int scaledVelocity(int velocity) const;
 
   // The cursor and home button only show while the mouse is moving
   void updateCursor();
@@ -141,6 +143,7 @@ private:
 
   SharedState m_state;
   HomeButton m_home_button;
+  VolumeSlider m_volume;
   int m_current_combo;
 
   double m_title_alpha;

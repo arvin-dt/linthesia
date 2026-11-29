@@ -22,7 +22,15 @@ namespace Appearance {
     std::string path;  // empty for the bundled font
   };
 
+  // The interface scale is needed before there's a window, so it's loaded apart
+  void LoadScale();
   void Load();
+
+  // Load, when something else is already in use
+  void Reload();
+
+  // Back to the defaults
+  void Reset();
   void Save();
 
   bool IsLight();

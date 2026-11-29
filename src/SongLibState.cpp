@@ -4,6 +4,8 @@
 
 #include "SongLibState.h"
 #include "StringUtil.h"
+#include "MyMusic.h"
+#include "VolumeSlider.h"
 
 #include <map>
 #include <sys/stat.h>
@@ -30,14 +32,17 @@ void SongLibState::Init() {
         Layout::ButtonWidth, Layout::ButtonHeight);
 
     m_base_path = UserSetting::Get(SONG_LIB_PATH_KEY, MUSICDIR);
-    m_current_path = UserSetting::Get(SONG_LIB_DIR_SETTINGS_KEY, MUSICDIR);
-    // since it is unconfortable to crash when no file is present, let's test it now
-    struct stat st;
-    if ( (!stat(m_current_path.c_str(),&st) == 0) || (! st.st_mode & S_IFDIR != 0) ) {
-	    m_current_path = m_base_path;
-    }
+    m_my_music = MyMusic::Path();
 
-    if (m_home) {
+    while (m_base_path.length() > 1 && m_base_path[m_base_path.length() - 1] == '/')
+        m_base_path.erase(m_base_path.length() - 1);
+
+    // The library may have been moved or removed
+    if (!MyMusic::IsDirectory(m_base_path))
+        m_base_path = MUSICDIR;
+
+    m_current_path = UserSetting::Get(SONG_LIB_DIR_SETTINGS_KEY, m_base_path);
+    if (m_home || !MyMusic::IsDirectory(m_current_path)) {
         m_current_path = m_base_path;
         UserSetting::Set(SONG_LIB_DIR_SETTINGS_KEY, m_current_path);
     }
@@ -87,28 +92,28 @@ int SongLibState::ContentRight() {
     return (m_columns > 1) ? content_right_wide : content_right_slim;
 }
 
-bool hasEnding (string fullString, string ending) {
-    if (fullString.length() >= ending.length()) {
-        return (0 == fullString.compare (fullString.length() - ending.length(), ending.length(), ending));
-    } else {
-        return false;
-    }
+static bool IsInside(const string &path, const string &folder) {
+    return !folder.empty() &&
+        (path == folder || path.compare(0, folder.size() + 1, folder + "/") == 0);
 }
 
-bool isMidiFile(string f) {
-    return hasEnding(f, string(".midi")) || hasEnding(f, string(".mid"));
+bool SongLibState::IsHome() const {
+    return m_current_path == m_base_path;
 }
 
-string eraseSubstring(string subj, string erase) {
-    std::string t = subj;
-    std::string s = erase;
-    std::string::size_type i = t.find(s);
+string SongLibState::PathTitle() const {
+    if (IsHome())
+        return "";
 
-    if (i != std::string::npos)
-        t.erase(i, s.length());
-    
-    return t;
+    if (IsInside(m_current_path, m_my_music))
+        return "My Music" + m_current_path.substr(m_my_music.size());
+
+    if (IsInside(m_current_path, m_base_path))
+        return m_current_path.substr(m_base_path.size() + 1);
+
+    return m_current_path;
 }
+
 // https://stackoverflow.com/questions/1380463/sorting-a-vector-of-custom-objects
 struct songtile_less_than_key
 {
@@ -122,41 +127,35 @@ void SongLibState::UpdateSongTiles() {
     
     m_song_tiles.clear();
 
-    DIR *dir;
-    struct dirent *ent;
-    
-    if ((dir = opendir (m_current_path.c_str())) != NULL) {
+    Tga *graphics = GetTexture(EmptyBox);
 
-        Tga* song_tile_graphics = GetTexture(EmptyBox);
-        Tga* dir_tile_graphics = GetTexture(EmptyBox);
+    // A folder that can't be read is just empty
+    if (DIR *dir = opendir(m_current_path.c_str())) {
 
-        while ((ent = readdir (dir)) != NULL) {
-            string f_name = string(ent->d_name);
-            if (f_name.compare(".") != 0 && f_name.compare("..") != 0) {
+        while (struct dirent *ent = readdir(dir)) {
+            const string name = ent->d_name;
+            const string path = m_current_path + "/" + name;
 
-                if (ent->d_type == DT_DIR || isMidiFile(string(ent->d_name))) {
-                    Tga * graphics = ent->d_type == DT_DIR ? dir_tile_graphics : song_tile_graphics;
-                    string path = m_current_path + "/" + ent->d_name;
-                    string title = string(FileSelector::TrimFilename(ent->d_name));
-                    SongTile song_tile = SongTile(0, 0, path, title,
-                                        ent->d_type == DT_DIR,
-                                        graphics);
-                    m_song_tiles.push_back(song_tile);
-                }
+            if (name[0] == '.')
+                continue;
 
-            }
+            // This follows links
+            const bool is_dir = MyMusic::IsDirectory(path);
+            if (!is_dir && !MyMusic::IsMidiName(name))
+                continue;
+
+            m_song_tiles.push_back(SongTile(0, 0, path, FileSelector::TrimFilename(name), is_dir, graphics));
         }
-        closedir (dir);
-
-        std::sort(m_song_tiles.begin(),m_song_tiles.end(), songtile_less_than_key());
-
-        //Assign coordinates for the first time
-        Resize();
-    }
-    else {
-        throw LinthesiaError("Can't open dir : " + m_current_path);
+        closedir(dir);
     }
 
+    std::sort(m_song_tiles.begin(),m_song_tiles.end(), songtile_less_than_key());
+
+    if (IsHome() && !m_my_music.empty() && m_my_music != m_base_path)
+        m_song_tiles.insert(m_song_tiles.begin(), SongTile(0, 0, m_my_music, "My Music", true, graphics));
+
+    //Assign coordinates for the first time
+    Resize();
 }
 
 void SongLibState::Resize() {
@@ -266,6 +265,13 @@ void SongLibState::LoadNextDuration() {
 }
 
 void SongLibState::Update() {
+    if (MyMusic::HasDrops()) {
+        m_profile.Close();
+        m_appearance.CloseFontList();
+        ImportDrops();
+        return;
+    }
+
     LoadNextDuration();
 
     MouseInfo mouse = Mouse();
@@ -274,6 +280,9 @@ void SongLibState::Update() {
         mouse.released.left = false;
         m_skip_next_mouse_up = false;
     }
+
+    if (m_profile.TakeChanged())
+        m_state.base_volume = VolumeSlider::Load();
 
     m_home_button.Update(mouse);
     if (IsKeyPressed(KeyHome) || m_home_button.Hit()) {
@@ -343,7 +352,7 @@ void SongLibState::Update() {
         }
     }
 
-    string path_title = eraseSubstring(m_current_path, m_base_path);
+    string path_title = PathTitle();
     if (path_title.length() > 0) {
         m_path_up_button.Update(mouse);
 
@@ -366,10 +375,9 @@ void SongLibState::Update() {
 
             if (m_song_tiles[i].IsDir()) {
                 m_skip_next_mouse_up = true;
-                m_current_page = 0;
-                m_current_path = m_song_tiles[i].GetPath();
-                UserSetting::Set(SONG_LIB_DIR_SETTINGS_KEY, m_current_path);
-                UpdateSongTiles();
+                // A copy, since opening it replaces the tiles
+                const string path = m_song_tiles[i].GetPath();
+                OpenFolder(path);
             }
             else {
                 OpenTitleState(m_song_tiles[i].GetPath());
@@ -380,17 +388,42 @@ void SongLibState::Update() {
     }
 }
 
-void SongLibState::GoHome() {
+void SongLibState::OpenFolder(const string &path) {
+    m_message = "";
     m_current_page = 0;
-    m_current_path = m_base_path;
+    m_current_path = path;
     UserSetting::Set(SONG_LIB_DIR_SETTINGS_KEY, m_current_path);
     UpdateSongTiles();
 }
 
+void SongLibState::GoHome() {
+    OpenFolder(m_base_path);
+}
+
 void SongLibState::GoUpDirectory() {
-    m_current_path = m_current_path.substr(0, m_current_path.find_last_of("\\/"));
-    UserSetting::Set(SONG_LIB_DIR_SETTINGS_KEY, m_current_path);
-    UpdateSongTiles();
+    const bool top = m_current_path == m_my_music ||
+        (!IsInside(m_current_path, m_my_music) && !IsInside(m_current_path, m_base_path));
+
+    OpenFolder(top ? m_base_path : m_current_path.substr(0, m_current_path.find_last_of('/')));
+}
+
+void SongLibState::ImportDrops() {
+    const vector<string> drops = MyMusic::TakeDrops();
+
+    if (m_my_music.empty()) {
+        m_message = "The music folder can't be used";
+        return;
+    }
+
+    MyMusic::Result result;
+    for (size_t i = 0; i < drops.size(); i++)
+        MyMusic::Import(drops[i], m_my_music, result);
+
+    // Show what was added
+    if (result.added > 0)
+        OpenFolder(m_my_music);
+
+    m_message = result.Message();
 }
 
 void SongLibState::OpenTitleState(string path) {
@@ -448,6 +481,27 @@ void SongLibState::Draw(Renderer &renderer) const {
         Layout::DrawButton(renderer, m_next_page_button, GetTexture(ButtonPageNext));
     }
 
+    // Between the buttons, however many there are
+    const int message_left = Layout::ScreenMarginX + Layout::ButtonWidth + 12;
+    const int message_right = m_prev_page_button.x - 12;
+    int message_size = 14;
+    while (message_size > 9 && TextWriter::Width(m_message, message_size) > message_right - message_left)
+        --message_size;
+    TextWriter message((message_left + message_right) / 2,
+                       GetStateHeight() - Layout::ScreenMarginY/2 - 9, renderer, true, message_size);
+    message << m_message;
+
+    if (m_song_tiles.empty()) {
+        const bool mine = IsInside(m_current_path, m_my_music);
+        TextWriter empty(GetStateWidth() / 2, GetStateHeight() / 2 - 20, renderer, true, Layout::ButtonFontSize);
+        empty << (mine ? "Drop MIDI files or folders onto this window to add them." : "There are no songs here.");
+
+        if (mine) {
+            TextWriter where(GetStateWidth() / 2, GetStateHeight() / 2 + 10, renderer, true, 14);
+            where << Text("Or copy them to " + m_my_music, Gray);
+        }
+    }
+
     Layout::DrawHorizontalRule(renderer,
                              GetStateWidth(),
                              GetStateHeight() - Layout::ScreenMarginY);
@@ -463,7 +517,7 @@ void SongLibState::Draw(Renderer &renderer) const {
         }
     }
 
-    string path_title = eraseSubstring(m_current_path, m_base_path);
+    string path_title = PathTitle();
     if (path_title.length() > 0) {
         // Draw mode text
         TextWriter title(m_path_up_button.x + Layout::ButtonWidth + 16, Layout::ScreenMarginY / 2 - 6, renderer, false, Layout::ButtonFontSize);

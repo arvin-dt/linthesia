@@ -138,12 +138,16 @@ void StatsState::Draw(Renderer &renderer) const {
     saved = (s.total_notes_user_pressed == 0) ? "Not saved (no keys pressed)" : "Not saved (no database)";
 
   vector<pair<string, string> > rows;
-  rows.push_back(make_pair("Score", STRING(static_cast<int>(s.score))));
+  string score = STRING(s.Points());
+  if (a.hand == "both")
+    score += STRING("  (left " << s.LeftPoints() << ", right " << s.RightPoints() << ")");
+  rows.push_back(make_pair("Score", score));
   rows.push_back(make_pair("Average speed", STRING(average_speed << " %")));
   rows.push_back(make_pair("Good notes", STRING(a.notes_correct << " / " << s.notes_user_could_have_played <<
                                                "  (" << static_cast<int>(hit_percent) << " %)")));
   rows.push_back(make_pair("Wrong notes", wrong));
   rows.push_back(make_pair("Longest combo", STRING(s.longest_combo)));
+  rows.push_back(make_pair("Best streak", STRING(s.best_streak)));
   rows.push_back(make_pair("Timing", timing));
   rows.push_back(make_pair("Average timing error", timing_error));
   rows.push_back(make_pair("Waited for you", STRING(fixed << setprecision(1) << a.wait_us / 1000000.0 << " s")));

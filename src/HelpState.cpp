@@ -103,6 +103,9 @@ static const vector<HelpTopic> &Topics() {
                     "Click on one to see what songs and drills were done." },
       { "Songs, drills", "Your tries, best result and practice time for each. "
                          "One is learned once it's completed with 90 % good notes." },
+      { "Score", "While playing, the points of both hands together, and of each if you play both as tracks of their own." },
+      { "Streaks", "Playing 5 notes or chords in a row without a mistake starts fireworks, then 7 more, 9 more and so on. "
+                   "Beating your best in the song makes them bigger. In Learning, 3 seconds of waiting end a streak." },
       { "Practice time", "Leaves out pauses, and anything after a minute without pressing a key." } } },
 
     { "Looks", {

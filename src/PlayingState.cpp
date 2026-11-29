@@ -88,6 +88,8 @@ void PlayingState::ResetSong() {
   m_state.stats.total_note_count = static_cast<int>(m_notes.size());
 
   m_current_combo = 0;
+  m_streak = Streak();
+  m_praise_left = 0;
 
   m_note_offset = 0;
   m_max_allowed_title_alpha = 1.0;
@@ -224,7 +226,27 @@ void PlayingState::recordHit(const TranslatedNote &note) {
   m_state.stats.speed_integral += m_state.song_speed;
 
   const static double NoteValue = 100.0;
-  m_state.stats.score += NoteValue * CalculateScoreMultiplier() * (m_state.song_speed / 100.0);
+  const double points = NoteValue * CalculateScoreMultiplier() * (m_state.song_speed / 100.0);
+  m_state.stats.score += points;
+
+  const TrackHand hand = m_state.midi->Tracks()[note.track_id].Hand();
+  if (hand == HandLeft) m_state.stats.left_score += points;
+  if (hand == HandRight) m_state.stats.right_score += points;
+}
+
+// The multiplier has its own count (the combo), which is stricter: any
+// wait ends it, and Learning waits for the slightest delay.
+void PlayingState::countStreak(microseconds_t note_start) {
+  const static microseconds_t PraiseTime = 1500000;
+
+  const int level = m_streak.Hit(note_start);
+  m_state.stats.best_streak = max(m_state.stats.best_streak, m_streak.Best());
+  if (level == 0)
+    return;
+
+  m_fireworks.Launch(level, m_streak.IsRecord(), GetStateWidth(), CalcKeyboardHeight());
+  m_praise = m_streak.IsRecord() ? Streak::Praise(level) : "Back on track!";
+  m_praise_left = PraiseTime;
 }
 
 void PlayingState::recordWrong() {
@@ -423,7 +445,6 @@ void PlayingState::Listen() {
 
   while (m_state.midi_in->KeepReading()) {
 
-    microseconds_t cur_time = m_state.midi->GetSongPositionInMicroseconds();
     MidiEvent ev = m_state.midi_in->Read();
     if (m_state.midi_in->ShouldReconnect())
     {
@@ -445,161 +466,169 @@ void PlayingState::Listen() {
     // Octave Sliding
     ev.ShiftNote(m_note_offset);
 
-    int note_number = ev.NoteNumber();
-    string note_name = MidiEvent::NoteName(note_number);
+    HandleNote(ev);
+  }
+}
 
-    // On key release we have to look for existing "active" notes and turn them off.
-    if (ev.Type() == MidiEventType_NoteOff || ev.NoteVelocity() == 0) {
+// A note the user pressed or released
+void PlayingState::HandleNote(MidiEvent ev) {
+  const microseconds_t cur_time = m_state.midi->GetSongPositionInMicroseconds();
+  int note_number = ev.NoteNumber();
+  string note_name = MidiEvent::NoteName(note_number);
 
-      // NOTE: This assumes mono-channel input.  If they're piping an entire MIDI file
-      //       (or even the *same* MIDI file) through another source, we could get the
-      //       same NoteId on different channels -- and this code would start behaving
-      //       incorrectly.
-      for (ActiveNoteSet::iterator i = m_active_notes.begin(); i != m_active_notes.end(); ++i) {
-        if (ev.NoteNumber() != i->note_id)
-          continue;
+  // On key release we have to look for existing "active" notes and turn them off.
+  if (ev.Type() == MidiEventType_NoteOff || ev.NoteVelocity() == 0) {
 
-        // Play it on the correct channel to turn the note we started
-        // previously, off.
-        ev.SetChannel(i->channel);
-        if (m_state.midi_out)
-          m_state.midi_out->Write(ev);
-
-        m_active_notes.erase(i);
-        break;
-      }
-
-      // User releases the key
-      // If we delete this line, than all pressed keys will be gray until
-      // it is unpressed automatically
-      m_keyboard->SetKeyActive(note_name, false, Track::FlatGray);
-      userPressedKey(note_number, false);
-      continue;
-    }
-
-    TranslatedNoteSet::iterator closest_match = m_notes.end();
-    for (TranslatedNoteSet::iterator i = m_notes.begin(); i != m_notes.end(); ++i) {
-
-      const microseconds_t window_start = i->start - (KeyboardDisplay::NoteWindowLength / 2);
-      const microseconds_t window_end = i->start + (KeyboardDisplay::NoteWindowLength / 2);
-
-      // As soon as we start processing notes that couldn't possibly
-      // have been played yet, we're done.
-      if (window_start > cur_time)
-        break;
-
-      if (i->state != UserPlayable)
+    // NOTE: This assumes mono-channel input.  If they're piping an entire MIDI file
+    //       (or even the *same* MIDI file) through another source, we could get the
+    //       same NoteId on different channels -- and this code would start behaving
+    //       incorrectly.
+    for (ActiveNoteSet::iterator i = m_active_notes.begin(); i != m_active_notes.end(); ++i) {
+      if (ev.NoteNumber() != i->note_id)
         continue;
 
-      if (window_end > cur_time && i->note_id == ev.NoteNumber()) {
+      // Play it on the correct channel to turn the note we started
+      // previously, off.
+      ev.SetChannel(i->channel);
+      if (m_state.midi_out)
+        m_state.midi_out->Write(ev);
 
-        if (closest_match == m_notes.end()) {
-          closest_match = i;
-          continue;
-        }
-
-        microseconds_t this_distance = cur_time - i->start;
-        if (i->start > cur_time)
-          this_distance = i->start - cur_time;
-
-        microseconds_t known_best = cur_time - closest_match->start;
-        if (closest_match->start > cur_time)
-          known_best = closest_match->start - cur_time;
-
-        if (this_distance < known_best)
-          closest_match = i;
-      }
+      m_active_notes.erase(i);
+      break;
     }
 
-    Track::TrackColor note_color = Track::FlatGray;
+    // User releases the key
+    // If we delete this line, than all pressed keys will be gray until
+    // it is unpressed automatically
+    m_keyboard->SetKeyActive(note_name, false, Track::FlatGray);
+    userPressedKey(note_number, false);
+    return;
+  }
 
-    if (closest_match != m_notes.end()) {
-      note_color = m_state.track_properties[closest_match->track_id].color;
+  TranslatedNoteSet::iterator closest_match = m_notes.end();
+  for (TranslatedNoteSet::iterator i = m_notes.begin(); i != m_notes.end(); ++i) {
 
-      // "Open" this note so we can catch the close later and turn off
-      // the note.
+    const microseconds_t window_start = i->start - (KeyboardDisplay::NoteWindowLength / 2);
+    const microseconds_t window_end = i->start + (KeyboardDisplay::NoteWindowLength / 2);
+
+    // As soon as we start processing notes that couldn't possibly
+    // have been played yet, we're done.
+    if (window_start > cur_time)
+      break;
+
+    if (i->state != UserPlayable)
+      continue;
+
+    if (window_end > cur_time && i->note_id == ev.NoteNumber()) {
+
+      if (closest_match == m_notes.end()) {
+        closest_match = i;
+        continue;
+      }
+
+      microseconds_t this_distance = cur_time - i->start;
+      if (i->start > cur_time)
+        this_distance = i->start - cur_time;
+
+      microseconds_t known_best = cur_time - closest_match->start;
+      if (closest_match->start > cur_time)
+        known_best = closest_match->start - cur_time;
+
+      if (this_distance < known_best)
+        closest_match = i;
+    }
+  }
+
+  Track::TrackColor note_color = Track::FlatGray;
+
+  if (closest_match != m_notes.end()) {
+    note_color = m_state.track_properties[closest_match->track_id].color;
+
+    // "Open" this note so we can catch the close later and turn off
+    // the note.
+    ActiveNote n;
+    n.channel = closest_match->channel;
+    n.note_id = closest_match->note_id;
+    n.velocity = closest_match->velocity;
+    m_active_notes.insert(n);
+
+    // Play it
+    ev.SetChannel(n.channel);
+    ev.SetVelocity(scaledVelocity(n.velocity));
+
+    bool silently =
+        m_state.track_properties[closest_match->track_id].mode == Track::ModeYouPlaySilently ||
+        m_state.track_properties[closest_match->track_id].mode == Track::ModeLearningSilently;
+    if (m_state.midi_out && !silently)
+      m_state.midi_out->Write(ev);
+
+    // Adjust our statistics
+    recordHit(*closest_match);
+    countStreak(closest_match->start);
+    m_current_combo++;
+    m_state.stats.longest_combo = max(m_current_combo, m_state.stats.longest_combo);
+
+    TranslatedNote replacement = *closest_match;
+    replacement.state = UserHit;
+
+    m_notes.erase(closest_match);
+    m_notes.insert(replacement);
+
+    // When both hands have the same note at the same time, one press
+    // plays both. Otherwise the other one could only be missed.
+    vector<TranslatedNote> twins;
+    for (TranslatedNoteSet::iterator i = m_notes.begin(); i != m_notes.end() && i->start <= replacement.start; ++i) {
+      if (i->start == replacement.start && i->note_id == replacement.note_id && i->state == UserPlayable)
+        twins.push_back(*i);
+    }
+
+    for (size_t i = 0; i < twins.size(); ++i) {
+      recordHit(twins[i]);
+      m_notes.erase(twins[i]);
+      twins[i].state = UserHit;
+      m_notes.insert(twins[i]);
+    }
+  }
+
+  else {
+    // Pressing a released chord note again isn't a mistake: it was already
+    // scored, so just sound it and let the chord be completed.
+    TranslatedNoteSet::const_iterator again = m_notes.end();
+    if (m_required_notes.count(note_number))
+      again = findHitNoteDueNow(note_number);
+
+    if (again != m_notes.end()) {
+      note_color = m_state.track_properties[again->track_id].color;
+
       ActiveNote n;
-      n.channel = closest_match->channel;
-      n.note_id = closest_match->note_id;
-      n.velocity = closest_match->velocity;
+      n.channel = again->channel;
+      n.note_id = again->note_id;
+      n.velocity = again->velocity;
       m_active_notes.insert(n);
 
-      // Play it
       ev.SetChannel(n.channel);
       ev.SetVelocity(scaledVelocity(n.velocity));
 
-      bool silently =
-          m_state.track_properties[closest_match->track_id].mode == Track::ModeYouPlaySilently ||
-          m_state.track_properties[closest_match->track_id].mode == Track::ModeLearningSilently;
-      if (m_state.midi_out && !silently)
+      const Track::Mode mode = m_state.track_properties[again->track_id].mode;
+      if (m_state.midi_out && mode != Track::ModeYouPlaySilently && mode != Track::ModeLearningSilently)
         m_state.midi_out->Write(ev);
-
-      // Adjust our statistics
-      recordHit(*closest_match);
-      m_current_combo++;
-      m_state.stats.longest_combo = max(m_current_combo, m_state.stats.longest_combo);
-
-      TranslatedNote replacement = *closest_match;
-      replacement.state = UserHit;
-
-      m_notes.erase(closest_match);
-      m_notes.insert(replacement);
-
-      // When both hands have the same note at the same time, one press
-      // plays both. Otherwise the other one could only be missed.
-      vector<TranslatedNote> twins;
-      for (TranslatedNoteSet::iterator i = m_notes.begin(); i != m_notes.end() && i->start <= replacement.start; ++i) {
-        if (i->start == replacement.start && i->note_id == replacement.note_id && i->state == UserPlayable)
-          twins.push_back(*i);
-      }
-
-      for (size_t i = 0; i < twins.size(); ++i) {
-        recordHit(twins[i]);
-        m_notes.erase(twins[i]);
-        twins[i].state = UserHit;
-        m_notes.insert(twins[i]);
-      }
     }
-
     else {
-      // Pressing a released chord note again isn't a mistake: it was already
-      // scored, so just sound it and let the chord be completed.
-      TranslatedNoteSet::const_iterator again = m_notes.end();
-      if (m_required_notes.count(note_number))
-        again = findHitNoteDueNow(note_number);
-
-      if (again != m_notes.end()) {
-        note_color = m_state.track_properties[again->track_id].color;
-
-        ActiveNote n;
-        n.channel = again->channel;
-        n.note_id = again->note_id;
-        n.velocity = again->velocity;
-        m_active_notes.insert(n);
-
-        ev.SetChannel(n.channel);
-        ev.SetVelocity(scaledVelocity(n.velocity));
-
-        const Track::Mode mode = m_state.track_properties[again->track_id].mode;
-        if (m_state.midi_out && mode != Track::ModeYouPlaySilently && mode != Track::ModeLearningSilently)
-          m_state.midi_out->Write(ev);
-      }
-      else {
-        m_state.stats.stray_notes++;
-        recordWrong();
-      }
+      m_state.stats.stray_notes++;
+      m_streak.Break();
+      recordWrong();
     }
-
-    m_state.stats.total_notes_user_pressed++;
-    // Display a pressed key by an user
-    // Display a colored key, if it is pressed correctly
-    // Otherwise display a grey key
-    // 
-    // If we comment this code, than a missed user pressed key will not shown.
-    // But correct presed key will be shown as usual.
-    m_keyboard->SetKeyActive(note_name, true, note_color);
-    userPressedKey(note_number, true);
   }
+
+  m_state.stats.total_notes_user_pressed++;
+  // Display a pressed key by an user
+  // Display a colored key, if it is pressed correctly
+  // Otherwise display a grey key
+  // 
+  // If we comment this code, than a missed user pressed key will not shown.
+  // But correct presed key will be shown as usual.
+  m_keyboard->SetKeyActive(note_name, true, note_color);
+  userPressedKey(note_number, true);
 }
 
 void PlayingState::Resize() {
@@ -699,28 +728,85 @@ void PlayingState::updateControls() {
   m_volume.Update(Mouse(), m_state.base_volume);
 }
 
-void PlayingState::drawControls(Renderer &renderer) const {
-  const int score_x = Layout::ScreenMarginX;
-  const int middle = m_pause.y + m_pause.h / 2;
+// The whole score, and what each hand added to it
+void PlayingState::drawScore(Renderer &renderer) const {
+  struct Part { string text; SDL_Color color; int size; bool has_square; SDL_Color square; };
+  vector<Part> parts;
 
-  TextWriter score_label(score_x, middle - 9, renderer, false, Layout::TimeFontSize);
-  score_label << Text("Score", Gray);
+  const SongStatistics &stats = m_state.stats;
+  const int total_size = Layout::TitleFontSize + 4;
+  parts.push_back({ STRING(stats.Points()), White, total_size, false, White });
 
-  const int score_size = Layout::TitleFontSize + 4;
-  const string score = STRING(static_cast<int>(m_state.stats.score));
-  TextWriter score_text(score_x + 50, middle - 16, renderer, false, score_size);
-  score_text << score;
+  if (m_recorder.Get().hand == "both") {
+    for (TrackHand hand : { HandLeft, HandRight }) {
+      SDL_Color color = White;
+      for (size_t i = m_state.track_properties.size(); i-- > 0;)
+        if (TrackStore::IsPlayedByUser(m_state.track_properties[i].mode) && m_state.midi->Tracks()[i].Hand() == hand)
+          color = Track::ColorNoteWhite[m_state.track_properties[i].color];
 
-  const string multiplier = STRING("x" << fixed << setprecision(1) << CalculateScoreMultiplier());
-  const int multiplier_x = score_x + 50 + TextWriter::Width(score, score_size) + 14;
-  TextWriter multiplier_text(multiplier_x, middle - 11, renderer, false, Layout::ButtonFontSize);
-  multiplier_text << Text(multiplier, Renderer::ToColor(138, 226, 52));
-
-  if (m_should_retry) {
-    TextWriter retry(multiplier_x + TextWriter::Width(multiplier, Layout::ButtonFontSize) + 14, middle - 11,
-                     renderer, false, Layout::ButtonFontSize);
-    retry << Text("Retry", Renderer::ToColor(114, 159, 207));
+      parts.push_back({ hand == HandLeft ? STRING("L " << stats.LeftPoints()) : STRING("R " << stats.RightPoints()),
+                        White, 14, true, color });
+    }
   }
+
+  parts.push_back({ STRING("x" << fixed << setprecision(1) << CalculateScoreMultiplier()),
+                    Renderer::ToColor(138, 226, 52), Layout::ButtonFontSize, false, White });
+  if (m_should_retry)
+    parts.push_back({ "Retry", Renderer::ToColor(114, 159, 207), Layout::ButtonFontSize, false, White });
+
+  const static int Gap = 12, SquareWidth = 15;
+  const int left = Layout::ScreenMarginX + 50;
+  const auto width = [](const Part &p) { return (p.has_square ? SquareWidth : 0) + TextWriter::Width(p.text, p.size); };
+
+  // Until it fits before the buttons
+  for (int smaller = 0; smaller < 8; ++smaller) {
+    int end = left - Gap;
+    for (const Part &p : parts)
+      end += Gap + width(p);
+    if (end <= m_pause.x - Gap)
+      break;
+    for (Part &p : parts)
+      p.size = max(10, p.size - 1);
+  }
+
+  const int middle = m_pause.y + m_pause.h / 2;
+  TextWriter label(Layout::ScreenMarginX, middle - 9, renderer, false, Layout::TimeFontSize);
+  label << Text("Score", Gray);
+
+  int x = left;
+  for (const Part &p : parts) {
+    if (p.has_square) {
+      renderer.ForceTexture(0);
+      renderer.SetColor(p.square);
+      renderer.DrawQuad(x, middle - 5, 11, 11);
+      renderer.SetColor(White);
+    }
+    TextWriter writer(x + (p.has_square ? SquareWidth : 0), middle - p.size * 2 / 3, renderer, false, p.size);
+    writer << Text(p.text, p.color);
+    x += width(p) + Gap;
+  }
+}
+
+void PlayingState::drawStreak(Renderer &renderer) const {
+  const static int ShownFrom = 5;
+
+  m_fireworks.Draw(renderer, m_keyboard->KeysTop(0));
+
+  if (m_streak.Count() >= ShownFrom) {
+    const int size = 18 + min(12, m_streak.Count() / 8);
+    TextWriter count(GetStateWidth() / 2, 150 - size / 2, renderer, true, size);
+    count.keep_colors() << STRING(m_streak.Count() << " in a row");
+  }
+
+  if (m_praise_left > 0) {
+    const int alpha = static_cast<int>(min<microseconds_t>(255, m_praise_left * 255 / 500000));
+    TextWriter praise(GetStateWidth() / 2, 104, renderer, true, 28);
+    praise.keep_colors() << Text(m_praise, Renderer::ToColor(255, 255, 255, alpha));
+  }
+}
+
+void PlayingState::drawControls(Renderer &renderer) const {
+  drawScore(renderer);
 
   Layout::DrawTextButton(renderer, m_pause, m_paused ? "Resume" : "Pause", m_paused);
   Layout::DrawTextButton(renderer, m_backward, "-5 s");
@@ -750,6 +836,10 @@ void PlayingState::Update() {
   updateCursor();
 
   updateControls();
+
+  const microseconds_t frame_time = static_cast<microseconds_t>(GetDeltaMicroseconds());
+  m_fireworks.Advance(frame_time);
+  m_praise_left = max<microseconds_t>(0, m_praise_left - frame_time);
 
   // Calculate how visible the title bar should be
   const static double fade_in_ms = 350.0;
@@ -802,6 +892,11 @@ void PlayingState::Update() {
         m_wait_time += waited;
         m_recorder.Wait(waited, isReplaying());
       }
+      // Looking for the right keys is fine, but not for this long
+      const static microseconds_t MaxStreakWait = 3000000;
+      if (m_wait_time >= MaxStreakWait)
+        m_streak.Break();
+
       if (m_wait_time >= MaxBackingRing)
         silenceBackingNotes();
     }
@@ -826,6 +921,7 @@ void PlayingState::Update() {
     if (m_state.midi_in && note->state == UserPlayable && window_end <= cur_time){
       TranslatedNote note_copy = *note;
       note_copy.state = UserMissed;
+      m_streak.Break();
 
       // Counted right away, since a retry may come before the note ends
       if (m_recorder.Miss(note_copy, m_state.song_speed)) {
@@ -910,6 +1006,10 @@ void PlayingState::Update() {
     m_should_retry = false;
     m_should_wait_after_retry = false;
     m_retry_start = new_time;
+
+    // It would be the same notes again
+    m_streak.Break();
+    m_streak.NewPass();
   }
   else
   if (IsKeyPressed(KeyBackward) || m_backward.hit) {
@@ -932,6 +1032,10 @@ void PlayingState::Update() {
     m_should_retry = false;
     m_should_wait_after_retry = false;
     m_retry_start = new_time;
+
+    // It would be the same notes again
+    m_streak.Break();
+    m_streak.NewPass();
   }
   else
   {
@@ -956,6 +1060,7 @@ void PlayingState::Update() {
         m_should_retry = false;
         // Should wait after retry for initial keys to be pressed
         m_should_wait_after_retry = true;
+        m_streak.NewPass();
 
         microseconds_t delta_microseconds = static_cast<microseconds_t>(GetDeltaMicroseconds());
         microseconds_t new_time= m_retry_start-delta_microseconds;
@@ -1180,17 +1285,15 @@ void PlayingState::Draw(Renderer &renderer) const {
 
   drawSection(renderer);
 
-  // Show the combo
-  if (m_current_combo > 5) {
-    int combo_font_size = 20;
-    combo_font_size += (m_current_combo / 10);
+  // Clear of the buttons, whether they're shown or not
+  int name_size = Layout::ButtonFontSize;
+  const int name_right = GetStateWidth() - Layout::ScreenMarginX;
+  const int name_space = name_right - (m_remember_button.x + m_remember_button.w + 12) - 2*Layout::LabelPadding;
+  const string name = Layout::Fit(m_state.song_title, name_space, name_size);
+  Layout::DrawLabel(renderer, name, name_right - TextWriter::Width(name, name_size) - 2*Layout::LabelPadding,
+                    16 + (Layout::ButtonFontSize - name_size) / 2, name_size);
 
-    int combo_x = GetStateWidth() / 2;
-    int combo_y = GetStateHeight() - CalcKeyboardHeight() + 30 - (combo_font_size/2);
-
-    TextWriter combo_text(combo_x, combo_y, renderer, true, combo_font_size);
-    combo_text.keep_colors() << STRING(m_current_combo << " Combo!");
-  }
+  drawStreak(renderer);
 
   if (m_cursor_visible) {
     m_home_button.Draw(renderer);
@@ -1456,6 +1559,7 @@ void PlayingState::goToSectionStart()
   m_backing_notes.clear();
   m_wait_time = 0;
   m_keyboard->ResetActiveKeys();
+  m_streak.NewPass();
 
   m_notes = m_state.midi->Notes();
   m_notes_history.clear();

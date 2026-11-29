@@ -139,6 +139,9 @@ void TrackTile::Draw(Renderer &renderer, const Midi *midi, Tga *buttons, Tga *bo
   TextWriter note_count(95, 35, renderer, false, 14);
   note_count.keep_colors() << static_cast<const unsigned int>(track.Notes().size());
 
+  TextWriter hand(200, 35, renderer, false, 14);
+  hand.keep_colors() << track.HandLabel();
+
   int color_offset = GraphicHeight * static_cast<int>(m_color);
   if (gray_out_buttons)
     color_offset = GraphicHeight * Track::UserSelectableColorCount;

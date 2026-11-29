@@ -106,6 +106,12 @@ private:
   unsigned long FindFirstNotePulse();
 
   void BuildTempoTrack();
+
+  // Gives each hand its own track, if both share the only track with notes
+  void SplitHands();
+
+  // Finds out which hand plays each track
+  void DiscoverHands();
   void TranslateNotes(const NoteSet &notes, unsigned short pulses_per_quarter_note);
 
   bool m_initialized;

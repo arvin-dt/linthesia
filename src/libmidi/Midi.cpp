@@ -7,6 +7,8 @@
 // See COPYING for license information
 
 #include "Midi.h"
+
+#include <cctype>
 #include "MidiEvent.h"
 #include "MidiTrack.h"
 #include "MidiUtil.h"
@@ -125,6 +127,10 @@ Midi Midi::ReadFromStream(istream &stream) {
     m.m_tracks.push_back(MidiTrack::ReadFromStream(stream));
   }
 
+  m.SplitHands();
+  m.DiscoverHands();
+
+  track_count = static_cast<unsigned short>(m.m_tracks.size());
   m.BuildTempoTrack();
 
   // Tell our tracks their IDs
@@ -168,6 +174,100 @@ Midi Midi::ReadFromStream(istream &stream) {
    m.m_bar_line_usecs = bar_line_usecs;
 
    return m;
+}
+
+void Midi::SplitHands() {
+  size_t with_notes = 0;
+  size_t index = 0;
+  for (size_t i = 0; i < m_tracks.size(); ++i) {
+    if (m_tracks[i].hasNotes()) {
+      with_notes++;
+      index = i;
+    }
+  }
+
+  if (with_notes != 1)
+    return;
+
+  MidiTrack lower = MidiTrack::CreateBlankTrack();
+  if (m_tracks[index].SplitPianoChannels(lower))
+    m_tracks.insert(m_tracks.begin() + index + 1, lower);
+}
+
+// Lower case words of a name, with a space around each of them
+static string NameWords(const string &name) {
+  string words = " ";
+  for (size_t i = 0; i < name.size(); ++i) {
+    const unsigned char c = static_cast<unsigned char>(name[i]);
+    if (isalnum(c))
+      words += static_cast<char>(tolower(c));
+    else if (words[words.size() - 1] != ' ')
+      words += ' ';
+  }
+
+  if (words[words.size() - 1] != ' ')
+    words += ' ';
+
+  return words;
+}
+
+static bool HasWord(const string &words, const string &word) {
+  return words.find(" " + word + " ") != string::npos;
+}
+
+void Midi::DiscoverHands() {
+  vector<size_t> playable, high, low;
+
+  bool any_named = false;
+  for (size_t i = 0; i < m_tracks.size(); ++i) {
+    MidiTrack &t = m_tracks[i];
+    if (!t.hasNotes())
+      continue;
+
+    playable.push_back(i);
+    if (t.IsPercussion())
+      continue;
+
+    const string words = NameWords(t.TrackName());
+    const bool right = HasWord(words, "right hand") || HasWord(words, "rh") ||
+                       HasWord(words, "r h") || words == " right ";
+    const bool left = HasWord(words, "left hand") || HasWord(words, "lh") ||
+                      HasWord(words, "l h") || words == " left ";
+
+    // A track naming both hands doesn't tell us anything
+    if (right != left) {
+      t.SetHand(right ? HandRight : HandLeft, false);
+      any_named = true;
+    }
+
+    if (t.IsPiano() && (HasWord(words, "high") || HasWord(words, "upper")))
+      high.push_back(i);
+    if (t.IsPiano() && (HasWord(words, "low") || HasWord(words, "lower")))
+      low.push_back(i);
+  }
+
+  if (any_named)
+    return;
+
+  // Names of the staves in a piano score
+  if (high.size() == 1 && low.size() == 1 && high[0] != low[0]) {
+    m_tracks[high[0]].SetHand(HandRight, false);
+    m_tracks[low[0]].SetHand(HandLeft, false);
+    return;
+  }
+
+  // Otherwise, guess that the higher track is for the right hand
+  if (playable.size() != 2)
+    return;
+
+  MidiTrack &a = m_tracks[playable[0]];
+  MidiTrack &b = m_tracks[playable[1]];
+  if (!a.IsPiano() || !b.IsPiano() || a.AverageNote() == b.AverageNote())
+    return;
+
+  const bool a_is_right = a.AverageNote() > b.AverageNote();
+  a.SetHand(a_is_right ? HandRight : HandLeft, true);
+  b.SetHand(a_is_right ? HandLeft : HandRight, true);
 }
 
 // NOTE: This is required for much of the other functionality provided

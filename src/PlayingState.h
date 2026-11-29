@@ -11,6 +11,7 @@
 
 #include <string>
 #include <vector>
+#include <map>
 #include <set>
 
 #include "libmidi/Midi.h"
@@ -69,6 +70,10 @@ private:
   // Notes that came due in the most recent update.  While the song waits,
   // they all have to be held together.
   std::set<int> m_chord_notes;
+
+  // Last track that started each note, so another track's
+  // note-off doesn't cancel it
+  std::map<int, size_t> m_note_owner;
 
   // Automatically played notes still sounding, as (channel, note)
   std::set<std::pair<int, int> > m_backing_notes;

@@ -885,6 +885,7 @@ void PlayingState::filePressedKey(int note_number, bool active, size_t track_id)
         if (active && isNoteInPlayableRange(note_number))
         {
             // Don't wait for a note the user already played slightly early
+            m_note_owner[note_number] = track_id;
             const bool hit_early = wasNoteHitEarly(note_number);
             if (!hit_early)
                 m_required_notes.insert(note_number);
@@ -893,7 +894,7 @@ void PlayingState::filePressedKey(int note_number, bool active, size_t track_id)
             if (!hit_early || isKeyPressed(note_number))
                 m_chord_notes.insert(note_number);
         }
-        else
+        else if (!active && m_note_owner[note_number] == track_id)
         {
             m_required_notes.erase(note_number);
             m_chord_notes.erase(note_number);

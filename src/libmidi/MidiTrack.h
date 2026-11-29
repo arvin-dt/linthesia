@@ -22,6 +22,13 @@ typedef std::vector<MidiEvent> MidiEventList;
 typedef std::vector<unsigned long> MidiEventPulsesList;
 typedef std::vector<microseconds_t> MidiEventMicrosecondList;
 
+// Which hand a track is meant to be played with
+enum TrackHand {
+  HandUnknown,
+  HandLeft,
+  HandRight
+};
+
 class MidiTrack {
 public:
   static MidiTrack ReadFromStream(std::istream &stream);
@@ -65,6 +72,33 @@ public:
     return m_instrument_id == InstrumentIdPercussion;
   }
 
+  bool IsPiano() const {
+    // The first General MIDI family: programs 0 to 7
+    return m_instrument_id >= 0 && m_instrument_id < 8;
+  }
+
+  // First (non-empty) name given to the track in the file
+  std::string TrackName() const;
+
+  // MIDI notes have no hand, so this is set one level up (see Midi)
+  void SetHand(TrackHand hand, bool guessed) {
+    m_hand = hand;
+    m_hand_guessed = guessed;
+  }
+
+  TrackHand Hand() const {
+    return m_hand;
+  }
+
+  // Text to show to the user, empty if unknown.  Guesses end with a "?"
+  std::string HandLabel() const;
+
+  double AverageNote() const;
+
+  // If the track is a piano playing on exactly two channels, moves the lower
+  // channel to lower_track (leaving the higher one here) and returns true.
+  bool SplitPianoChannels(MidiTrack &lower_track);
+
   const NoteSet &Notes() const {
     return m_note_set;
   }
@@ -104,7 +138,9 @@ public:
 
 private:
   MidiTrack() :
-    m_instrument_id(0) {
+    m_instrument_id(0),
+    m_hand(HandUnknown),
+    m_hand_guessed(false) {
 
     Reset();
   }
@@ -119,6 +155,9 @@ private:
   NoteSet m_note_set;
 
   int m_instrument_id;
+
+  TrackHand m_hand;
+  bool m_hand_guessed;
 
   microseconds_t m_running_microseconds;
   long m_last_event;

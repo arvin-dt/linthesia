@@ -268,3 +268,85 @@ void MidiTrack::GoTo(microseconds_t microsecond_song_position) {
       break;
   }
 }
+
+string MidiTrack::TrackName() const {
+  for (size_t i = 0; i < m_events.size(); ++i) {
+    const MidiEvent &ev = m_events[i];
+    if (ev.Type() == MidiEventType_Meta &&
+        ev.MetaType() == MidiMetaEvent_TrackName && !ev.Text().empty())
+      return ev.Text();
+  }
+
+  return "";
+}
+
+string MidiTrack::HandLabel() const {
+  if (m_hand == HandUnknown)
+    return "";
+
+  const string label = (m_hand == HandRight ? "Right Hand" : "Left Hand");
+  return m_hand_guessed ? label + "?" : label;
+}
+
+double MidiTrack::AverageNote() const {
+  if (m_note_set.empty())
+    return 0.0;
+
+  double total = 0.0;
+  for (NoteSet::const_iterator i = m_note_set.begin(); i != m_note_set.end(); ++i)
+    total += i->note_id;
+
+  return total / m_note_set.size();
+}
+
+bool MidiTrack::SplitPianoChannels(MidiTrack &lower_track) {
+  if (!IsPiano())
+    return false;
+
+  // channel -> (note count, sum of note numbers)
+  map<int, pair<double, double> > channels;
+  for (size_t i = 0; i < m_events.size(); ++i) {
+    const MidiEvent &ev = m_events[i];
+    if (ev.Type() != MidiEventType_NoteOn || ev.NoteVelocity() == 0)
+      continue;
+
+    channels[ev.Channel()].first += 1;
+    channels[ev.Channel()].second += ev.NoteNumber();
+  }
+
+  if (channels.size() != 2)
+    return false;
+
+  const double first = channels.begin()->second.second / channels.begin()->second.first;
+  const double second = channels.rbegin()->second.second / channels.rbegin()->second.first;
+  if (first == second)
+    return false;
+
+  const int lower = (first < second) ? channels.begin()->first : channels.rbegin()->first;
+
+  // Everything that isn't on the lower channel (names,
+  // tempo changes, ...) stays in this track
+  const MidiEventList events = m_events;
+  const MidiEventPulsesList pulses = m_event_pulses;
+  m_events.clear();
+  m_event_pulses.clear();
+  lower_track = CreateBlankTrack();
+
+  for (size_t i = 0; i < events.size(); ++i) {
+    MidiEvent ev = events[i];
+    const bool has_channel = ev.Type() != MidiEventType_Meta &&
+                             ev.Type() != MidiEventType_SysEx &&
+                             ev.Type() != MidiEventType_Unknown;
+
+    MidiTrack &t = (has_channel && ev.Channel() == lower) ? lower_track : *this;
+    ev.SetDeltaPulses(pulses[i] - (t.m_event_pulses.empty() ? 0 : t.m_event_pulses.back()));
+    t.m_events.push_back(ev);
+    t.m_event_pulses.push_back(pulses[i]);
+  }
+
+  BuildNoteSet();
+  DiscoverInstrument();
+  lower_track.BuildNoteSet();
+  lower_track.DiscoverInstrument();
+  return true;
+}

@@ -127,6 +127,36 @@ private:
   void Play(microseconds_t delta_microseconds);
   void Listen();
 
+  // Section of the song being practiced
+  size_t barAt(microseconds_t time) const;
+  size_t barAtX(int x) const;
+  int timeToX(microseconds_t time) const;
+  microseconds_t barStart(size_t bar) const;
+  microseconds_t barEnd(size_t bar) const;
+  microseconds_t sectionLeadIn() const;
+  std::string sectionText(size_t first, size_t last) const;
+  void selectSection(size_t first, size_t last);
+  void clearSection();
+  void goToSectionStart();
+  void updateSection();
+  void setRemember(bool remember);
+  void saveSection();
+  void advance(microseconds_t delta_microseconds);
+  void filterNotesBySection();
+  void sendProgramsUntil(microseconds_t time);
+  void drawSection(Renderer &renderer) const;
+  void drawMeasures(Renderer &renderer) const;
+
+  std::vector<microseconds_t> m_bars;  // where each bar starts
+  ButtonState m_back_button;
+  ButtonState m_section_bar, m_repeat_button, m_clear_button, m_remember_button;
+  std::string m_song_id;
+  bool m_section_dragging = false;
+  size_t m_drag_from = 0, m_drag_to = 0;
+
+  // The section was played once, and can be started again
+  bool m_section_done = false;
+
   double CalculateScoreMultiplier() const;
 
   bool m_paused;

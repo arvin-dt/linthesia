@@ -17,13 +17,16 @@ SongTile::SongTile(int x, int y, string path, string title, bool dir, Tga *frame
 
   // Initialize the size and position of each button
   whole_tile = ButtonState(0, 0, SongTileWidth, SongTileHeight);
-  button_sample = ButtonState(SongTileWidth - 18 - 68, 26, 68, 28);
+  button_play = ButtonState(SongTileWidth - 18 - 60, 26, 60, 28);
+  button_sample = ButtonState(button_play.x - 6 - 60, 26, 60, 28);
 }
 
 void SongTile::Update(const MouseInfo &translated_mouse) {
   whole_tile.Update(translated_mouse);
-  if (!m_dir)
+  if (!m_dir) {
     button_sample.Update(translated_mouse);
+    button_play.Update(translated_mouse);
+  }
 }
 
 void SongTile::Draw(Renderer &renderer, bool sample_playing) const {
@@ -46,8 +49,10 @@ void SongTile::Draw(Renderer &renderer, bool sample_playing) const {
   TileIcons::DrawName(renderer, 72, 40, right - 72 - (m_dir ? 0 : DurationWidth), m_name);
   TileIcons::DrawTextRight(renderer, right, 40, m_duration);
 
-  if (!m_dir)
+  if (!m_dir) {
     Layout::DrawTextButton(renderer, button_sample, sample_playing ? "Stop" : "Sample", sample_playing);
+    Layout::DrawTextButton(renderer, button_play, "Play");
+  }
 
   renderer.ResetOffset();
 }

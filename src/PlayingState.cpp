@@ -8,6 +8,7 @@
 
 #include "PlayingState.h"
 #include "SongLibState.h"
+#include "SectionStore.h"
 #include "Appearance.h"
 #include "TrackSelectionState.h"
 #include "StatsState.h"
@@ -93,7 +94,30 @@ void PlayingState::ResetSong() {
   m_should_wait_after_retry = false;
   m_retry_start = m_state.midi->GetNextBarInMicroseconds(-1000000000);
 
+  m_bars.clear();
+  const MidiEventMicrosecondList &lines = m_state.midi->GetBarLines();
+  const microseconds_t song_end = m_state.midi->GetDeadAirStartOffsetMicroseconds() +
+                                  m_state.midi->GetSongLengthInMicroseconds();
+  for (MidiEventMicrosecondList::const_iterator i = lines.begin(); i != lines.end(); ++i)
+    if (m_bars.empty() || *i < song_end)
+      m_bars.push_back(*i);
+
+  // When the song is opened. Later on, it's as the user left it.
+  m_song_id = Progress::SongId(m_state.midi->Notes());
+  const long long profile = Progress::Current().id;
+  if (m_state.section.profile != profile) {
+    m_state.section = SectionStore::Load(m_song_id);
+    m_state.section.profile = profile;
+  }
+
+  if (m_state.section.last >= m_bars.size())
+    m_state.section.active = false;
+
   StartAttempt();
+
+  // After the attempt has counted all the notes of the song
+  if (m_state.section.active)
+    goToSectionStart();
 }
 
 PlayingState *PlayingState::s_active = 0;
@@ -309,6 +333,12 @@ void PlayingState::Play(microseconds_t delta_microseconds) {
   // delta_microseconds = 0 means, that we are on pause
   m_previous_song_position = m_state.midi->GetSongPositionInMicroseconds();
   m_chord_notes.clear();
+
+  // See advance: an update is never both in and out of the section
+  const bool muted = m_state.section.active &&
+    (m_previous_song_position < barStart(m_state.section.first) - 1 ||
+     m_previous_song_position >= barEnd(m_state.section.last) - 1);
+
   MidiEventListWithTrackId evs = m_state.midi->Update(delta_microseconds);
 
   // These cycle is for keyboard updates (not falling keys)
@@ -340,6 +370,10 @@ void PlayingState::Play(microseconds_t delta_microseconds) {
         && ev.Type() != MidiEventType_NoteOn
         && ev.Type() != MidiEventType_NoteOff)
       play = true;
+
+    // Only the section is heard, not what leads to it or follows it
+    if (muted && ev.Type() == MidiEventType_NoteOn && ev.NoteVelocity() > 0)
+      continue;
 
     if (ev.Type() == MidiEventType_NoteOn || ev.Type() == MidiEventType_NoteOff) {
       int vel = ev.NoteVelocity();
@@ -583,7 +617,8 @@ void PlayingState::updateCursor() {
   m_cursor_idle = moved ? 0 : m_cursor_idle + static_cast<microseconds_t>(GetDeltaMicroseconds());
 
   // Don't take the button away from under the cursor
-  const bool visible = moved || (m_cursor_visible && (m_cursor_idle < HideAfter || m_home_button.Hovering() || m_fullscreen.Hovering() || m_volume.Hovering()));
+  const bool visible = moved || (m_cursor_visible && (m_cursor_idle < HideAfter || m_home_button.Hovering() || m_fullscreen.Hovering() || m_volume.Hovering() ||
+                        m_section_dragging || m_back_button.hovering || m_section_bar.hovering || m_repeat_button.hovering || m_clear_button.hovering || m_remember_button.hovering));
   if (visible != m_cursor_visible) {
     m_cursor_visible = visible;
 
@@ -594,8 +629,10 @@ void PlayingState::updateCursor() {
   }
 
   m_fullscreen.Place(Layout::ScreenMarginX + 46, 12);
+  m_back_button = ButtonState(Layout::ScreenMarginX + 100, 8, 70, 34);
   if (m_cursor_visible) {
     m_home_button.Update(mouse);
+    m_back_button.Update(mouse);
     m_fullscreen.Update(mouse);
   }
 }
@@ -645,7 +682,7 @@ void PlayingState::Update() {
     if (areAllRequiredKeysPressed())
     {
       m_wait_time = 0;
-      Play(delta_microseconds);
+      advance(delta_microseconds);
 //    m_should_wait_after_retry = false; // always reset onces pressed
     }
     else {
@@ -719,6 +756,8 @@ void PlayingState::Update() {
     }
   }
 
+  updateSection();
+
   if(IsKeyPressed(KeyGreater))
     m_note_offset += 12;
 
@@ -771,6 +810,9 @@ void PlayingState::Update() {
     // Go 5 seconds forward
     microseconds_t cur_time = m_state.midi->GetSongPositionInMicroseconds();
     microseconds_t new_time = cur_time + 5000000;
+    if (m_state.section.active)
+      new_time = max(barStart(m_state.section.first) - sectionLeadIn(),
+                     min(barEnd(m_state.section.last) - 1, new_time));
     m_state.midi->GoTo(new_time);
     m_required_notes.clear();
     m_wait_time = 0;
@@ -779,6 +821,7 @@ void PlayingState::Update() {
     m_keyboard->ResetActiveKeys();
     m_notes = m_state.midi->Notes();
     m_notes_history.clear();
+    filterNotesBySection();
     SetupNoteState();
     m_should_retry = false;
     m_should_wait_after_retry = false;
@@ -789,6 +832,9 @@ void PlayingState::Update() {
     // Go 5 seconds back
     microseconds_t cur_time = m_state.midi->GetSongPositionInMicroseconds();
     microseconds_t new_time = cur_time - 5000000;
+    if (m_state.section.active)
+      new_time = max(barStart(m_state.section.first) - sectionLeadIn(),
+                     min(barEnd(m_state.section.last) - 1, new_time));
     m_state.midi->GoTo(new_time);
     m_required_notes.clear();
     m_wait_time = 0;
@@ -797,6 +843,7 @@ void PlayingState::Update() {
     m_keyboard->ResetActiveKeys();
     m_notes = m_state.midi->Notes();
     m_notes_history.clear();
+    filterNotesBySection();
     SetupNoteState();
     m_should_retry = false;
     m_should_wait_after_retry = false;
@@ -857,6 +904,8 @@ void PlayingState::Update() {
           m_notes.insert(n);
         }
 
+        filterNotesBySection();
+
         // To avoid checks for keys that start before and stop after new_time 
         eraseUntilTime(new_time);
       }
@@ -871,6 +920,7 @@ void PlayingState::Update() {
   if (IsKeyPressed(KeySpace))
   {
     m_paused = !m_paused;
+    m_section_done = false;
     m_state.dpms_thread->pauseScreensaver(!m_any_learning_track && !m_paused);
   }
 
@@ -887,7 +937,16 @@ void PlayingState::Update() {
     return;
   }
 
-  if (IsKeyPressed(KeyEscape)) {
+  // The first Escape only leaves the section, unless it's remembered. The button
+  // leaves the song, and the section is still there when coming back.
+  const bool back = m_cursor_visible && m_back_button.hit;
+  if (!back && IsKeyPressed(KeyEscape) && (m_section_dragging || (m_state.section.active && !m_state.section.remember))) {
+    if (m_section_dragging)
+      m_section_dragging = false;
+    else
+      clearSection();
+  }
+  else if (back || IsKeyPressed(KeyEscape)) {
     SaveAttempt();
 
     if (m_state.midi_out)
@@ -896,7 +955,10 @@ void PlayingState::Update() {
     if (m_state.midi_in)
       m_state.midi_in->Reset();
 
-    ChangeState(new TrackSelectionState(m_state));
+    if (m_state.from_library)
+      ChangeState(new SongLibState(m_state));
+    else
+      ChangeState(new TrackSelectionState(m_state));
     return;
   }
 
@@ -911,6 +973,9 @@ void PlayingState::Update() {
 
     if (m_state.midi_in && m_any_you_play_tracks)
       ChangeState(new StatsState(m_state));
+
+    else if (m_state.from_library)
+      ChangeState(new SongLibState(m_state));
 
     else
       ChangeState(new TrackSelectionState(m_state));
@@ -941,7 +1006,7 @@ void PlayingState::Draw(Renderer &renderer) const {
   double alpha = m_title_alpha;
   if (m_paused) {
     alpha = 1.0;
-    title_text = "Game Paused";
+    title_text = m_section_done ? "Section finished: Space plays it again" : "Game Paused";
   }
 
   if (alpha > 0.001) {
@@ -1053,6 +1118,8 @@ void PlayingState::Draw(Renderer &renderer) const {
     renderer.DrawQuad(pb_x, pb_y - 20, note_hit_pb_width, 16);
   }
 
+  drawSection(renderer);
+
   // Show the combo
   if (m_current_combo > 5) {
     int combo_font_size = 20;
@@ -1069,6 +1136,7 @@ void PlayingState::Draw(Renderer &renderer) const {
 
   if (m_cursor_visible) {
     m_home_button.Draw(renderer);
+    Layout::DrawTextButton(renderer, m_back_button, "Back");
     m_fullscreen.Draw(renderer);
   }
 }
@@ -1216,4 +1284,396 @@ NoteState PlayingState::findNodeState(const TranslatedNote& note, TranslatedNote
       return default_note_state;
 
   return n->state;
+}
+
+size_t PlayingState::barAt(microseconds_t time) const
+{
+  size_t bar = 0;
+  while (bar + 1 < m_bars.size() && m_bars[bar + 1] <= time)
+    ++bar;
+
+  return bar;
+}
+
+microseconds_t PlayingState::barStart(size_t bar) const
+{
+  return m_bars[bar];
+}
+
+microseconds_t PlayingState::barEnd(size_t bar) const
+{
+  if (bar + 1 < m_bars.size())
+    return m_bars[bar + 1];
+
+  // The position is compared with one less than this
+  return m_state.midi->GetDeadAirStartOffsetMicroseconds() + m_state.midi->GetSongLengthInMicroseconds() + 1;
+}
+
+// Time to get ready before the section starts, at any speed
+microseconds_t PlayingState::sectionLeadIn() const
+{
+  return max(500000, 20000 * m_state.song_speed);
+}
+
+// The progress bar starts with the first note
+int PlayingState::timeToX(microseconds_t time) const
+{
+  const double length = max(1.0, static_cast<double>(m_state.midi->GetSongLengthInMicroseconds()));
+  const double position = (time - m_state.midi->GetDeadAirStartOffsetMicroseconds()) / length;
+  const int width = GetStateWidth() - Layout::ScreenMarginX*2;
+  return Layout::ScreenMarginX + static_cast<int>(max(0.0, min(1.0, position)) * width);
+}
+
+size_t PlayingState::barAtX(int x) const
+{
+  const int width = max(1, GetStateWidth() - Layout::ScreenMarginX*2);
+  const double position = max(0.0, min(1.0, (x - Layout::ScreenMarginX) / static_cast<double>(width)));
+  return barAt(m_state.midi->GetDeadAirStartOffsetMicroseconds() +
+               static_cast<microseconds_t>(position * m_state.midi->GetSongLengthInMicroseconds()));
+}
+
+string PlayingState::sectionText(size_t first, size_t last) const
+{
+  // Numbered like the lines between the falling notes
+  if (first == last)
+    return STRING("Bar " << first + 1);
+
+  return STRING("Bars " << first + 1 << " to " << last + 1);
+}
+
+void PlayingState::filterNotesBySection()
+{
+  if (!m_state.section.active)
+    return;
+
+  const microseconds_t start = barStart(m_state.section.first);
+  const microseconds_t end = barEnd(m_state.section.last);
+  for (TranslatedNoteSet::iterator i = m_notes.begin(); i != m_notes.end();) {
+    if (i->start < start || i->start >= end)
+      i = m_notes.erase(i);
+    else
+      ++i;
+  }
+}
+
+// Instruments may be chosen in a part of the song that is skipped
+void PlayingState::sendProgramsUntil(microseconds_t time)
+{
+  if (!m_state.midi_out)
+    return;
+
+  map<int, pair<microseconds_t, MidiEvent> > programs;
+  for (size_t t = 0; t < m_state.midi->Tracks().size(); ++t) {
+    if (m_state.track_properties[t].mode == Track::ModeNotPlayed)
+      continue;
+
+    const MidiTrack &track = m_state.midi->Tracks()[t];
+    for (size_t i = 0; i < track.Events().size() && track.EventUsecs()[i] <= time; ++i) {
+      const MidiEvent &ev = track.Events()[i];
+      if (ev.Type() != MidiEventType_ProgramChange)
+        continue;
+
+      const int channel = ev.Channel();
+      const microseconds_t when = track.EventUsecs()[i];
+      if (!programs.count(channel) || programs[channel].first <= when)
+        programs[channel] = make_pair(when, ev);
+    }
+  }
+
+  for (map<int, pair<microseconds_t, MidiEvent> >::const_iterator i = programs.begin(); i != programs.end(); ++i)
+    m_state.midi_out->Write(i->second.second);
+}
+
+void PlayingState::goToSectionStart()
+{
+  const microseconds_t start = barStart(m_state.section.first);
+
+  m_state.midi->GoTo(start - sectionLeadIn());
+  if (m_state.midi_out)
+    m_state.midi_out->Reset();
+  sendProgramsUntil(m_state.midi->GetSongPositionInMicroseconds());
+
+  m_required_notes.clear();
+  m_chord_notes.clear();
+  m_backing_notes.clear();
+  m_wait_time = 0;
+  m_keyboard->ResetActiveKeys();
+
+  m_notes = m_state.midi->Notes();
+  m_notes_history.clear();
+  filterNotesBySection();
+  SetupNoteState();
+
+  m_should_retry = false;
+  m_should_wait_after_retry = false;
+  m_retry_start = start;
+}
+
+void PlayingState::selectSection(size_t first, size_t last)
+{
+  m_state.section.active = true;
+  m_state.section.first = min(first, last);
+  m_state.section.last = max(first, last);
+  m_section_done = false;
+  saveSection();
+  goToSectionStart();
+}
+
+// The song goes on from where it is
+void PlayingState::clearSection()
+{
+  if (!m_state.section.active)
+    return;
+
+  m_state.section.active = false;
+  m_section_done = false;
+
+  const microseconds_t position = m_state.midi->GetSongPositionInMicroseconds();
+  const TranslatedNoteSet old = m_notes;
+  m_notes = m_state.midi->Notes();
+  m_notes_history.clear();
+  SetupNoteState();
+  eraseUntilTime(position);
+
+  // Notes that can still be hit, like those the song is waiting for
+  for (TranslatedNoteSet::const_iterator i = old.begin(); i != old.end(); ++i) {
+    if (i->state == UserPlayable && i->start + KeyboardDisplay::NoteWindowLength / 2 > position) {
+      m_notes.erase(*i);
+      m_notes.insert(*i);
+    }
+  }
+
+  m_should_retry = false;
+  m_should_wait_after_retry = false;
+  m_retry_start = position;
+}
+
+// Plays, stopping at both ends of the section on the way
+void PlayingState::advance(microseconds_t delta_microseconds)
+{
+  if (m_state.section.active) {
+    const microseconds_t edges[] = { barStart(m_state.section.first) - 1, barEnd(m_state.section.last) - 1 };
+
+    for (microseconds_t edge : edges) {
+      const microseconds_t to_edge = edge - m_state.midi->GetSongPositionInMicroseconds();
+      if (to_edge <= 0 || delta_microseconds <= to_edge)
+        continue;
+
+      Play(to_edge);
+      delta_microseconds -= to_edge;
+
+      // The last notes have to be pressed first
+      if (!areAllRequiredKeysPressed())
+        return;
+    }
+  }
+
+  Play(delta_microseconds);
+}
+
+// Also used when the remembered section changes
+void PlayingState::saveSection()
+{
+  if (m_state.section.active && m_state.section.remember)
+    SectionStore::Save(m_song_id, m_state.section);
+}
+
+// Stays as it was if that can't be stored
+void PlayingState::setRemember(bool remember)
+{
+  if (remember ? SectionStore::Save(m_song_id, m_state.section) : SectionStore::Forget(m_song_id))
+    m_state.section.remember = remember;
+}
+
+void PlayingState::updateSection()
+{
+  Section &section = m_state.section;
+  const MouseInfo &mouse = Mouse();
+
+  m_section_bar = ButtonState(Layout::ScreenMarginX, CalcKeyboardHeight() + 22,
+                              GetStateWidth() - Layout::ScreenMarginX*2, 22);
+  m_repeat_button = ButtonState(Layout::ScreenMarginX + 176, 8, 80, 34);
+  m_clear_button = ButtonState(Layout::ScreenMarginX + 262, 8, 100, 34);
+  m_remember_button = ButtonState(Layout::ScreenMarginX + 368, 8, 120, 34);
+
+  if (m_cursor_visible) {
+    m_section_bar.Update(mouse);
+
+    if (m_section_bar.hovering && mouse.newPress.left) {
+      m_section_dragging = true;
+      m_drag_from = barAtX(mouse.x);
+    }
+
+    if (m_section_bar.hovering && mouse.newPress.right) {
+      m_section_dragging = false;
+      clearSection();
+    }
+
+    if (section.active) {
+      m_repeat_button.Update(mouse);
+      m_clear_button.Update(mouse);
+    }
+
+    // Can be unchecked even if the whole song is being played
+    if (section.active || section.remember) {
+      m_remember_button.Update(mouse);
+      if (m_remember_button.hit)
+        setRemember(!section.remember);
+    }
+  }
+
+  // A drag may wander off the bar
+  if (m_section_dragging) {
+    m_drag_to = barAtX(mouse.x);
+    if (!mouse.held.left) {
+      m_section_dragging = false;
+      selectSection(m_drag_from, m_drag_to);
+    }
+  }
+
+  // What leads to the section, or follows it, counts as its first or last bar
+  size_t bar = barAt(m_state.midi->GetSongPositionInMicroseconds());
+  if (section.active)
+    bar = max(section.first, min(section.last, bar));
+
+  if (IsKeyPressed(KeySectionStart))
+    selectSection(bar, section.active ? max(bar, section.last) : m_bars.size() - 1);
+  else if (IsKeyPressed(KeySectionEnd))
+    selectSection(section.active ? min(bar, section.first) : 0, bar);
+  else if (IsKeyPressed(KeySectionClear) || (section.active && m_clear_button.hit))
+    clearSection();
+  else if (section.active && IsKeyPressed(KeyEnter)) {
+    m_paused = false;
+    m_section_done = false;
+    goToSectionStart();
+  }
+
+  if (section.active && (IsKeyPressed(KeySectionRepeat) || m_repeat_button.hit)) {
+    section.repeat = !section.repeat;
+    saveSection();
+  }
+
+  // Wait until the last notes can't be hit any more
+  if (section.active && m_state.midi->GetSongPositionInMicroseconds() >=
+                        barEnd(section.last) + KeyboardDisplay::NoteWindowLength / 2) {
+    goToSectionStart();
+
+    if (!section.repeat) {
+      m_paused = true;
+      m_section_done = true;
+      m_state.dpms_thread->pauseScreensaver(false);
+    }
+  }
+}
+
+void PlayingState::drawSection(Renderer &renderer) const
+{
+  const Section &section = m_state.section;
+  const ButtonState &b = m_section_bar;
+  const int y = CalcKeyboardHeight() + 25;
+
+  renderer.ForceTexture(0);
+
+  // The whole length, brighter when there's a cursor to drag on it
+  renderer.SetColor(0x80, 0x80, 0x80, (m_cursor_visible && b.hovering) ? 0x60 : 0x30);
+  renderer.DrawQuad(b.x, y, b.w, 16);
+
+  if (section.active || m_section_dragging) {
+    const size_t first = m_section_dragging ? min(m_drag_from, m_drag_to) : section.first;
+    const size_t last = m_section_dragging ? max(m_drag_from, m_drag_to) : section.last;
+    const int left = timeToX(barStart(first));
+    const int width = max(3, timeToX(barEnd(last)) - left);
+
+    renderer.SetColor(114, 159, 207, 0x70);
+    renderer.DrawQuad(left, y, width, 16);
+    renderer.SetColor(114, 159, 207);
+    renderer.DrawQuad(left, y - 2, width, 2);
+    renderer.DrawQuad(left, y + 16, width, 2);
+
+    string text = sectionText(first, last);
+    if (!m_section_dragging)
+      text += section.repeat ? ", repeated" : ", once";
+
+    TextWriter label(m_remember_button.x + m_remember_button.w + 14, 16, renderer, false, Layout::ButtonFontSize);
+    label << text;
+  }
+
+  drawMeasures(renderer);
+
+  if (m_cursor_visible && section.active) {
+    Layout::DrawTextButton(renderer, m_repeat_button, "Repeat", section.repeat);
+    Layout::DrawTextButton(renderer, m_clear_button, "Whole song");
+  }
+
+  if (m_cursor_visible && (section.active || section.remember)) {
+    const ButtonState &r = m_remember_button;
+    Layout::DrawButtonBox(renderer, r);
+
+    // Checkbox
+    const SDL_Color light = Appearance::Map(Renderer::ToColor(0xD8, 0xD8, 0xD8));
+    const int x = r.x + 12, box_y = r.y + r.h / 2 - 8;
+    renderer.SetColor(light);
+    renderer.DrawQuad(x, box_y, 16, 16);
+    renderer.SetColor(Appearance::Map(Renderer::ToColor(0x38, 0x38, 0x38)));
+    renderer.DrawQuad(x + 2, box_y + 2, 12, 12);
+    if (section.remember) {
+      renderer.SetColor(light);
+      renderer.DrawQuad(x + 4, box_y + 4, 8, 8);
+    }
+    renderer.SetColor(White);
+
+    TextWriter remember(x + 26, r.y + r.h / 2 - 9, renderer, false, 14);
+    remember << "Remember";
+  }
+
+  renderer.SetColor(White);
+}
+
+// Bar numbers along the progress bar, as many as there's room for
+void PlayingState::drawMeasures(Renderer &renderer) const
+{
+  const static int LabelSize = 10;
+  const static int MinLabelSpace = 44;
+  const static int MinTickSpace = 6;
+
+  const int right = Layout::ScreenMarginX + GetStateWidth() - Layout::ScreenMarginX*2;
+  const int y = CalcKeyboardHeight() + 25;
+  const double bar_width = (GetStateWidth() - Layout::ScreenMarginX*2) / static_cast<double>(max<size_t>(1, m_bars.size()));
+
+  // 1, 2, 5, 10, 20, 50...
+  const static int Factors[] = { 1, 2, 5 };
+  const size_t limit = max<size_t>(1, m_bars.size());
+  size_t step = 1;
+  for (size_t i = 0, power = 1; step * bar_width < MinLabelSpace && step < limit;) {
+    if (++i == 3) {
+      i = 0;
+      power *= 10;
+    }
+    step = Factors[i] * power;
+  }
+
+  const bool ticks = (bar_width >= MinTickSpace);
+  int free_from = Layout::ScreenMarginX;
+
+  for (size_t i = 0; i < m_bars.size(); ++i) {
+    const size_t number = i + 1;
+    const bool labeled = (i == 0 || number % step == 0);
+    if (!labeled && !ticks)
+      continue;
+
+    const int x = timeToX(m_bars[i]);
+    renderer.ForceTexture(0);
+    renderer.SetColor(Appearance::Map(Renderer::ToColor(0xB0, 0xB0, 0xB0)));
+    renderer.DrawQuad(x, labeled ? y : y + 12, 1, labeled ? 16 : 4);
+
+    const string text = STRING(number);
+    const int width = TextWriter::Width(text, LabelSize);
+    if (labeled && x >= free_from && x + 3 + width <= right) {
+      TextWriter label(x + 3, y + 1, renderer, false, LabelSize);
+      label << text;
+      free_from = x + 3 + width + 4;
+    }
+  }
+
+  renderer.SetColor(White);
 }

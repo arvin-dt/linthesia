@@ -44,6 +44,12 @@ public:
   // Null if there is none, or if the user turned it off.
   static MidiCommOut *OpenLastOutput();
 
+  // The input that was used the last time, null if it isn't there
+  static MidiCommIn *OpenLastInput();
+
+  // Everything this screen chooses, as it was the last time
+  static void UseLastDevices(SharedState &state);
+
   ~TitleState();
 
 protected:

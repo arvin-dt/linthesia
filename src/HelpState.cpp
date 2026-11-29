@@ -30,6 +30,8 @@ static const vector<HelpTopic> &Topics() {
   static const vector<HelpTopic> topics = {
     { "Start", {
       { "Choose a song", "Open a folder in the library and click on a song. The time beside it is how long it lasts, and Sample plays its first few seconds." },
+      { "Play at once", "Play, beside a song, skips the next steps. It uses your last devices, and the tracks you chose "
+                        "for that song or, if it's new, for each hand the last time." },
       { "Choose devices", "Pick where sound goes (output) and what you play on (input), and the size of your keyboard. "
                           "Play sample and Test keys let you try them." },
       { "No piano?", "Choose \"Linthesia Keyboard\" as the input to play with the computer's keyboard. "
@@ -43,9 +45,27 @@ static const vector<HelpTopic> &Topics() {
       { "Learning", "The song waits until you press the right keys. It needs an input device." },
       { "Automatic", "The game plays the track and shows its notes. Hidden tracks are heard, but not shown." },
       { "Silently", "You Play and Learning can leave out the sound of the notes you press." },
+      { "At first", "Songs open with the tracks you last chose for them. A new song uses what you last chose for each hand. "
+                    "If that leaves you nothing to play, the hands (or the only track) are Learning if there's an input "
+                    "device, and automatic if not. Other tracks are automatic, and drums are hidden." },
+      { "No input", "If a track is Learning but there's no input device, Play stays in the library and tells you." },
       { "One hand", "Set the hand to practice to Learning, and leave the other one automatic." },
       { "Retry", "When it's on for a track, a bar with missed notes is repeated." },
       { "All tracks", "The buttons at the top set every track at once." } } },
+
+    { "Sections", {
+      { "What for", "Practice a hard part, or chunk, of a song by itself. Works whoever plays the tracks." },
+      { "Select", "While playing, move the mouse and drag over the bar below the keyboard, or click on it for a single measure. "
+                  "The numbers on it are measures. F2 and F3 start or end the section at the current one." },
+      { "Lead-in", "About two silent seconds come first, to get your hands ready. Page Up and Down stay in the section." },
+      { "Repeat", "On, the section plays over and over. Off, it plays once and pauses, and Space plays it again. Also F4." },
+      { "Start again", "Enter goes back to the start of the section." },
+      { "Whole song", "Leaves the section, and the song goes on from there. Also F5, a right click on the bar, or Esc (if Remember isn't checked)." },
+      { "Back", "Leaves the song but not the section, which is still there if you open the song again "
+                "before another one. The house does the same, and so does Esc if Remember is checked." },
+      { "Remember", "Checked, the song opens with this section next time. Only unchecking it forgets the section, "
+                    "playing the whole song doesn't." },
+      { "Score", "The first time through each note counts. Repeats are kept apart." } } },
 
     { "Library", {
       { "Drills", "Scales, arpeggios, chords, progressions and five finger exercises, in every key." },
@@ -75,9 +95,12 @@ static const vector<HelpTopic> &Topics() {
       { "Left, Right", "Slower or faster, while playing. In lists, they turn the page." },
       { "Up, Down", "Show less or more of the song at once." },
       { "Page Up, Down", "Go back or forward 5 seconds." },
+      { "F2, F3", "Start or end a section at the bar being played." },
+      { "F4, F5", "Repeat the section or play it once, and go back to the whole song." },
+      { "Enter", "Start the section again." },
       { ", and .", "Move what you play an octave down or up." },
       { "Keypad - and +", "Quieter or louder." },
-      { "Esc", "Same as Back. Only the Exit button leaves the game." },
+      { "Esc", "Same as Back, but while playing it first goes from a section that isn't remembered to the whole song. Only the Exit button leaves the game." },
       { "Home", "Song library." },
       { "F11", "Full screen." } } }
   };
@@ -103,8 +126,12 @@ void HelpState::Init() {
 }
 
 void HelpState::Resize() {
-  for (size_t i = 0; i < m_tabs.size(); ++i)
-    m_tabs[i] = ButtonState(Layout::ScreenMarginX + static_cast<int>(i) * 128, Layout::ScreenMarginY + 10, 120, 34);
+  // As wide as fits, up to a size
+  const int Gap = 8;
+  const int count = static_cast<int>(m_tabs.size());
+  const int width = min(120, (GetStateWidth() - 2 * Layout::ScreenMarginX + Gap) / count - Gap);
+  for (int i = 0; i < count; ++i)
+    m_tabs[i] = ButtonState(Layout::ScreenMarginX + i * (width + Gap), Layout::ScreenMarginY + 10, width, 34);
 
   m_back = Layout::BottomLeft(0, GetStateHeight());
 }

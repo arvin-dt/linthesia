@@ -308,7 +308,12 @@ bool DrawingArea::on_key_press(SDL_KeyboardEvent& event) {
   case SDLK_RIGHT:    state_manager->KeyPress(KeyRight);   break;
   case SDLK_SPACE:    state_manager->KeyPress(KeySpace);   break;
   case SDLK_RETURN:   state_manager->KeyPress(KeyEnter);   break;
-  case SDLK_ESCAPE:   state_manager->KeyPress(KeyEscape);  break;
+
+  // Holding it down goes back only one step
+  case SDLK_ESCAPE:
+    if (!event.repeat)
+      state_manager->KeyPress(KeyEscape);
+    break;
 
   case SDLK_HOME:     state_manager->KeyPress(KeyHome);    break;
 
@@ -316,6 +321,15 @@ bool DrawingArea::on_key_press(SDL_KeyboardEvent& event) {
     if (!event.repeat)
       Compatible::SetFullscreen(!Compatible::IsFullscreen());
     break;
+
+  // section of a song. Function keys, since letters play notes.
+  case SDLK_F2:       state_manager->KeyPress(KeySectionStart); break;
+  case SDLK_F3:       state_manager->KeyPress(KeySectionEnd);   break;
+  case SDLK_F4:
+    if (!event.repeat)
+      state_manager->KeyPress(KeySectionRepeat);
+    break;
+  case SDLK_F5:       state_manager->KeyPress(KeySectionClear); break;
 
   // show FPS
   case SDLK_F6:       state_manager->KeyPress(KeyF6);      break;

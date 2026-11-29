@@ -70,7 +70,59 @@ MidiCommOut *TitleState::OpenLastOutput() {
   return 0;
 }
 
+MidiCommIn *TitleState::OpenLastInput() {
+
+  const string last = UserSetting::Get(INPUT_DEVICE_KEY, "");
+  const MidiCommDescriptionList devices = MidiCommIn::GetDeviceList();
+
+  for (MidiCommDescriptionList::const_iterator it = devices.begin(); it != devices.end(); ++it) {
+    if (it->name != last)
+      continue;
+
+    try {
+      return new MidiCommIn(it->id);
+    }
+    catch (MidiErrorCode) {
+      return 0;
+    }
+  }
+
+  return 0;
+}
+
+// Was it unplugged, or restarted, since it was opened?
+static bool IsThere(const MidiCommDescription &device, const MidiCommDescriptionList &devices) {
+  for (MidiCommDescriptionList::const_iterator it = devices.begin(); it != devices.end(); ++it)
+    if (it->name == device.name && it->client == device.client && it->port == device.port)
+      return true;
+
+  return false;
+}
+
+void TitleState::UseLastDevices(SharedState &state) {
+  MidiCommOut::UpdateDeviceList();
+  MidiCommIn::UpdateDeviceList();
+
+  if (state.midi_out && !IsThere(state.midi_out->GetDeviceDescription(), MidiCommOut::GetDeviceList())) {
+    delete state.midi_out;
+    state.midi_out = 0;
+  }
+  if (!state.midi_out)
+    state.midi_out = OpenLastOutput();
+
+  if (state.midi_in && !IsThere(state.midi_in->GetDeviceDescription(), MidiCommIn::GetDeviceList())) {
+    delete state.midi_in;
+    state.midi_in = 0;
+  }
+  if (!state.midi_in)
+    state.midi_in = OpenLastInput();
+
+  state.keyboard = Keyboard::GetKeyboardDefaults(KeyboardSize(UserSetting::Get(KEYBOARD_SIZE_KEY, "")));
+}
+
 void TitleState::Init() {
+
+   m_state.from_library = false;
 
    m_back_button = Layout::BottomLeft(0, GetStateHeight());
    m_exit_button = Layout::BottomLeft(1, GetStateHeight());
@@ -81,7 +133,6 @@ void TitleState::Init() {
    m_appearance.Resize(GetStateWidth(), GetStateHeight());
    m_profile.Resize(GetStateWidth(), GetStateHeight());
 
-   string last_input_device = UserSetting::Get(INPUT_DEVICE_KEY, "");
    m_keyboard_size = KeyboardSize(UserSetting::Get(KEYBOARD_SIZE_KEY, ""));
 
    // midi_out could be in one of three states right now:
@@ -92,27 +143,10 @@ void TitleState::Init() {
    if (!m_state.midi_out)
       m_state.midi_out = OpenLastOutput();
 
-   if (!m_state.midi_in) {
-
-     // Try to find the previously used device
-     MidiCommDescriptionList devices = MidiCommIn::GetDeviceList();
-     MidiCommDescriptionList::const_iterator it;
-     for (it = devices.begin(); it != devices.end(); it++) {
-       if (it->name == last_input_device) {
-         try {
-           m_state.midi_in = new MidiCommIn(it->id);
-           break;
-         }
-         catch (MidiErrorCode) {
-           m_state.midi_in = 0;
-         }
-       }
-     }
-
-     // If we couldn't find the previously used device,
-     // disabling by default (i.e. leaving it null) is
-     // completely acceptable.
-   }
+   // If the previously used input isn't there, disabling it
+   // by default (i.e. leaving it null) is completely acceptable.
+   if (!m_state.midi_in)
+      m_state.midi_in = OpenLastInput();
 
    int output_device_id = -1;
    if (m_state.midi_out) {
@@ -316,7 +350,9 @@ void TitleState::Update() {
 
       UserSetting::Set(OUTPUT_DEVICE_KEY, m_state.midi_out->GetDeviceDescription().name);
     }
-    else
+
+    // Only if it was chosen: a device that is missing isn't forgotten
+    else if (m_output_tile->ButtonLeft().hit || m_output_tile->ButtonRight().hit)
       UserSetting::Set(OUTPUT_DEVICE_KEY, OutputKeySpecialDisabled);
 
   }
@@ -390,7 +426,7 @@ void TitleState::Update() {
        }
      }
 
-     else
+     else if (m_input_tile->ButtonLeft().hit || m_input_tile->ButtonRight().hit)
        UserSetting::Set(INPUT_DEVICE_KEY, InputKeySpecialDisabled);
 
    }

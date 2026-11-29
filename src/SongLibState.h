@@ -43,6 +43,11 @@ private:
 
     void UpdateSongTiles();
     void OpenTitleState(string path);
+    void PlaySong(const std::string &path);
+
+    // Null, after telling the user, if it can't be read
+    Midi *ReadSong(const std::string &path);
+    void UseSong(Midi *midi, const std::string &path);
     void UpdateSongTilesPage();
     void LoadNextDuration();
     void PlaceControls();

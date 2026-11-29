@@ -20,6 +20,8 @@
 #include "libmidi/MidiUtil.h"
 #include "MidiComm.h"
 
+#include "TrackStore.h"
+
 using namespace std;
 
 // The row of buttons which set every track, and what's below of it
@@ -80,6 +82,10 @@ void TrackSelectionState::Init() {
 
   Midi &m = *m_state.midi;
 
+  // Unless we came back here, with what was chosen before
+  if (m_state.track_properties.size() != m.Tracks().size())
+    m_state.track_properties = TrackStore::Load(m, m_state.midi_in != 0);
+
   // Prepare a very simple count of the playable tracks first
   int track_count = 0;
   for (size_t i = 0; i < m.Tracks().size(); ++i) {
@@ -137,9 +143,8 @@ void TrackSelectionState::Init() {
   
   m_track_tiles.clear();
   
-  // Tracks in the order they're shown, with the number that decides their
-  // default color (which doesn't depend on where they're shown)
-  vector<pair<size_t, int> > order;
+  // Tracks in the order they're shown
+  vector<size_t> order;
   vector<size_t> left_hands, right_hands;
   for (size_t i = 0; i < m.Tracks().size(); ++i) {
     const MidiTrack &t = m.Tracks()[i];
@@ -151,7 +156,7 @@ void TrackSelectionState::Init() {
     if (t.Hand() == HandRight)
       right_hands.push_back(order.size());
 
-    order.push_back(make_pair(i, static_cast<int>(order.size())));
+    order.push_back(i);
   }
 
   // Files usually list the right hand first, but
@@ -162,28 +167,13 @@ void TrackSelectionState::Init() {
 
   for (size_t n = 0; n < order.size(); ++n) {
 
-    const size_t i = order[n].first;
-    const MidiTrack &t = m.Tracks()[i];
+    const size_t i = order[n];
 
     int x = global_x_offset + (TrackTileWidth + Layout::ScreenMarginX)*tiles_on_this_line;
     int y = current_y;
 
-    Track::Mode mode = Track::ModePlayedAutomatically;
-    bool is_retry_on = false;
-    if (t.IsPercussion())
-      mode = Track::ModePlayedButHidden;
-
-    Track::TrackColor color = static_cast<Track::TrackColor>(order[n].second % Track::UserSelectableColorCount);
-
-    // If we came back here from StatePlaying, reload all our preferences
-    if (m_state.track_properties.size() > i) {
-
-      color = m_state.track_properties[i].color;
-      mode = m_state.track_properties[i].mode;
-      is_retry_on = m_state.track_properties[i].is_retry_on;
-    }
-
-    TrackTile tile(x, y, i, color, mode, is_retry_on);
+    const Track::Properties &chosen = m_state.track_properties[i];
+    TrackTile tile(x, y, i, chosen.color, chosen.mode, chosen.is_retry_on);
 
     m_track_tiles.push_back(tile);
 
@@ -304,6 +294,7 @@ void TrackSelectionState::Update() {
       m_state.midi_out->Reset();
 
     m_state.track_properties = BuildTrackProperties();
+    TrackStore::Save(*m_state.midi, m_state.track_properties);
     ChangeState(new PlayingState(m_state));
 
     return;

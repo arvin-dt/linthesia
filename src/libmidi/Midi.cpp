@@ -169,7 +169,7 @@ Midi Midi::ReadFromStream(istream &stream) {
 
    // Calculate positions for bar_lines
    MidiEventMicrosecondList bar_line_usecs;
-   const microseconds_t len = m.GetSongLengthInMicroseconds();
+   const microseconds_t len = m.m_microsecond_base_song_length;
    microseconds_t bar_usec = 0;
    int bar_no = 0;
    while (bar_usec <= len)

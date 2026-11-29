@@ -13,6 +13,8 @@
 #include "UserSettings.h"
 #include "MenuLayout.h"
 #include "TitleState.h"
+#include "PlayingState.h"
+#include "TrackStore.h"
 #include "ProgressState.h"
 #include "HelpState.h"
 #include "LinthesiaError.h"
@@ -437,6 +439,13 @@ void SongLibState::Update() {
     for(std::vector<SongTile>::size_type i = 0; i < m_song_tiles.size(); i++) {
         if(m_song_tiles[i].IsVisible() && m_song_tiles[i].WholeTile().hit) {
 
+            if (m_song_tiles[i].ButtonPlay().hit) {
+                // A copy, since opening it may replace the tiles
+                const string path = m_song_tiles[i].GetPath();
+                PlaySong(path);
+                return;
+            }
+
             if (m_song_tiles[i].ButtonSample().hit) {
                 const string path = m_song_tiles[i].GetPath();
                 if (m_sample && m_sample_path == path)
@@ -499,7 +508,7 @@ void SongLibState::ImportDrops() {
     m_message = result.Message();
 }
 
-void SongLibState::OpenTitleState(string path) {
+Midi *SongLibState::ReadSong(const string &path) {
     Midi *midi = 0;
 
     try {
@@ -516,15 +525,52 @@ void SongLibState::OpenTitleState(string path) {
         midi = 0;
     }
 
-    if (midi) {
-        m_state.midi = midi;
+    return midi;
+}
 
-        // The modes chosen for another song's tracks don't apply
-        m_state.track_properties.clear();
-        m_state.song_title = FileSelector::TrimFilename(path.c_str());
-        m_state.song_drill = Progress::DrillType(path);
+void SongLibState::UseSong(Midi *midi, const string &path) {
+    // A section that wasn't left is still there when its song is opened again
+    const bool same_song = m_state.midi &&
+        Progress::SongId(m_state.midi->Notes()) == Progress::SongId(midi->Notes());
+    if (!same_song || !m_state.section.active)
+        m_state.section = Section();
+
+    m_state.midi = midi;
+
+    // The modes chosen for another song's tracks don't apply
+    m_state.track_properties.clear();
+    m_state.song_title = FileSelector::TrimFilename(path.c_str());
+    m_state.song_drill = Progress::DrillType(path);
+}
+
+void SongLibState::OpenTitleState(string path) {
+    if (Midi *midi = ReadSong(path)) {
+        UseSong(midi, path);
         ChangeState(new TitleState(m_state));
     }
+}
+
+void SongLibState::PlaySong(const string &path) {
+    m_message = "";
+
+    Midi *midi = ReadSong(path);
+    if (!midi)
+        return;
+
+    StopSample();
+    TitleState::UseLastDevices(m_state);
+
+    const vector<Track::Properties> tracks = TrackStore::Load(*midi, m_state.midi_in != 0);
+    if (!m_state.midi_in && TrackStore::NeedsInput(tracks)) {
+        delete midi;
+        m_message = "No input device. Click on the song to choose one, or other tracks.";
+        return;
+    }
+
+    UseSong(midi, path);
+    m_state.track_properties = tracks;
+    m_state.from_library = true;
+    ChangeState(new PlayingState(m_state));
 }
 
 void SongLibState::Draw(Renderer &renderer) const {

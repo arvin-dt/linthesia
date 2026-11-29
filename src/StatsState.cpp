@@ -42,7 +42,10 @@ void StatsState::Update() {
   }
 
   if (IsKeyPressed(KeyEscape) || m_back_button.hit) {
-    ChangeState(new TrackSelectionState(m_state));
+    if (m_state.from_library)
+      ChangeState(new SongLibState(m_state));
+    else
+      ChangeState(new TrackSelectionState(m_state));
     return;
   }
 
@@ -59,7 +62,7 @@ void StatsState::Update() {
     m_tooltip = "Go to the song library.";
 
   if (m_back_button.hovering)
-    m_tooltip = "Return to the track selection screen.";
+    m_tooltip = m_state.from_library ? "Return to the song library." : "Return to the track selection screen.";
 
   if (m_continue_button.hovering)
     m_tooltip = "Try this song again with the same settings.";

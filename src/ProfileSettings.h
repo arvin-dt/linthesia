@@ -7,6 +7,7 @@
 #ifndef __PROFILE_SETTINGS_H
 #define __PROFILE_SETTINGS_H
 
+#include <glib.h>
 #include <string>
 
 // Theme, color, font, size and volume belong to the current profile
@@ -18,6 +19,11 @@ namespace ProfileSettings {
 
   // Where to write it, in a directory that exists
   std::string WritePath(const std::string &filename);
+
+  // For what each profile only has of its own. Reading
+  // succeeds if there is no file yet, but not if it's damaged.
+  bool ReadOwn(GKeyFile *file, const std::string &filename);
+  bool WriteOwn(GKeyFile *file, const std::string &filename);
 
   // Use the settings of the current profile, after it changed
   void Apply();

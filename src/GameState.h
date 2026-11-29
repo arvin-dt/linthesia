@@ -66,8 +66,12 @@ enum GameKey {
   KeyVolumeUp    = 0x1000,
   KeyVolumeDown  = 0x2000,
 
-  KeyHome = 0x4000
-  // = 0x8000
+  KeyHome = 0x4000,
+
+  KeySectionStart  = 0x8000,
+  KeySectionEnd    = 0x10000,
+  KeySectionRepeat = 0x20000,
+  KeySectionClear  = 0x40000
 };
 
 enum MouseButton {

@@ -54,6 +54,20 @@ struct SongStatistics {
 // Samples of a song (or of a track) stop after a few seconds
 const static microseconds_t SampleLength = 8000000;
 
+// Part of a song to focus on, in whole bars (counted from 0, both included).
+// Kept while the tracks of the song are being changed.
+struct Section {
+  bool active = false;
+  size_t first = 0, last = 0;
+  bool repeat = true;
+
+  // The song opens with it next time (see SectionStore)
+  bool remember = false;
+
+  // Whose remembered section was looked up, or -1 if none was yet
+  long long profile = -1;
+};
+
 struct SharedState {
 
   SharedState() :
@@ -79,6 +93,10 @@ struct SharedState {
   std::vector<Track::Properties> track_properties;
   std::string song_title;
   std::string song_drill;  // see Progress::DrillType
+  Section section;
+
+  // Started by Play in the library, so that's where it goes back to
+  bool from_library = false;
   Keyboard keyboard;
 };
 

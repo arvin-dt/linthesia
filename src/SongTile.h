@@ -63,6 +63,11 @@ public:
     return button_sample;
   }
 
+  // Starts the song right away
+  const ButtonState ButtonPlay() const {
+    return button_play;
+  }
+
   string GetPath() const {
       return m_path;
   }
@@ -98,6 +103,7 @@ private:
 
   ButtonState whole_tile;
   ButtonState button_sample;
+  ButtonState button_play;
 
 };
 

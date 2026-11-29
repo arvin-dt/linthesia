@@ -1,0 +1,154 @@
+// -*- mode: c++; coding: utf-8 -*-
+
+// Linthesia
+
+// See COPYING for license information
+
+#include "TrackStore.h"
+#include "ProfileSettings.h"
+#include "Progress.h"
+
+#include <glib.h>
+
+using namespace std;
+
+namespace TrackStore {
+
+  const static char *FileName = "tracks.ini";
+  const static char *DefaultsGroup = "defaults";
+
+  bool IsLearning(Track::Mode mode) {
+    return mode == Track::ModeLearning || mode == Track::ModeLearningSilently;
+  }
+
+  bool IsPlayedByUser(Track::Mode mode) {
+    return IsLearning(mode) || mode == Track::ModeYouPlay || mode == Track::ModeYouPlaySilently;
+  }
+
+  bool NeedsInput(const vector<Track::Properties> &tracks) {
+    for (size_t i = 0; i < tracks.size(); ++i)
+      if (IsLearning(tracks[i].mode))
+        return true;
+
+    return false;
+  }
+
+  // What a track's default is stored as. Empty if it isn't for the user:
+  // one of many tracks, with no known hand, is most likely accompaniment.
+  static string Part(const Midi &midi, size_t track) {
+    const MidiTrack &t = midi.Tracks()[track];
+    if (!t.hasNotes() || t.IsPercussion())
+      return "";
+
+    if (t.Hand() == HandLeft) return "left";
+    if (t.Hand() == HandRight) return "right";
+
+    int with_notes = 0;
+    for (size_t i = 0; i < midi.Tracks().size(); ++i)
+      with_notes += midi.Tracks()[i].hasNotes();
+
+    return with_notes == 1 ? "single" : "";
+  }
+
+  static bool ReadList(GKeyFile *file, const string &group, const char *key, size_t size, int limit, vector<int> &result) {
+    gsize length = 0;
+    gint *values = g_key_file_get_integer_list(file, group.c_str(), key, &length, nullptr);
+    bool ok = values && length == size;
+    if (ok)
+      result.assign(values, values + length);
+    g_free(values);
+
+    for (size_t i = 0; ok && i < result.size(); ++i)
+      ok = result[i] >= 0 && result[i] < limit;
+
+    return ok;
+  }
+
+  static bool LoadSong(GKeyFile *file, const string &song_id, vector<Track::Properties> &tracks) {
+    vector<int> modes, colors, retries;
+    if (!ReadList(file, song_id, "modes", tracks.size(), Track::ModeCount, modes) ||
+        !ReadList(file, song_id, "colors", tracks.size(), Track::UserSelectableColorCount, colors) ||
+        !ReadList(file, song_id, "retry", tracks.size(), 2, retries))
+      return false;
+
+    for (size_t i = 0; i < tracks.size(); ++i) {
+      tracks[i].mode = static_cast<Track::Mode>(modes[i]);
+      tracks[i].color = static_cast<Track::TrackColor>(colors[i]);
+      tracks[i].is_retry_on = (retries[i] == 1);
+    }
+    return true;
+  }
+
+  vector<Track::Properties> Load(const Midi &midi, bool has_input) {
+    vector<Track::Properties> tracks(midi.Tracks().size());
+
+    int color = 0;
+    for (size_t i = 0; i < tracks.size(); ++i) {
+      const MidiTrack &t = midi.Tracks()[i];
+      if (!t.hasNotes())
+        continue;
+
+      tracks[i].mode = t.IsPercussion() ? Track::ModePlayedButHidden : Track::ModePlayedAutomatically;
+      tracks[i].color = static_cast<Track::TrackColor>(color++ % Track::UserSelectableColorCount);
+    }
+
+    GKeyFile *file = g_key_file_new();
+    ProfileSettings::ReadOwn(file, FileName);
+
+    if (!LoadSong(file, Progress::SongId(midi.Notes()), tracks)) {
+      bool user_plays = false;
+      for (size_t i = 0; i < tracks.size(); ++i) {
+        const string part = Part(midi, i);
+        if (part.empty())
+          continue;
+
+        vector<int> value;
+        if (ReadList(file, DefaultsGroup, part.c_str(), 2, Track::ModeCount, value)) {
+          tracks[i].mode = static_cast<Track::Mode>(value[0]);
+          tracks[i].is_retry_on = (value[1] == 1);
+        }
+        user_plays |= IsPlayedByUser(tracks[i].mode);
+      }
+
+      for (size_t i = 0; has_input && !user_plays && i < tracks.size(); ++i)
+        if (!Part(midi, i).empty())
+          tracks[i].mode = Track::ModeLearning;
+    }
+
+    g_key_file_free(file);
+    return tracks;
+  }
+
+  void Save(const Midi &midi, const vector<Track::Properties> &tracks) {
+    GKeyFile *file = g_key_file_new();
+
+    // A file that can't be read is left alone
+    if (ProfileSettings::ReadOwn(file, FileName) && !tracks.empty()) {
+      vector<gint> modes, colors, retries;
+      bool user_plays = false;
+      for (size_t i = 0; i < tracks.size(); ++i) {
+        modes.push_back(tracks[i].mode);
+        colors.push_back(tracks[i].color);
+        retries.push_back(tracks[i].is_retry_on);
+        user_plays |= IsPlayedByUser(tracks[i].mode);
+      }
+
+      const string song_id = Progress::SongId(midi.Notes());
+      g_key_file_set_integer_list(file, song_id.c_str(), "modes", modes.data(), modes.size());
+      g_key_file_set_integer_list(file, song_id.c_str(), "colors", colors.data(), colors.size());
+      g_key_file_set_integer_list(file, song_id.c_str(), "retry", retries.data(), retries.size());
+
+      // Just listening to one song shouldn't change the others
+      for (size_t i = tracks.size(); user_plays && i-- > 0;) {
+        const string part = Part(midi, i);
+        gint value[] = { tracks[i].mode, tracks[i].is_retry_on };
+        if (!part.empty())
+          g_key_file_set_integer_list(file, DefaultsGroup, part.c_str(), value, 2);
+      }
+
+      ProfileSettings::WriteOwn(file, FileName);
+    }
+
+    g_key_file_free(file);
+  }
+};

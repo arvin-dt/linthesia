@@ -190,6 +190,21 @@ vector<Track::Properties> TrackSelectionState::BuildTrackProperties() const {
   return props;
 }
 
+// Learning tracks wait for the user, so without an input device
+// the song would stop forever at their first note.
+bool TrackSelectionState::NeedsInputDevice() const {
+
+  if (m_state.midi_in)
+    return false;
+
+  for (vector<TrackTile>::const_iterator i = m_track_tiles.begin(); i != m_track_tiles.end(); ++i) {
+    if (i->GetMode() == Track::ModeLearning || i->GetMode() == Track::ModeLearningSilently)
+      return true;
+  }
+
+  return false;
+}
+
 void TrackSelectionState::Update() {
   m_apply_all_not_played.Update(MouseInfo(Mouse()));
   m_apply_all_played_auto.Update(MouseInfo(Mouse()));
@@ -255,7 +270,15 @@ void TrackSelectionState::Update() {
   }
 
 
-  if (IsKeyPressed(KeyEnter) || m_continue_button.hit) {
+  const bool needs_input_device = NeedsInputDevice();
+  if (!needs_input_device)
+    m_input_warning = false;
+
+  const bool play_requested = IsKeyPressed(KeyEnter) || m_continue_button.hit;
+  if (play_requested && needs_input_device)
+    m_input_warning = true;
+
+  else if (play_requested) {
 
     if (m_state.midi_out)
       m_state.midi_out->Reset();
@@ -287,6 +310,10 @@ void TrackSelectionState::Update() {
 
   if (m_continue_button.hovering)
     m_tooltip = "Click to begin playing with these settings.                               ";
+
+  // Stays up until the user changes the mode (or points at something else)
+  if (m_input_warning && !m_back_button.hovering)
+    m_tooltip = "Learning needs an input device. Go back and choose one.                   ";
 
   // Our delta milliseconds on the first frame after we seek down to the
   // first note is extra long because the seek takes a while.  By skipping

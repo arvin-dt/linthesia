@@ -176,6 +176,8 @@ void PlayingState::Play(microseconds_t delta_microseconds) {
 
   // Move notes, time tracking, everything
   // delta_microseconds = 0 means, that we are on pause
+  m_previous_song_position = m_state.midi->GetSongPositionInMicroseconds();
+  m_chord_notes.clear();
   MidiEventListWithTrackId evs = m_state.midi->Update(delta_microseconds);
 
   // These cycle is for keyboard updates (not falling keys)
@@ -229,6 +231,11 @@ void PlayingState::Play(microseconds_t delta_microseconds) {
       // Scale note's volume before playing
       ev_out.SetVelocity(vel * m_state.base_volume);
       m_state.midi_out->Write(ev_out);
+
+      if (ev.Type() == MidiEventType_NoteOn && vel > 0)
+        m_backing_notes.insert(make_pair(int(ev.Channel()), int(ev.NoteNumber())));
+      else if (ev.Type() == MidiEventType_NoteOn || ev.Type() == MidiEventType_NoteOff)
+        m_backing_notes.erase(make_pair(int(ev.Channel()), int(ev.NoteNumber())));
     }
   }
 }
@@ -377,8 +384,32 @@ void PlayingState::Listen() {
       m_notes.insert(replacement);
     }
 
-    else
-      m_state.stats.stray_notes++;
+    else {
+      // Pressing a released chord note again isn't a mistake: it was already
+      // scored, so just sound it and let the chord be completed.
+      TranslatedNoteSet::const_iterator again = m_notes.end();
+      if (m_required_notes.count(note_number))
+        again = findHitNoteDueNow(note_number);
+
+      if (again != m_notes.end()) {
+        note_color = m_state.track_properties[again->track_id].color;
+
+        ActiveNote n;
+        n.channel = again->channel;
+        n.note_id = again->note_id;
+        n.velocity = again->velocity;
+        m_active_notes.insert(n);
+
+        ev.SetChannel(n.channel);
+        ev.SetVelocity(n.velocity);
+
+        const Track::Mode mode = m_state.track_properties[again->track_id].mode;
+        if (m_state.midi_out && mode != Track::ModeYouPlaySilently && mode != Track::ModeLearningSilently)
+          m_state.midi_out->Write(ev);
+      }
+      else
+        m_state.stats.stray_notes++;
+    }
 
     m_state.stats.total_notes_user_pressed++;
     // Display a pressed key by an user
@@ -435,11 +466,19 @@ void PlayingState::Update() {
   if (!m_first_update) {
     if (areAllRequiredKeysPressed())
     {
+      m_wait_time = 0;
       Play(delta_microseconds);
 //    m_should_wait_after_retry = false; // always reset onces pressed
     }
     else {
       m_current_combo = 0;
+
+      // Let backing notes ring through a short hesitation, but
+      // don't leave them hanging during a long wait.
+      const static microseconds_t MaxBackingRing = 1000000;
+      m_wait_time += static_cast<microseconds_t>(GetDeltaMicroseconds());
+      if (m_wait_time >= MaxBackingRing)
+        silenceBackingNotes();
     }
 
     Listen();
@@ -828,7 +867,13 @@ void PlayingState::userPressedKey(int note_number, bool active)
         m_state.dpms_thread->handleKeyPress();
     }
     else
+    {
         m_pressed_notes.erase(note_number);
+
+        // Still waiting for the rest of the chord: this note has to be held too
+        if (!areAllRequiredKeysPressed() && m_chord_notes.count(note_number))
+            m_required_notes.insert(note_number);
+    }
 }
 
 void PlayingState::filePressedKey(int note_number, bool active, size_t track_id)
@@ -839,10 +884,20 @@ void PlayingState::filePressedKey(int note_number, bool active, size_t track_id)
     {
         if (active && isNoteInPlayableRange(note_number))
         {
-            m_required_notes.insert(note_number);
+            // Don't wait for a note the user already played slightly early
+            const bool hit_early = wasNoteHitEarly(note_number);
+            if (!hit_early)
+                m_required_notes.insert(note_number);
+
+            // If it was played early and already released, let it go
+            if (!hit_early || isKeyPressed(note_number))
+                m_chord_notes.insert(note_number);
         }
         else
+        {
             m_required_notes.erase(note_number);
+            m_chord_notes.erase(note_number);
+        }
     }
 }
 
@@ -854,6 +909,47 @@ bool PlayingState::isKeyPressed(int note_number)
 bool PlayingState::areAllRequiredKeysPressed()
 {
     return m_required_notes.empty();
+}
+
+// Was the note that is coming due in this update already hit by the user?
+// Only looks at notes starting in this update, so that holding a key (or having
+// hit an earlier note) doesn't count for a later repeat of the same pitch.
+bool PlayingState::wasNoteHitEarly(int note_number) const
+{
+  return findHitNoteDueNow(note_number) != m_notes.end();
+}
+
+TranslatedNoteSet::const_iterator PlayingState::findHitNoteDueNow(int note_number) const
+{
+  const microseconds_t cur_time = m_state.midi->GetSongPositionInMicroseconds();
+
+  for (TranslatedNoteSet::const_iterator i = m_notes.begin(); i != m_notes.end(); ++i) {
+    if (i->start > cur_time)
+      break;
+
+    if (i->start > m_previous_song_position &&
+        i->note_id == static_cast<NoteId>(note_number) &&
+        i->state == UserHit)
+      return i;
+  }
+
+  return m_notes.end();
+}
+
+// Turns off automatically played notes, except those the user is holding
+void PlayingState::silenceBackingNotes()
+{
+  for (set<pair<int, int> >::const_iterator i = m_backing_notes.begin(); i != m_backing_notes.end(); ++i) {
+    ActiveNote held;
+    held.channel = static_cast<unsigned char>(i->first);
+    held.note_id = static_cast<NoteId>(i->second);
+    held.velocity = 0;
+
+    if (m_state.midi_out && m_active_notes.find(held) == m_active_notes.end())
+      m_state.midi_out->Write(MidiEvent::Build(MidiEventSimple(0x80 | i->first, i->second, 0)));
+  }
+
+  m_backing_notes.clear();
 }
 
 bool PlayingState::isUserPlayableTrack(size_t track_id)

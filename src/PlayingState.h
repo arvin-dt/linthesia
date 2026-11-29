@@ -62,9 +62,24 @@ private:
   std::set<int> m_pressed_notes;
   std::set<int> m_required_notes;
 
+  // Song position before the most recent MIDI update.  Notes coming due in
+  // that update start after this point, up to the current position.
+  microseconds_t m_previous_song_position = 0;
+
+  // Notes that came due in the most recent update.  While the song waits,
+  // they all have to be held together.
+  std::set<int> m_chord_notes;
+
+  // Automatically played notes still sounding, as (channel, note)
+  std::set<std::pair<int, int> > m_backing_notes;
+  microseconds_t m_wait_time = 0;
+
   void userPressedKey(int note_number, bool active);
   void filePressedKey(int note_number, bool active, size_t track_id);
   bool areAllRequiredKeysPressed();
+  bool wasNoteHitEarly(int note_number) const;
+  TranslatedNoteSet::const_iterator findHitNoteDueNow(int note_number) const;
+  void silenceBackingNotes();
   bool isKeyPressed(int note_number);
   bool isUserPlayableTrack(size_t track_id);
   bool isNoteInPlayableRange(int note_number);

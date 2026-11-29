@@ -31,6 +31,7 @@ protected:
 private:
   void PlayTrackPreview(microseconds_t additional_time);
   std::vector<Track::Properties> BuildTrackProperties() const;
+  bool NeedsInputDevice() const;
 
   int m_page_count;
   int m_current_page;
@@ -52,6 +53,9 @@ private:
   ButtonState m_apply_all_played_hidden;
 
   std::string m_tooltip;
+
+  // Tried to play a Learning track without an input device
+  bool m_input_warning = false;
 
   std::vector<TrackTile> m_track_tiles;
 

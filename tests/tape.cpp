@@ -39,7 +39,8 @@ static void TestSave(const Tape &tape) {
       CHECK(static_cast<int>(read->note_id) == n.note && read->velocity == n.velocity);
       ++read;
     }
-    CHECK(TrackStore::NeedsInput(TrackStore::Load(midi, true)));
+    vector<Track::Properties> tracks = TrackStore::Load(midi, true);
+    CHECK(TrackStore::MakeAutomatic(tracks));
   }
 }
 

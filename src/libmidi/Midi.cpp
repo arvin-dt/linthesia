@@ -300,6 +300,15 @@ void Midi::DiscoverHands() {
       low.push_back(i);
   }
 
+  // Two staves of a score may both have the name of their part, which
+  // then can be that of one hand
+  if (any_named && playable.size() == 2 && m_tracks[playable[0]].IsPiano() && m_tracks[playable[1]].IsPiano() &&
+      m_tracks[playable[0]].TrackName() == m_tracks[playable[1]].TrackName()) {
+    for (size_t i : playable)
+      m_tracks[i].SetHand(HandUnknown, false);
+    any_named = false;
+  }
+
   if (any_named)
     return;
 

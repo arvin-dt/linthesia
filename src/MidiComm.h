@@ -42,6 +42,11 @@ public:
   // The computer's keyboard is the input
   bool IsComputerKeyboard() const { return m_description.name == "Linthesia Keyboard"; }
 
+  // A piano, and not the computer's keyboard or ALSA's own loop
+  bool IsPiano() const {
+    return !IsComputerKeyboard() && m_description.name.compare(0, 12, "Midi Through") != 0;
+  }
+
   static MidiCommDescriptionList GetDeviceList();
   static void UpdateDeviceList();
 

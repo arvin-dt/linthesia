@@ -73,7 +73,19 @@ enum GameKey {
   KeySectionRepeat = 0x20000,
   KeySectionClear  = 0x40000,
 
-  KeySheet = 0x80000
+  KeySheet = 0x80000,
+  KeyHands = 0x100000,
+  KeyMode  = 0x200000,
+
+  KeyBindings  = 0x400000,
+  KeyLearn     = 0x800000,
+  KeyYouPlay   = 0x1000000,
+  KeyAuto      = 0x2000000,
+  KeyHandLeft  = 0x4000000,
+  KeyHandBoth  = 0x8000000,
+  KeyHandRight = 0x10000000,
+  KeyRemember  = 0x20000000,
+  KeyRestart   = 0x40000000
 };
 
 enum MouseButton {

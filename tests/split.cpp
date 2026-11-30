@@ -615,12 +615,36 @@ static void TestSwap(const Tape &tape) {
   CHECK(LeftNotes() == 10);
 }
 
+// Scores give both staves the name of their part
+static void TestSameName() {
+  const auto file = [](const string &right, const string &left) {
+    const auto track = [](const string &name, char note) {
+      string t = string("\0\xff\x03", 3) + static_cast<char>(name.size()) + name;
+      t += string("\0\x90", 2) + note + string("\x50\x60\x80", 3) + note + string("\0\0\xff\x2f\0", 5);
+      return string("MTrk\0\0\0", 7) + static_cast<char>(t.size()) + t;
+    };
+    const string path = TestDir() + "/names.mid";
+    ofstream(path) << string("MThd\0\0\0\x06\0\x01\0\x02\0\x60", 14) << track(right, 72) << track(left, 48);
+    return Midi::ReadFromFile(path);
+  };
+
+  for (const char *name : { "Piano, Right Hand", "LH", "Piano" }) {
+    const Midi midi = file(name, name);
+    CHECK(midi.Tracks()[0].Hand() == HandRight && midi.Tracks()[1].Hand() == HandLeft);
+  }
+
+  // Names that differ are believed, whichever is higher
+  const Midi crossed = file("Left Hand", "Right Hand");
+  CHECK(crossed.Tracks()[0].Hand() == HandLeft && crossed.Tracks()[1].Hand() == HandRight);
+}
+
 int main(int argc, char **argv) {
   StartGame(argc, argv);
   const Tape tape = MakeTape();
   const SharedState state = NewState();
 
   TestSave(tape);
+  TestSameName();
   TestMidi();
   TestBundledSongs();
   TestTiles(state);

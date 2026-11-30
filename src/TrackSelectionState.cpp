@@ -90,7 +90,7 @@ void TrackSelectionState::Init() {
   if (m_state.track_properties.size() != m.Tracks().size()) {
     if (m_state.track_properties.empty() && !m.IsSplit())
       TrackStore::LoadSplit(m);
-    m_state.track_properties = TrackStore::Load(m, m_state.midi_in != 0);
+    m_state.track_properties = TrackStore::Load(m, TrackStore::HasPiano(m_state.midi_in));
   }
 
   // Prepare a very simple count of the playable tracks first
@@ -258,21 +258,6 @@ vector<Track::Properties> TrackSelectionState::BuildTrackProperties() const {
   return props;
 }
 
-// Learning tracks wait for the user, so without an input device
-// the song would stop forever at their first note.
-bool TrackSelectionState::NeedsInputDevice() const {
-
-  if (m_state.midi_in)
-    return false;
-
-  for (vector<TrackTile>::const_iterator i = m_track_tiles.begin(); i != m_track_tiles.end(); ++i) {
-    if (i->GetMode() == Track::ModeLearning || i->GetMode() == Track::ModeLearningSilently)
-      return true;
-  }
-
-  return false;
-}
-
 void TrackSelectionState::Update() {
   for (int i = 0; i < Track::ModeCount; ++i)
     m_apply_all[i].Update(MouseInfo(Mouse()));
@@ -314,15 +299,8 @@ void TrackSelectionState::Update() {
       m_track_tiles[i].SetMode(static_cast<Track::Mode>(mode));
   }
 
-  const bool needs_input_device = NeedsInputDevice();
-  if (!needs_input_device)
-    m_input_warning = false;
-
   const bool play_requested = IsKeyPressed(KeyEnter) || m_continue_button.hit;
-  if (play_requested && needs_input_device)
-    m_input_warning = true;
-
-  else if (play_requested) {
+  if (play_requested) {
 
     if (m_state.midi_out)
       m_state.midi_out->Reset();
@@ -371,8 +349,12 @@ void TrackSelectionState::Update() {
   }
 
   // Stays up until the user changes the mode (or points at something else)
-  if (m_input_warning && !m_back_button.hovering)
-    m_tooltip = "Learning needs an input device. Go back and choose one.";
+  // Said before it's noticed while playing
+  if (m_tooltip.empty() && !TrackStore::HasPiano(m_state.midi_in)) {
+    vector<Track::Properties> tracks = BuildTrackProperties();
+    if (TrackStore::MakeAutomatic(tracks))
+      m_tooltip = "No piano connected: the song will be played automatically.";
+  }
 
   // Our delta milliseconds on the first frame after we seek down to the
   // first note is extra long because the seek takes a while.  By skipping

@@ -601,12 +601,7 @@ void SongLibState::PlaySong(const string &path) {
     TitleState::UseLastDevices(m_state);
 
     TrackStore::LoadSplit(*midi);
-    const vector<Track::Properties> tracks = TrackStore::Load(*midi, m_state.midi_in != 0);
-    if (!m_state.midi_in && TrackStore::NeedsInput(tracks)) {
-        delete midi;
-        m_message = "No input device. Click on the song to choose one, or other tracks.";
-        return;
-    }
+    const vector<Track::Properties> tracks = TrackStore::Load(*midi, TrackStore::HasPiano(m_state.midi_in));
 
     UseSong(m_state, midi, path);
     m_state.track_properties = tracks;

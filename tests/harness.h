@@ -97,6 +97,9 @@ static void StartGame(int argc, char **argv) {
   s_area->on_configure_event();
 
   UserSetting::Set(SONG_LIB_PATH_KEY, MUSICDIR);
+
+  // Otherwise nothing could be played
+  TrackStore::AssumePiano(true);
 }
 
 static SharedState NewState() {

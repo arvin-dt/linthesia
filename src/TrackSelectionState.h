@@ -35,7 +35,6 @@ private:
   void PlayTrackPreview(microseconds_t additional_time);
   void StopTrackPreview();
   std::vector<Track::Properties> BuildTrackProperties() const;
-  bool NeedsInputDevice() const;
 
   // Splits a track at a note, moves the split there, or joins the hands (note -1)
   void SplitHands(size_t track, int note);
@@ -58,7 +57,6 @@ private:
   std::string m_tooltip;
 
   // Tried to play a Learning track without an input device
-  bool m_input_warning = false;
 
   std::vector<TrackTile> m_track_tiles;
 

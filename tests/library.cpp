@@ -67,8 +67,8 @@ static Tracks TestTrackStore(const Midi &a, const Midi &b) {
   RemoveSetting("tracks.ini");
 
   // At first, there's something to learn if that's possible
-  CHECK(TrackStore::NeedsInput(TrackStore::Load(a, true)));
-  CHECK(!TrackStore::NeedsInput(TrackStore::Load(a, false)));
+  Tracks with = TrackStore::Load(a, true), without = TrackStore::Load(a, false);
+  CHECK(TrackStore::MakeAutomatic(with) && !TrackStore::MakeAutomatic(with) && !TrackStore::MakeAutomatic(without));
 
   const Tracks chosen = Choose(a, Track::ModePlayedAutomatically, Track::ModeYouPlay);
   CHECK(Same(TrackStore::Load(a, true), chosen));
@@ -130,13 +130,75 @@ static void TestScreens(const Tracks &chosen) {
   Press(KeyHome);
 }
 
+static void TestPianos() {
+  TrackStore::AssumePiano(false);
+  alignas(MidiCommIn) static char memory[sizeof(MidiCommIn)];
+  MidiCommIn *in = reinterpret_cast<MidiCommIn *>(memory);
+  new (&in->m_description) MidiCommDescription();
+  CHECK(!TrackStore::HasPiano(0));
+  for (const char *name : { "Linthesia Keyboard", "Midi Through Port-0", "Midi Through" }) {
+    in->m_description.name = name;
+    CHECK(!TrackStore::HasPiano(in));
+  }
+  for (const char *name : { "Digital Piano MIDI 1", "CASIO USB-MIDI MIDI 1", "Bluetooth Piano" }) {
+    in->m_description.name = name;
+    CHECK(TrackStore::HasPiano(in));
+  }
+  TrackStore::AssumePiano(true);
+}
+
 static void TestNoInput(const Midi &a) {
-  Choose(a, Track::ModeLearning, Track::ModeLearning);
+  const Tracks learning = Choose(a, Track::ModeLearning, Track::ModeLearning);
+  TrackStore::AssumePiano(false);
   OpenClassics();
-  ClickTile("Clementi", 480);
+  PlaySong("Clementi");
+  PlayingState *play = Is<PlayingState>();
+  CHECK(!play->canPlay() && !play->m_any_you_play_tracks && !play->m_any_learning_track && play->m_no_piano_left > 0);
+  for (size_t i = 0; i < learning.size(); ++i)
+    CHECK(!TrackStore::IsPlayedByUser(play->m_state.track_properties[i].mode) &&
+          play->m_state.track_properties[i].color == learning[i].color);
+  LeaveMouse();
+  Screenshot("no-piano");
+
+  // Nothing makes it wait, and it says why
+  for (GameKey k : { KeyLearn, KeyYouPlay, KeyMode, KeyHands, KeyHandLeft, KeyHandBoth, KeyHandRight }) {
+    play->m_no_piano_left = 0;
+    Press(k);
+    CHECK(play->m_no_piano_left > 0 && !play->m_any_you_play_tracks);
+  }
+  MoveMouse(300, 250);
+  for (const ButtonState &b : { play->m_how_buttons[0], play->m_how_buttons[1], play->m_who_buttons[0], play->m_who_buttons[2] }) {
+    Click(b);
+    CHECK(!play->m_any_you_play_tracks);
+  }
+  Press(KeyAuto);
+  CHECK(play->m_chosen_tracks.size() == learning.size());
+
+  // What was chosen is still there, for when there's a piano
+  Press(KeyEscape);
   REQUIRE(Is<SongLibState>());
-  CHECK(Is<SongLibState>()->m_message.find("No input") == 0);
-  Screenshot("library-no-input");
+  CHECK(Same(TrackStore::Load(a, true), learning) && Same(TrackStore::Load(a, false), learning));
+  OpenClassics();
+  OpenSong("Clementi");
+  Press(KeyEnter);
+  REQUIRE(Is<TrackSelectionState>());
+  LeaveMouse();
+  CHECK(Is<TrackSelectionState>()->m_tooltip.find("No piano") == 0);
+  Screenshot("tracks-no-piano");
+  CHECK(Same(Is<TrackSelectionState>()->BuildTrackProperties(), learning));
+  Press(KeyEnter);
+  REQUIRE(Is<PlayingState>());
+  CHECK(!Is<PlayingState>()->m_any_learning_track);
+  Press(KeyEscape);
+  REQUIRE(Is<TrackSelectionState>());
+  CHECK(Same(Is<TrackSelectionState>()->BuildTrackProperties(), learning));
+  CHECK(Same(TrackStore::Load(a, true), learning));
+  TrackStore::AssumePiano(true);
+  Press(KeyEnter);
+  REQUIRE(Is<PlayingState>());
+  CHECK(Is<PlayingState>()->m_any_learning_track && Is<PlayingState>()->m_chosen_tracks.empty());
+  Press(KeyHome);
+  OpenClassics();
 
   // Devices that are missing aren't forgotten
   UserSetting::Set(INPUT_DEVICE_KEY, "My Piano");
@@ -239,8 +301,13 @@ int main(int argc, char **argv) {
   Start(new SongLibState(NewState()));
   TestPlay(chosen);
   TestScreens(chosen);
+  TestPianos();
   TestNoInput(a);
   TestBack(a);
   TestDamaged(a, chosen);
+
+  // Each image that's drawn is there
+  for (int i = 0; i < _TextureEnumCount; ++i)
+    CHECK(state_manager->GetTexture(static_cast<Texture>(i), false) != 0);
   Finish();
 }

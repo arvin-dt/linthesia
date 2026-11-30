@@ -359,7 +359,7 @@ bool DrawingArea::on_key_press(SDL_KeyboardEvent& event) {
   // These start and stop things, so holding them down counts once
   case SDLK_SPACE:
     if (!event.repeat)
-      state_manager->KeyPress(KeySpace);
+      state_manager->KeyPress((event.keysym.mod & KMOD_SHIFT) ? KeyRestart : KeySpace);
     break;
   case SDLK_RETURN:
     if (!event.repeat)
@@ -390,7 +390,40 @@ bool DrawingArea::on_key_press(SDL_KeyboardEvent& event) {
 
   // show FPS
   case SDLK_F7:       state_manager->KeyPress(KeySheet);   break;
+  case SDLK_F8:
+    if (!event.repeat)
+      state_manager->KeyPress(KeyMode);
+    break;
+  case SDLK_F9:
+    if (!event.repeat)
+      state_manager->KeyPress(KeyHands);
+    break;
   case SDLK_F6:       state_manager->KeyPress(KeyF6);      break;
+
+  // These letters don't play notes. With Ctrl and such they're something else.
+  case SDLK_a: case SDLK_k: case SDLK_l: case SDLK_z: case SDLK_x: case SDLK_c: case SDLK_m:
+    if (!event.repeat && !(event.keysym.mod & (KMOD_CTRL | KMOD_ALT | KMOD_GUI)))
+      switch (event.keysym.sym) {
+      case SDLK_a: state_manager->KeyPress(KeyAuto);      break;
+      case SDLK_k: state_manager->KeyPress(KeyYouPlay);   break;
+      case SDLK_l: state_manager->KeyPress(KeyLearn);     break;
+      case SDLK_z: state_manager->KeyPress(KeyHandLeft);  break;
+      case SDLK_x: state_manager->KeyPress(KeyHandBoth);  break;
+      case SDLK_c: state_manager->KeyPress(KeyHandRight); break;
+      default:     state_manager->KeyPress(KeyRemember);  break;
+      }
+    break;
+
+  // The question mark is elsewhere on some keyboards
+  case SDLK_F1:
+  case SDLK_QUESTION:
+    if (!event.repeat)
+      state_manager->KeyPress(KeyBindings);
+    break;
+  case SDLK_SLASH:
+    if (!event.repeat && (event.keysym.mod & KMOD_SHIFT))
+      state_manager->KeyPress(KeyBindings);
+    break;
 
   // increase/decrease octave
   case SDLK_PERIOD:    state_manager->KeyPress(KeyGreater); break;

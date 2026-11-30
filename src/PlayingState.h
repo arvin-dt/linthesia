@@ -166,6 +166,37 @@ private:
   std::vector<ModeLabel> modeLabels() const;
   void drawModes(Renderer &renderer) const;
 
+  // What the user plays and how, which can be changed at any time. Tracks
+  // that are nobody's hand stay as they were chosen.
+  enum How { HowLearn, HowPlay, HowAuto, HowCount };
+  enum Who { WhoLeft, WhoRight, WhoBoth, WhoCount };
+  How how() const;
+  Who who() const;
+  bool hasHands() const;
+  // Only with a piano. What was chosen is kept for when there is one.
+  bool canPlay() const;
+  std::vector<Track::Properties> m_chosen_tracks;
+  microseconds_t m_no_piano_left = 0;  // for how long that's said
+  void leaveToTracks();
+
+  // The section, or the song if there's none
+  void restart();
+  std::vector<size_t> ownTracks() const;
+  void setPlayed(How how, Who who);
+  void applyTracks(const std::vector<Track::Properties> &tracks);
+  void countTracks();
+  void updatePlayed();
+  // What the keys do, over everything. The song is paused meanwhile.
+  bool updateBindings();
+  void drawBindings(Renderer &renderer) const;
+  ButtonState m_bindings_button;
+  bool m_bindings_shown = false, m_paused_before = false;
+
+  ButtonState m_how_buttons[HowCount], m_who_buttons[WhoCount];
+  // Auto has none of them, and the tracks that were the user's
+  Who m_last_who = WhoBoth;
+  std::vector<size_t> m_last_tracks;
+
   // Section of the song being practiced
   size_t barAt(microseconds_t time) const;
   size_t barAtX(int x) const;

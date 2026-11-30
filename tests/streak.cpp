@@ -155,10 +155,315 @@ static void TestPlaying() {
   Screenshot("streak-tracks");
 }
 
+static Track::Mode ModeOf(TrackHand hand) {
+  const auto &tracks = s_play->m_state.midi->Tracks();
+  for (size_t i = 0; i < tracks.size(); ++i)
+    if (tracks[i].hasNotes() && tracks[i].Hand() == hand)
+      return s_play->m_state.track_properties[i].mode;
+  return Track::ModeCount;
+}
+
+static void Press(GameKey key, int) { state_manager->KeyPress(key); Step(); }
+
+static void ClickOn(const ButtonState &b) {
+  state_manager->MouseMove(b.x + b.w / 2 - 1, b.y + b.h / 2); Step();
+  state_manager->MouseMove(b.x + b.w / 2, b.y + b.h / 2); Step();
+  state_manager->MousePress(MouseLeft); Step();
+  state_manager->MouseRelease(MouseLeft); Step();
+}
+
+static int Playable() {
+  int count = 0;
+  for (const auto &n : s_play->m_notes)
+    count += n.state == UserPlayable;
+  return count;
+}
+
+static void OpenModes(const string &path, Track::Mode left, Track::Mode right) {
+  SharedState state = NewState();
+  state.midi = new Midi(Midi::ReadFromFile(Song(path)));
+  state.track_properties.resize(state.midi->Tracks().size());
+  for (size_t i = 0; i < state.track_properties.size(); ++i) {
+    const MidiTrack &t = state.midi->Tracks()[i];
+    if (t.hasNotes())
+      state.track_properties[i].mode = t.Hand() == HandLeft ? left : t.Hand() == HandRight ? right : Track::ModePlayedAutomatically;
+  }
+  s_play = new PlayingState(state);
+  s_play->m_manager = state_manager;
+  s_play->Init();
+  state_manager->m_current_state = s_play;
+  Step();
+  Step();
+}
+
+static void TestModes() {
+  OpenModes(Clementi, Track::ModePlayedAutomatically, Track::ModeYouPlay);
+  CHECK(s_play->hasHands() && s_play->how() == PlayingState::HowPlay && s_play->who() == PlayingState::WhoRight);
+  Press(KeyMode, 0);
+  CHECK(s_play->how() == PlayingState::HowAuto);
+  Press(KeyMode, 0);
+  CHECK(s_play->how() == PlayingState::HowLearn && ModeOf(HandLeft) == Track::ModePlayedAutomatically);
+  Press(KeyMode, 0);
+  CHECK(s_play->how() == PlayingState::HowPlay);
+
+  // Each button, and they're apart from everything
+  const auto &w = s_play->m_who_buttons;
+  const auto &h = s_play->m_how_buttons;
+  for (const ButtonState *b : { &w[0], &w[1], &w[2], &h[0], &h[1], &h[2] }) {
+    CHECK(b->x >= 0 && b->x + b->w <= state_manager->GetStateWidth() && b->y + b->h <= state_manager->GetStateHeight());
+    CHECK(b->y >= s_play->m_zoom_out.y + s_play->m_zoom_out.h);
+  }
+  ClickOn(w[PlayingState::WhoLeft]);
+  CHECK(ModeOf(HandLeft) == Track::ModeYouPlay && ModeOf(HandRight) == Track::ModePlayedAutomatically);
+  ClickOn(w[PlayingState::WhoBoth]);
+  CHECK(ModeOf(HandLeft) == Track::ModeYouPlay && ModeOf(HandRight) == Track::ModeYouPlay);
+  Screenshot("modes-both");
+  ClickOn(h[PlayingState::HowAuto]);
+  CHECK(s_play->how() == PlayingState::HowAuto && Playable() == 0 && s_play->who() == PlayingState::WhoBoth);
+  Screenshot("modes-auto");
+
+  // From listening, a hand is played
+  ClickOn(w[PlayingState::WhoRight]);
+  CHECK(s_play->how() == PlayingState::HowLearn && ModeOf(HandRight) == Track::ModeLearning);
+  Press(KeyYouPlay, 0);
+  for (PlayingState::Who next : { PlayingState::WhoBoth, PlayingState::WhoLeft, PlayingState::WhoRight }) {
+    Press(KeyHands, 0);
+    CHECK(s_play->who() == next);
+  }
+
+  // Each by its own key
+  Press(KeyAuto, 0);
+  CHECK(s_play->how() == PlayingState::HowAuto);
+  Press(KeyYouPlay, 0);
+  CHECK(s_play->how() == PlayingState::HowPlay);
+  Press(KeyLearn, 0);
+  CHECK(s_play->how() == PlayingState::HowLearn);
+  Press(KeyYouPlay, 0);
+  Press(KeyHandLeft, 0);
+  CHECK(s_play->who() == PlayingState::WhoLeft);
+  Press(KeyHandBoth, 0);
+  CHECK(s_play->who() == PlayingState::WhoBoth);
+  Press(KeyHandRight, 0);
+  CHECK(s_play->who() == PlayingState::WhoRight);
+
+  // The keys as they are typed
+  const auto type = [](SDL_Keycode sym, SDL_Scancode code, int mod) {
+    SDL_KeyboardEvent e;
+    memset(&e, 0, sizeof(e));
+    e.keysym.sym = sym;
+    e.keysym.scancode = code;
+    e.keysym.mod = static_cast<Uint16>(mod);
+    s_area->on_key_press(e);
+    Step();
+  };
+  type(SDLK_a, SDL_SCANCODE_A, 0);
+  CHECK(s_play->how() == PlayingState::HowAuto);
+  type(SDLK_k, SDL_SCANCODE_K, KMOD_CTRL);
+  CHECK(s_play->how() == PlayingState::HowAuto);
+  type(SDLK_k, SDL_SCANCODE_K, 0);
+  CHECK(s_play->how() == PlayingState::HowPlay);
+  type(SDLK_z, SDL_SCANCODE_Z, 0);
+  CHECK(s_play->who() == PlayingState::WhoLeft);
+  type(SDLK_F9, SDL_SCANCODE_F9, 0);
+  CHECK(s_play->who() == PlayingState::WhoRight);
+
+  // They're shown over the song, which waits, and go on like before
+  type(SDLK_SLASH, SDL_SCANCODE_SLASH, 0);
+  CHECK(!s_play->m_bindings_shown);
+  type(SDLK_SLASH, SDL_SCANCODE_SLASH, KMOD_SHIFT);
+  CHECK(s_play->m_bindings_shown && s_play->m_paused);
+  Screenshot("bindings");
+  const microseconds_t shown_at = s_play->m_state.midi->GetSongPositionInMicroseconds();
+  for (int i = 0; i < 20; ++i)
+    Step();
+  type(SDLK_a, SDL_SCANCODE_A, 0);
+  CHECK(s_play->how() == PlayingState::HowPlay && s_play->m_state.midi->GetSongPositionInMicroseconds() == shown_at);
+  type(SDLK_ESCAPE, SDL_SCANCODE_ESCAPE, 0);
+  CHECK(!s_play->m_bindings_shown && !s_play->m_paused && state_manager->m_current_state == s_play && !state_manager->m_next_state);
+  for (int i = 0; i < 5; ++i)
+    Step();
+  CHECK(s_play->m_state.midi->GetSongPositionInMicroseconds() > shown_at);
+  type(SDLK_F1, SDL_SCANCODE_F1, 0);
+  CHECK(s_play->m_bindings_shown);
+  type(SDLK_F1, SDL_SCANCODE_F1, 0);
+  CHECK(!s_play->m_bindings_shown);
+  ClickOn(s_play->m_bindings_button);
+  CHECK(s_play->m_bindings_shown);
+  ClickOn(h[PlayingState::HowAuto]);
+  CHECK(!s_play->m_bindings_shown && s_play->how() == PlayingState::HowPlay);
+
+  // Paused stays paused
+  s_play->m_paused = true;
+  type(SDLK_QUESTION, SDL_SCANCODE_UNKNOWN, 0);
+  type(SDLK_QUESTION, SDL_SCANCODE_UNKNOWN, 0);
+  CHECK(s_play->m_paused && !s_play->m_bindings_shown);
+  s_play->m_paused = false;
+
+  // Remember, only if there's a section
+  type(SDLK_m, SDL_SCANCODE_M, 0);
+  CHECK(!s_play->m_state.section.remember);
+  s_play->selectSection(1, 2);
+  type(SDLK_m, SDL_SCANCODE_M, 0);
+  CHECK(s_play->m_state.section.remember);
+  type(SDLK_m, SDL_SCANCODE_M, 0);
+  CHECK(!s_play->m_state.section.remember);
+  s_play->clearSection();
+
+  // Goes on from where it is, and only what comes can be played
+  while (s_play->m_state.midi->GetSongPositionInMicroseconds() < 10000000)
+    Step();
+  const microseconds_t position = s_play->m_state.midi->GetSongPositionInMicroseconds();
+  const int before = Playable();
+  ClickOn(w[PlayingState::WhoLeft]);
+  CHECK(abs(s_play->m_state.midi->GetSongPositionInMicroseconds() - position) < 200000);
+  for (const auto &n : s_play->m_notes)
+    if (n.state == UserPlayable)
+      CHECK(n.start >= position && s_play->m_state.midi->Tracks()[n.track_id].Hand() == HandLeft);
+  CHECK(Playable() > 0 && Playable() != before);
+  CHECK(s_play->m_look_ahead_you_play_note_count > 0 && s_play->m_any_you_play_tracks && !s_play->m_any_learning_track);
+
+  // Each is an attempt of its own
+  s_play->m_state.stats.score = 500;
+  s_play->m_state.stats.total_notes_user_pressed = 3;
+  ClickOn(w[PlayingState::WhoRight]);
+  CHECK(s_play->m_state.stats.score == 0 && s_play->m_state.stats.total_notes_user_pressed == 0);
+  CHECK(s_play->m_recorder.Get().hand == "right" && !s_play->m_attempt_saved);
+  const auto kept = s_play->m_recorder.Get().started_at;
+  s_play->m_state.stats.score = 500;
+  ClickOn(w[PlayingState::WhoRight]);
+  CHECK(s_play->m_state.stats.score == 500 && s_play->m_recorder.Get().started_at == kept);
+
+  // In a section, only its notes
+  s_play->selectSection(4, 5);
+  ClickOn(w[PlayingState::WhoBoth]);
+  for (const auto &n : s_play->m_notes)
+    CHECK(n.start >= s_play->sectionStart() && n.start < s_play->sectionEnd());
+  CHECK(Playable() > 0 && s_play->m_state.section.active);
+  s_play->clearSection();
+
+  // While paused too
+  s_play->m_paused = true;
+  Press(KeyHands, 0);
+  CHECK(s_play->m_paused && s_play->who() == PlayingState::WhoLeft);
+  s_play->m_paused = false;
+
+  // Remembered for the song, but not that it was only listened to
+  ClickOn(w[PlayingState::WhoLeft]);
+  const auto left = TrackStore::Load(*s_play->m_state.midi, false);
+  ClickOn(h[PlayingState::HowAuto]);
+  const auto after = TrackStore::Load(*s_play->m_state.midi, false);
+  bool same = left.size() == after.size(), plays = false;
+  for (size_t i = 0; same && i < left.size(); ++i) {
+    same = left[i].mode == after[i].mode;
+    plays = plays || TrackStore::IsPlayedByUser(after[i].mode);
+  }
+  CHECK(same && plays);
+
+  // Silently stays so, with Retry and the colors
+  OpenModes(Clementi, Track::ModeYouPlaySilently, Track::ModePlayedAutomatically);
+  for (auto &p : s_play->m_state.track_properties) {
+    p.is_retry_on = true;
+    p.color = Track::TangoPlum;
+  }
+  ClickOn(s_play->m_who_buttons[PlayingState::WhoRight]);
+  CHECK(ModeOf(HandRight) == Track::ModeYouPlaySilently && ModeOf(HandLeft) == Track::ModePlayedAutomatically);
+  for (const auto &p : s_play->m_state.track_properties)
+    CHECK(p.is_retry_on && p.color == Track::TangoPlum);
+
+  // Learn waits, and stops waiting when it's left
+  s_play->setPlayed(PlayingState::HowLearn, PlayingState::WhoBoth);
+  CHECK(ModeOf(HandLeft) == Track::ModeLearningSilently && ModeOf(HandRight) == Track::ModeLearningSilently);
+  CHECK(s_play->m_any_learning_track && s_play->how() == PlayingState::HowLearn && s_play->who() == PlayingState::WhoBoth);
+  for (int i = 0; i < 2000 && s_play->areAllRequiredKeysPressed(); ++i)
+    Step();
+  REQUIRE(!s_play->areAllRequiredKeysPressed());
+  const microseconds_t waiting = s_play->m_state.midi->GetSongPositionInMicroseconds();
+  for (int i = 0; i < 20; ++i)
+    Step();
+  CHECK(s_play->m_state.midi->GetSongPositionInMicroseconds() == waiting);
+  Screenshot("modes-learn");
+  ClickOn(s_play->m_how_buttons[PlayingState::HowAuto]);
+  for (int i = 0; i < 20; ++i)
+    Step();
+  CHECK(s_play->areAllRequiredKeysPressed() && s_play->m_state.midi->GetSongPositionInMicroseconds() > waiting);
+
+  // Again from the start, as it was chosen
+  OpenModes(Clementi, Track::ModePlayedAutomatically, Track::ModeYouPlay);
+  const auto space = [](int mod) {
+    SDL_KeyboardEvent e;
+    memset(&e, 0, sizeof(e));
+    e.keysym.sym = SDLK_SPACE;
+    e.keysym.scancode = SDL_SCANCODE_SPACE;
+    e.keysym.mod = static_cast<Uint16>(mod);
+    s_area->on_key_press(e);
+    Step();
+  };
+  const auto now = [] { return s_play->m_state.midi->GetSongPositionInMicroseconds(); };
+  const microseconds_t start = now();
+  const int playable = Playable();
+  while (now() < 8000000)
+    Step();
+  s_play->m_state.stats.score = 300;
+  s_play->m_note_offset = 12;
+  s_play->m_paused = true;
+  space(KMOD_LSHIFT);
+  CHECK(!s_play->m_paused && llabs(now() - start) < 200000 && Playable() == playable && s_play->m_notes_history.empty());
+  CHECK(s_play->m_state.stats.score == 0 && s_play->m_note_offset == 12 && s_play->who() == PlayingState::WhoRight);
+  CHECK(!s_play->m_attempt_saved && PlayingState::s_active == s_play);
+  for (int i = 0; i < 5; ++i)
+    Step();
+  CHECK(now() > start);
+  space(0);
+  CHECK(s_play->m_paused);
+  space(0);
+
+  // Only the section, if there is one. Its attempt goes on.
+  s_play->selectSection(4, 5);
+  while (now() < s_play->sectionStart() + 500000)
+    Step();
+  s_play->m_state.stats.score = 300;
+  space(KMOD_RSHIFT);
+  CHECK(now() < s_play->sectionStart() && now() > s_play->sectionStart() - 3000000);
+  CHECK(s_play->m_state.section.active && s_play->m_state.stats.score == 300 && !s_play->m_paused);
+  s_play->m_section_done = s_play->m_paused = true;
+  space(KMOD_LSHIFT);
+  CHECK(!s_play->m_paused && !s_play->m_section_done);
+  s_play->clearSection();
+
+  // While it waits for a key
+  s_play->setPlayed(PlayingState::HowLearn, PlayingState::WhoBoth);
+  for (int i = 0; i < 3000 && s_play->areAllRequiredKeysPressed(); ++i)
+    Step();
+  REQUIRE(!s_play->areAllRequiredKeysPressed());
+  space(KMOD_LSHIFT);
+  CHECK(s_play->areAllRequiredKeysPressed() && llabs(now() - start) < 200000);
+  for (int i = 0; i < 10; ++i)
+    Step();
+  CHECK(now() > start);
+
+  // Every song of the game: never a crash, drums and others untouched
+  for (const char *song : { "Learning/4_-_Hard/Moonlight_Sonata.mid", "Popular/Gymnopedie.mid",
+                            "Game_Themes/Tetris_-_Theme_A.mid", "Hannon/Lesson_1.mid" }) {
+    OpenModes(song, Track::ModePlayedAutomatically, Track::ModePlayedAutomatically);
+    const vector<Track::Properties> start = s_play->m_state.track_properties;
+    const vector<size_t> own = s_play->ownTracks();
+    for (int i = 0; i < 4; ++i) {
+      Press(KeyMode, 0);
+      Press(KeyHands, 0);
+    }
+    for (size_t i = 0; i < start.size(); ++i)
+      if (!count(own.begin(), own.end(), i))
+        CHECK(s_play->m_state.track_properties[i].mode == start[i].mode);
+    for (int i = 0; i < 100; ++i)
+      Step();
+  }
+}
+
 int main(int argc, char **argv) {
   StartGame(argc, argv);
   TestRewards();
   TestFireworks();
   TestPlaying();
+  TestModes();
   Finish();
 }

@@ -285,28 +285,56 @@ PlayingState::PlayingState(const SharedState &state) :
   m_retry_start(0) {
 }
 
+const static microseconds_t NoPianoTime = 6000000;
+
+bool PlayingState::canPlay() const { return TrackStore::HasPiano(m_state.midi_in); }
+
+void PlayingState::restart() {
+  m_paused = false;
+  m_section_done = false;
+  m_section_dragging = false;
+
+  // What was played of the whole song is an attempt of its own
+  if (m_state.section.active)
+    goToSectionStart();
+  else {
+    SaveAttempt();
+    m_required_notes.clear();
+    m_chord_notes.clear();
+    m_backing_notes.clear();
+    m_active_notes.clear();
+    m_note_owner.clear();
+    m_wait_time = 0;
+    m_keyboard->ResetActiveKeys();
+    const int octave = m_note_offset;
+    ResetSong();
+    m_note_offset = octave;
+
+    // The time until now isn't part of it
+    m_first_update = true;
+  }
+  m_state.dpms_thread->pauseScreensaver(!m_any_learning_track);
+}
+
+void PlayingState::leaveToTracks() {
+  if (!m_chosen_tracks.empty())
+    m_state.track_properties = m_chosen_tracks;
+  ChangeState(new TrackSelectionState(m_state));
+}
+
 void PlayingState::Init() {
 
   if (!m_state.midi)
     throw GameStateError("PlayingState: Init was passed a null MIDI!");
 
-  m_look_ahead_you_play_note_count = 0;
-  for (size_t i = 0; i < m_state.track_properties.size(); ++i) {
-
-    if (m_state.track_properties[i].mode == Track::ModeYouPlay ||
-        m_state.track_properties[i].mode == Track::ModeYouPlaySilently ||
-        m_state.track_properties[i].mode == Track::ModeLearning ||
-        m_state.track_properties[i].mode == Track::ModeLearningSilently) {
-      m_look_ahead_you_play_note_count += m_state.midi->Tracks()[i].Notes().size();
-      m_any_you_play_tracks = true;
+  if (!canPlay()) {
+    const vector<Track::Properties> chosen = m_state.track_properties;
+    if (TrackStore::MakeAutomatic(m_state.track_properties)) {
+      m_chosen_tracks = chosen;
+      m_no_piano_left = NoPianoTime;
     }
-
-    if (m_state.track_properties[i].mode == Track::ModeLearning ||
-        m_state.track_properties[i].mode == Track::ModeLearningSilently)
-    {
-      m_any_learning_track = true;
-    } 
   }
+  countTracks();
 
   string min_key = UserSetting::Get(MIN_KEY_KEY, "");
   if (strtol(min_key.c_str(), NULL, 10) > 0) {
@@ -333,6 +361,307 @@ void PlayingState::Init() {
   ResetSong();
 
   m_state.dpms_thread->pauseScreensaver(true && !m_any_learning_track);
+}
+
+// What some of the tracks' modes come to
+void PlayingState::countTracks() {
+  m_look_ahead_you_play_note_count = 0;
+  m_any_you_play_tracks = m_any_learning_track = false;
+  for (size_t i = 0; i < m_state.track_properties.size(); ++i) {
+    if (isUserPlayableTrack(i)) {
+      m_look_ahead_you_play_note_count += m_state.midi->Tracks()[i].Notes().size();
+      m_any_you_play_tracks = true;
+    }
+    m_any_learning_track = m_any_learning_track || isLearningTrack(i);
+  }
+}
+
+// Whether there are both, to choose from
+bool PlayingState::hasHands() const {
+  bool left = false, right = false;
+  for (const MidiTrack &t : m_state.midi->Tracks())
+    if (t.hasNotes() && !t.IsPercussion()) {
+      left = left || t.Hand() == HandLeft;
+      right = right || t.Hand() == HandRight;
+    }
+  return left && right;
+}
+
+// Those that can be the user's: the hands or, without both, what
+// they play or last played, or else the only piano
+vector<size_t> PlayingState::ownTracks() const {
+  const bool hands = hasHands();
+  vector<size_t> own, pianos;
+  for (size_t i = 0; i < m_state.track_properties.size(); ++i) {
+    const MidiTrack &t = m_state.midi->Tracks()[i];
+    if (!t.hasNotes() || t.IsPercussion())
+      continue;
+    if (hands ? t.Hand() != HandUnknown : TrackStore::IsPlayedByUser(m_state.track_properties[i].mode))
+      own.push_back(i);
+    if (t.IsPiano())
+      pianos.push_back(i);
+  }
+  if (own.empty())
+    own = m_last_tracks;
+  return own.empty() && pianos.size() == 1 ? pianos : own;
+}
+
+PlayingState::How PlayingState::how() const {
+  How how = HowAuto;
+  for (size_t i : ownTracks()) {
+    const Track::Mode mode = m_state.track_properties[i].mode;
+    if (TrackStore::IsLearning(mode))
+      return HowLearn;
+    if (TrackStore::IsPlayedByUser(mode))
+      how = HowPlay;
+  }
+  return how;
+}
+
+PlayingState::Who PlayingState::who() const {
+  bool left = false, right = false;
+  for (size_t i : ownTracks())
+    if (TrackStore::IsPlayedByUser(m_state.track_properties[i].mode))
+      (m_state.midi->Tracks()[i].Hand() == HandLeft ? left : right) = true;
+  return left && right ? WhoBoth : left ? WhoLeft : right ? WhoRight : m_last_who;
+}
+
+void PlayingState::setPlayed(How how, Who who) {
+  const vector<size_t> own = ownTracks();
+  if (own.empty() || (how != HowAuto && !canPlay()))
+    return;
+
+  const bool hands = hasHands();
+  vector<Track::Properties> tracks = m_state.track_properties;
+
+  // They may also have chosen not to hear what they play
+  bool silent = false;
+  for (size_t i : own)
+    silent = silent || tracks[i].mode == Track::ModeYouPlaySilently || tracks[i].mode == Track::ModeLearningSilently;
+
+  for (size_t i : own) {
+    const TrackHand hand = m_state.midi->Tracks()[i].Hand();
+    const bool plays = how != HowAuto && (!hands || who == WhoBoth || (who == WhoLeft) == (hand == HandLeft));
+    tracks[i].mode = !plays ? Track::ModePlayedAutomatically :
+      how == HowLearn ? (silent ? Track::ModeLearningSilently : Track::ModeLearning)
+                      : (silent ? Track::ModeYouPlaySilently : Track::ModeYouPlay);
+  }
+
+  m_last_who = who;
+  m_last_tracks = own;
+  for (size_t i = 0; i < tracks.size(); ++i)
+    if (tracks[i].mode != m_state.track_properties[i].mode) {
+      applyTracks(tracks);
+      return;
+    }
+}
+
+// The song goes on from where it is. What was played until now is an attempt
+// of its own, as the next one can't be compared with it.
+void PlayingState::applyTracks(const vector<Track::Properties> &tracks) {
+  const microseconds_t position = m_state.midi->GetSongPositionInMicroseconds();
+  SaveAttempt();
+
+  silenceBackingNotes();
+  m_keyboard->ResetActiveKeys();
+  m_state.track_properties = tracks;
+  countTracks();
+  sendProgramsUntil(position);
+
+  m_state.stats = SongStatistics();
+  m_state.stats.total_note_count = static_cast<int>(m_state.midi->Notes().size());
+  m_current_combo = 0;
+  m_streak = Streak();
+  m_praise_left = 0;
+
+  m_required_notes.clear();
+  m_chord_notes.clear();
+  m_note_owner.clear();
+  m_wait_time = 0;
+  m_should_retry = false;
+  m_should_wait_after_retry = false;
+  m_retry_start = position;
+
+  m_notes = m_state.midi->Notes();
+  m_notes_history.clear();
+  SetupNoteState();
+  StartAttempt();
+  filterNotesBySection();
+  eraseUntilTime(position);
+
+  m_state.dpms_thread->pauseScreensaver(!m_any_learning_track && !m_paused);
+
+  // Only listening isn't a choice for the next time
+  if (m_any_you_play_tracks)
+    TrackStore::Save(*m_state.midi, tracks);
+}
+
+// In the bottom line, at the right
+void PlayingState::updatePlayed() {
+  const static int HowWidths[] = { 50, 64, 46 }, WhoWidths[] = { 40, 46, 40 };
+  const int y = GetStateHeight() - 20, height = 18;
+  int x = GetStateWidth() - Layout::ScreenMarginX;
+  for (int i = WhoCount - 1; i >= 0; --i) {
+    x -= WhoWidths[i];
+    m_who_buttons[i] = ButtonState(x, y, WhoWidths[i], height);
+  }
+  x -= 10;
+  for (int i = HowCount - 1; i >= 0; --i) {
+    x -= HowWidths[i];
+    m_how_buttons[i] = ButtonState(x, y, HowWidths[i], height);
+  }
+
+  const vector<size_t> own = ownTracks();
+  if (own.empty())
+    return;
+
+  // Told again, rather than nothing happening
+  if (!canPlay())
+    for (GameKey k : { KeyLearn, KeyYouPlay, KeyMode, KeyHands, KeyHandLeft, KeyHandBoth, KeyHandRight })
+      if (IsKeyPressed(k))
+        m_no_piano_left = NoPianoTime;
+
+  const How now = how();
+  const Who hands = who();
+  if (m_cursor_visible) {
+    for (int i = 0; i < HowCount; ++i) {
+      m_how_buttons[i].Update(Mouse());
+      if (m_how_buttons[i].hit && !m_section_dragging && !m_volume.Dragging()) {
+        setPlayed(static_cast<How>(i), hands);
+        return;
+      }
+    }
+    // Choosing a hand while only listening means to play it
+    for (int i = 0; i < WhoCount; ++i) {
+      m_who_buttons[i].Update(Mouse());
+      if (m_who_buttons[i].hit && hasHands() && !m_section_dragging && !m_volume.Dragging()) {
+        setPlayed(now != HowAuto ? now : HowLearn, static_cast<Who>(i));
+        return;
+      }
+    }
+  }
+
+  // Directly
+  const pair<GameKey, How> how_keys[] = { { KeyLearn, HowLearn }, { KeyYouPlay, HowPlay }, { KeyAuto, HowAuto } };
+  for (const auto &k : how_keys)
+    if (IsKeyPressed(k.first)) {
+      setPlayed(k.second, hands);
+      return;
+    }
+  const pair<GameKey, Who> who_keys[] = { { KeyHandLeft, WhoLeft }, { KeyHandBoth, WhoBoth }, { KeyHandRight, WhoRight } };
+  for (const auto &k : who_keys)
+    if (IsKeyPressed(k.first) && hasHands()) {
+      setPlayed(now != HowAuto ? now : HowLearn, k.second);
+      return;
+    }
+
+  // Or the next one
+  if (IsKeyPressed(KeyMode)) {
+    const How next = static_cast<How>((now + 1) % HowCount);
+    setPlayed(next, hands);
+  }
+  else if (IsKeyPressed(KeyHands) && hasHands())
+    setPlayed(now != HowAuto ? now : HowLearn, static_cast<Who>((hands + 1) % WhoCount));
+}
+
+struct Binding {
+  const char *key, *text;
+};
+
+static const vector<Binding> &Bindings() {
+  static const vector<Binding> bindings = {
+    { "Space", "Pause, or go on" },
+    { "Shift+Space", "Start the section or song again" },
+    { "Left, Right", "Slower, faster" },
+    { "Page Up, Down", "Back or forward 5 seconds" },
+    { "Up, Down", "Zoom in, out (paused, scroll the sheet)" },
+    { ", and .", "Your notes an octave down, up" },
+    { "- and +", "Quieter, louder (Ctrl, if they're notes)" },
+    { "", "" },
+    { "L", "Learn: the song waits for you" },
+    { "K", "You Play: it doesn't wait" },
+    { "A", "Auto: only listen" },
+    { "F8", "The next of these" },
+    { "", "" },
+    { "Z", "Left hand is yours" },
+    { "X", "Both hands" },
+    { "C", "Right hand" },
+    { "F9", "The next of these" },
+    { "F2, F3", "Start or end a section here" },
+    { "F4", "Repeat the section, or once" },
+    { "F5", "The whole song again" },
+    { "Enter", "To the start of the section" },
+    { "M", "Remember the section" },
+    { "", "" },
+    { "F7", "Sheet music: above, full, off" },
+    { "", "" },
+    { "Esc", "Back" },
+    { "Home", "Song library" },
+    { "F11", "Full screen" },
+    { "F6", "Frames per second" },
+    { "? or F1", "These keys" }
+  };
+  return bindings;
+}
+
+// Whether it's shown, and everything else has to wait
+bool PlayingState::updateBindings() {
+  m_bindings_button = ButtonState(Layout::ScreenMarginX, GetStateHeight() - 20, 56, 18);
+  if (m_cursor_visible)
+    m_bindings_button.Update(Mouse());
+
+  if (!m_bindings_shown) {
+    if (!IsKeyPressed(KeyBindings) && !(m_bindings_button.hit && !m_section_dragging && !m_volume.Dragging()))
+      return false;
+
+    m_bindings_shown = true;
+    m_paused_before = m_paused;
+    m_paused = true;
+    silenceBackingNotes();
+    return true;
+  }
+
+  // Nothing played meanwhile counts
+  Listen();
+  if (IsKeyPressed(KeyBindings) || IsKeyPressed(KeyEscape) || IsKeyPressed(KeySpace) || IsKeyPressed(KeyEnter) ||
+      Mouse().released.left) {
+    m_bindings_shown = false;
+    m_paused = m_paused_before;
+  }
+  return true;
+}
+
+void PlayingState::drawBindings(Renderer &renderer) const {
+  renderer.ForceTexture(0);
+  renderer.SetColor(Appearance::Map(Renderer::ToColor(0x40, 0x40, 0x40)));
+  renderer.DrawQuad(0, 0, GetStateWidth(), GetStateHeight());
+  renderer.SetColor(White);
+
+  const vector<Binding> &bindings = Bindings();
+  const int half = static_cast<int>(bindings.size() + 1) / 2 + 1;
+  const int top = 78, width = GetStateWidth() / 2 - Layout::ScreenMarginX - 12;
+  const int line = min(32, (GetStateHeight() - top - 50) / half);
+
+  TextWriter title(GetStateWidth() / 2, 24, renderer, true, Layout::TitleFontSize);
+  title << "Keys while playing";
+  for (size_t i = 0; i < bindings.size(); ++i) {
+    const bool right = static_cast<int>(i) >= half;
+    const int x = Layout::ScreenMarginX + 8 + (right ? width + 20 : 0);
+    const int y = top + static_cast<int>(right ? i - half : i) * line;
+    if (!*bindings[i].key)
+      continue;
+
+    int size = min(15, line * 2 / 3);
+    const ButtonState cap(x, y, 108, line - 6);
+    Layout::DrawButtonBox(renderer, cap);
+    Layout::DrawFitted(renderer, bindings[i].key, cap.x + 4, cap.x + cap.w - 4, cap.y + cap.h / 2, size);
+    const string text = Layout::Fit(bindings[i].text, width - cap.w - 22, size, 9);
+    TextWriter what(x + cap.w + 12, cap.y + cap.h / 2 - size * 2 / 3, renderer, false, size);
+    what << text;
+  }
+
+  TextWriter close(GetStateWidth() / 2, GetStateHeight() - 34, renderer, true, 14);
+  close << Text("? or Esc, or a click, goes back to the song", Gray);
 }
 
 void PlayingState::Finish() 
@@ -461,8 +790,8 @@ void PlayingState::Listen() {
     }
 
 
-    // Just eat input if we're paused
-    if (m_paused)
+    // Just eat input if we're paused, or if it isn't a piano
+    if (m_paused || !canPlay())
       continue;
 
     // We're only interested in NoteOn and NoteOff
@@ -919,6 +1248,14 @@ bool PlayingState::isOverControls() {
   for (const ButtonState *b : controls())
     if (b->hovering)
       return true;
+  if (m_bindings_button.hovering)
+    return true;
+  for (const ButtonState &b : m_how_buttons)
+    if (b.hovering)
+      return true;
+  for (const ButtonState &b : m_who_buttons)
+    if (b.hovering)
+      return true;
 
   return false;
 }
@@ -1087,9 +1424,13 @@ void PlayingState::Update() {
 
   updateControls();
 
+  if (updateBindings())
+    return;
+
   const microseconds_t frame_time = static_cast<microseconds_t>(GetDeltaMicroseconds());
   m_fireworks.Advance(frame_time);
   m_praise_left = max<microseconds_t>(0, m_praise_left - frame_time);
+  m_no_piano_left = max<microseconds_t>(0, m_no_piano_left - frame_time);
 
   // Calculate how visible the title bar should be
   const static double fade_in_ms = 350.0;
@@ -1210,6 +1551,7 @@ void PlayingState::Update() {
 
   updateSection();
   updateSheet();
+  updatePlayed();
 
   const static int MaxOffset = 48;
   if (IsKeyPressed(KeyGreater) || m_octave_up.hit)
@@ -1359,6 +1701,9 @@ void PlayingState::Update() {
     }
   }
 
+  if (IsKeyPressed(KeyRestart))
+    restart();
+
   if (IsKeyPressed(KeySpace) || m_pause.hit)
   {
     m_paused = !m_paused;
@@ -1400,7 +1745,7 @@ void PlayingState::Update() {
     if (m_state.from_library)
       ChangeState(new SongLibState(m_state));
     else
-      ChangeState(new TrackSelectionState(m_state));
+      leaveToTracks();
     return;
   }
 
@@ -1420,13 +1765,17 @@ void PlayingState::Update() {
       ChangeState(new SongLibState(m_state));
 
     else
-      ChangeState(new TrackSelectionState(m_state));
+      leaveToTracks();
 
     return;
   }
 }
 
 void PlayingState::Draw(Renderer &renderer) const {
+  if (m_bindings_shown) {
+    drawBindings(renderer);
+    return;
+  }
 
   const Tga *key_tex[3] = { GetTexture(PlayKeyRail),
                             GetTexture(PlayKeyShadow),
@@ -1537,6 +1886,9 @@ void PlayingState::Draw(Renderer &renderer) const {
   time_text << time_line;
 
   drawModes(renderer);
+
+  if (m_no_piano_left > 0 && !isSheetFull())
+    drawMessage(renderer, "No piano connected: playing automatically", bottom - 34);
 
   // Draw a song progress bar along the top of the screen
   const int time_pb_width = static_cast<int>(m_state.midi->GetSongPercentageComplete() * (GetStateWidth() -
@@ -2004,6 +2356,9 @@ void PlayingState::updateSection()
     }
   }
 
+  if ((section.active || section.remember) && IsKeyPressed(KeyRemember))
+    setRemember(!section.remember);
+
   // A drag may wander off the bar
   if (m_section_dragging) {
     m_drag_to = barAtX(mouse.x);
@@ -2102,21 +2457,35 @@ void PlayingState::drawModes(Renderer &renderer) const
 {
   const static int SquareWidth = 16, Gap = 18;
   const vector<ModeLabel> labels = modeLabels();
-  const int right = GetStateWidth() - Layout::ScreenMarginX;
+  Layout::DrawTextButton(renderer, m_bindings_button, "? Keys");
+  const int left = m_bindings_button.x + m_bindings_button.w + 12;
+
+  const bool has_buttons = !ownTracks().empty();
+  if (has_buttons) {
+    const char *HowNames[] = { "Learn", "You Play", "Auto" }, *WhoNames[] = { "Left", "Right", "L+R" };
+    const How now = how();
+    const Who hands = who();
+    for (int i = 0; i < HowCount; ++i)
+      Layout::DrawTextButton(renderer, m_how_buttons[i], HowNames[i], i == now, i == HowAuto || canPlay());
+    for (int i = 0; i < WhoCount; ++i)
+      Layout::DrawTextButton(renderer, m_who_buttons[i], WhoNames[i], hasHands() && now != HowAuto && i == hands, hasHands() && canPlay());
+  }
+
+  const int right = has_buttons ? m_how_buttons[0].x - 12 : GetStateWidth() - Layout::ScreenMarginX;
   const auto width = [](const ModeLabel &l, int size) {
     return (l.has_color ? SquareWidth : 0) + TextWriter::Width(l.text, size);
   };
 
   int size = Layout::TimeFontSize;
   for (; size > 10; --size) {
-    int end = Layout::ScreenMarginX - Gap;
+    int end = left - Gap;
     for (const ModeLabel &l : labels)
       end += Gap + width(l, size);
     if (end <= right)
       break;
   }
 
-  int x = Layout::ScreenMarginX;
+  int x = left;
   const int y = GetStateHeight() - 21;
   for (size_t i = 0; i < labels.size(); ++i) {
     const ModeLabel &l = labels[i];

@@ -6,6 +6,7 @@
 
 #include "TrackStore.h"
 #include "ProfileSettings.h"
+#include "MidiComm.h"
 #include "Progress.h"
 
 #include <glib.h>
@@ -25,12 +26,21 @@ namespace TrackStore {
     return IsLearning(mode) || mode == Track::ModeYouPlay || mode == Track::ModeYouPlaySilently;
   }
 
-  bool NeedsInput(const vector<Track::Properties> &tracks) {
-    for (size_t i = 0; i < tracks.size(); ++i)
-      if (IsLearning(tracks[i].mode))
-        return true;
+  // For the tests, which have no devices
+  static bool assume_piano = false;
 
-    return false;
+  bool HasPiano(const MidiCommIn *in) { return assume_piano || (in && in->IsPiano()); }
+
+  void AssumePiano(bool assume) { assume_piano = assume; }
+
+  bool MakeAutomatic(vector<Track::Properties> &tracks) {
+    bool any = false;
+    for (Track::Properties &t : tracks)
+      if (IsPlayedByUser(t.mode)) {
+        t.mode = Track::ModePlayedAutomatically;
+        any = true;
+      }
+    return any;
   }
 
   // What a track's default is stored as. Empty if it isn't for the user:
@@ -79,7 +89,7 @@ namespace TrackStore {
     return true;
   }
 
-  vector<Track::Properties> Load(const Midi &midi, bool has_input) {
+  vector<Track::Properties> Load(const Midi &midi, bool has_piano) {
     vector<Track::Properties> tracks(midi.Tracks().size());
 
     int color = 0;
@@ -110,7 +120,7 @@ namespace TrackStore {
         user_plays |= IsPlayedByUser(tracks[i].mode);
       }
 
-      for (size_t i = 0; has_input && !user_plays && i < tracks.size(); ++i)
+      for (size_t i = 0; has_piano && !user_plays && i < tracks.size(); ++i)
         if (!Part(midi, i).empty())
           tracks[i].mode = Track::ModeLearning;
     }

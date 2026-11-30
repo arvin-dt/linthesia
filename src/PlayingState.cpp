@@ -9,6 +9,7 @@
 #include "PlayingState.h"
 #include "SongLibState.h"
 #include "SectionStore.h"
+#include "SheetMusic.h"
 #include "TrackStore.h"
 #include "Appearance.h"
 #include "TrackSelectionState.h"
@@ -116,6 +117,10 @@ void PlayingState::ResetSong() {
 
   if (m_state.section.last >= m_bars.size())
     m_state.section.active = false;
+
+  // Damaged, so only its bars are known
+  if (m_state.section.measures > 0 && m_state.section.end > barEnd(m_bars.size() - 1))
+    m_state.section.measures = 0;
 
   StartAttempt();
 
@@ -319,7 +324,8 @@ void PlayingState::Init() {
   const static microseconds_t DefaultShowDurationMicroseconds = 3250000;
   m_show_duration = DefaultShowDurationMicroseconds;
 
-  m_keyboard = new KeyboardDisplay(m_state.keyboard, GetStateWidth() - Layout::ScreenMarginX*2, CalcKeyboardHeight());
+  m_sheet.Load();
+  Resize();
 
   // Hide the mouse cursor while we're playing
   Compatible::HideMouseCursor();
@@ -360,8 +366,8 @@ void PlayingState::Play(microseconds_t delta_microseconds) {
 
   // See advance: an update is never both in and out of the section
   const bool muted = m_state.section.active &&
-    (m_previous_song_position < barStart(m_state.section.first) - 1 ||
-     m_previous_song_position >= barEnd(m_state.section.last) - 1);
+    (m_previous_song_position < sectionStart() - 1 ||
+     m_previous_song_position >= sectionEnd() - 1);
 
   MidiEventListWithTrackId evs = m_state.midi->Update(delta_microseconds);
 
@@ -633,7 +639,243 @@ void PlayingState::HandleNote(MidiEvent ev) {
 
 void PlayingState::Resize() {
     delete  m_keyboard;
-    m_keyboard = new KeyboardDisplay(m_state.keyboard, GetStateWidth() - Layout::ScreenMarginX*2, CalcKeyboardHeight());
+    placeSheet();
+    m_notes_top = notesTop();
+    m_keyboard = new KeyboardDisplay(m_state.keyboard, GetStateWidth() - Layout::ScreenMarginX*2, CalcKeyboardHeight() - m_notes_top);
+}
+
+// Below the buttons, which would cover it
+const static int SheetTop = 50;
+
+// For what is said below it, if it's full
+const static int MessageHeight = 30;
+
+// Where the sheet music ends, if it takes all there is
+int PlayingState::sheetBottom() const {
+  return m_keyboard->KeysTop(m_notes_top) - 4;
+}
+
+bool PlayingState::isSheetFull() const {
+  return m_sheet.IsShown() && m_sheet.IsFull();
+}
+
+int PlayingState::notesTop() const {
+  return m_sheet.IsShown() && !m_sheet.IsFull() ? SheetTop + m_sheet.Height() : 0;
+}
+
+// The keys are where they are without it, if it's full
+void PlayingState::placeSheet() {
+  const int width = GetStateWidth() - Layout::ScreenMarginX*2;
+  if (isSheetFull()) {
+    const KeyboardDisplay whole(m_state.keyboard, width, CalcKeyboardHeight());
+    m_sheet.SetSpace(width, max(60, whole.KeysTop(0) - 4 - SheetTop - MessageHeight));
+  }
+  else
+    m_sheet.SetSpace(width, CalcKeyboardHeight() - SheetTop);
+}
+
+void PlayingState::updateSheet() {
+  const static microseconds_t MessageTime = 6000000;
+
+  if (!SheetMusic::Available()) {
+    // It's only said to who asks for it
+    if (IsKeyPressed(KeySheet)) {
+      SheetMusic::SearchAgain();
+      m_sheet_wanted = true;
+      m_sheet_message = MessageTime;
+    }
+    if (!SheetMusic::IsSearching())
+      m_sheet_message = max<microseconds_t>(0, m_sheet_message - static_cast<microseconds_t>(GetDeltaMicroseconds()));
+    m_sheet_wanted = m_sheet_wanted && m_sheet_message > 0;
+    return;
+  }
+
+  // Found after it was asked for
+  m_sheet_message = 0;
+  const bool wanted = m_sheet_wanted && !m_sheet.IsOn();
+  m_sheet_wanted = false;
+
+  m_sheet_button = ButtonState(Layout::ScreenMarginX + 176, 8, 70, 34);
+  if (m_cursor_visible)
+    m_sheet_button.Update(Mouse());
+
+  m_sheet.Open(*m_state.midi);
+  if (wanted || IsKeyPressed(KeySheet) || m_sheet_button.hit)
+    m_sheet.Toggle(*m_state.midi);
+
+  m_sheet.Update(m_state.midi->GetSongPositionInMicroseconds(), static_cast<microseconds_t>(GetDeltaMicroseconds()));
+  m_sheet_notice = max<microseconds_t>(0, m_sheet_notice - static_cast<microseconds_t>(GetDeltaMicroseconds()));
+  placeSheet();
+  if (notesTop() != m_notes_top) {
+    m_notes_top = notesTop();
+    m_keyboard->SetHeight(CalcKeyboardHeight() - m_notes_top);
+  }
+  scrollSheet();
+
+  microseconds_t from, to;
+  const bool selected = shownSection(from, to);
+  m_sheet.SetSelection(selected ? from : 0, selected ? to : 0);
+}
+
+// While paused, by the wheel, by dragging it or with the keys
+void PlayingState::scrollSheet() {
+  if (!m_paused || !m_sheet.IsShown()) {
+    m_sheet_dragging = m_sheet_selecting = false;
+    m_sheet.StopScrolling();
+    m_sheet.SetHover(-1);
+    if (!m_paused && m_sheet_lit) {
+      m_sheet_lit = false;
+      m_keyboard->ResetActiveKeys();
+    }
+    return;
+  }
+
+  const MouseInfo &mouse = Mouse();
+  if (mouse.wheel != 0)
+    m_sheet.Scroll(-mouse.wheel);
+  if (IsKeyPressed(KeyUp))
+    m_sheet.Scroll(-1);
+  if (IsKeyPressed(KeyDown))
+    m_sheet.Scroll(1);
+
+  // A click is never completely still
+  const static int ClickDistance = 4;
+  const int measure = m_sheet.MeasureFrom(mouse.x - Layout::ScreenMarginX, mouse.y - SheetTop);
+  const ButtonState area(Layout::ScreenMarginX, SheetTop, GetStateWidth() - Layout::ScreenMarginX*2, m_sheet.Height());
+  if (mouse.newPress.left && mouse.x >= area.x && mouse.x < area.x + area.w && mouse.y >= area.y && mouse.y < area.y + area.h) {
+    m_sheet_dragging = true;
+    m_sheet_drag_moved = false;
+    m_sheet_drag_x = mouse.x;
+    m_sheet_drag_y = mouse.y;
+    m_sheet_clicked = measure;
+  }
+
+  if (m_sheet_dragging) {
+    const int dx = abs(mouse.x - m_sheet_drag_x), dy = abs(mouse.y - m_sheet_drag_y);
+    if (!m_sheet_drag_moved && max(dx, dy) > ClickDistance) {
+      m_sheet_drag_moved = true;
+
+      // Along the line it selects, across them it scrolls
+      m_sheet_selecting = (dx >= dy && m_sheet_clicked >= 0);
+      m_sheet_selected = m_sheet_clicked;
+    }
+
+    if (m_sheet_selecting) {
+      if (measure >= 0)
+        m_sheet_selected = measure;
+    }
+    else if (m_sheet_drag_moved && mouse.y != m_sheet_drag_y) {
+      m_sheet.Scroll(m_sheet.LinesIn(m_sheet_drag_y - mouse.y));
+      m_sheet_drag_y = mouse.y;
+    }
+
+    if (!mouse.held.left) {
+      const bool selecting = m_sheet_selecting;
+      m_sheet_dragging = m_sheet_selecting = false;
+      if (selecting)
+        selectMeasures(m_sheet_clicked, m_sheet_selected);
+      else if (!m_sheet_drag_moved && m_sheet_clicked >= 0)
+        goToMeasure(m_sheet_clicked);
+    }
+  }
+  m_sheet.SetHover(m_cursor_visible && !m_sheet_drag_moved ? measure : -1);
+  if (!m_sheet_dragging)
+    m_sheet_drag_moved = false;
+
+  // Like on the progress bar
+  if (!m_sheet_dragging && mouse.newPress.right && m_sheet.Contains(mouse.x - area.x, mouse.y - area.y))
+    clearSection();
+}
+
+// To its first notes, which are yet to be played
+void PlayingState::goToMeasure(size_t measure) {
+  const static microseconds_t Together = 60000, NoticeTime = 3000000;
+
+  const microseconds_t start = m_sheet.Start(measure);
+  const microseconds_t end = measureEnd(measure);
+  microseconds_t position = start - 1;
+  if (m_state.section.active) {
+    const microseconds_t first = sectionStart();
+    if (end <= first || start >= sectionEnd()) {
+      m_sheet_notice = NoticeTime;
+      return;
+    }
+    position = max(position, first - 1);
+  }
+  m_sheet_notice = 0;
+
+  m_state.midi->GoTo(position);
+  if (m_state.midi_out)
+    m_state.midi_out->Reset();
+  sendProgramsUntil(position);
+
+  m_required_notes.clear();
+  m_chord_notes.clear();
+  m_backing_notes.clear();
+  m_wait_time = 0;
+  m_keyboard->ResetActiveKeys();
+  m_streak.Break();
+  m_streak.NewPass();
+
+  // What is skipped wasn't missed
+  m_notes = m_state.midi->Notes();
+  m_notes_history.clear();
+  filterNotesBySection();
+  SetupNoteState();
+  eraseUntilTime(position);
+
+  m_should_retry = false;
+  m_should_wait_after_retry = false;
+  m_retry_start = position;
+  m_section_done = false;
+  m_sheet.Stay(m_state.midi->GetSongPositionInMicroseconds());
+
+  // The keys it begins with, until the song goes on
+  microseconds_t chord = -1;
+  for (const TranslatedNote &n : m_state.midi->Notes()) {
+    const Track::Properties &track = m_state.track_properties[n.track_id];
+    if (n.start <= position || n.start >= end || track.mode == Track::ModeNotPlayed || track.mode == Track::ModePlayedButHidden)
+      continue;
+    if (chord < 0)
+      chord = n.start;
+    if (n.start > chord + Together)
+      break;
+    m_keyboard->SetKeyActive(MidiEvent::NoteName(n.note_id), true, track.color);
+    m_sheet_lit = true;
+  }
+}
+
+void PlayingState::drawSheet(Renderer &renderer) const {
+  if (isSheetFull()) {
+    renderer.ForceTexture(0);
+    renderer.SetColor(SheetView::PaperColor());
+    renderer.DrawQuad(0, 0, GetStateWidth(), sheetBottom());
+  }
+  if (m_sheet.IsShown())
+    m_sheet.Draw(renderer, Layout::ScreenMarginX, SheetTop);
+
+  string message = SheetMusic::Available() ? m_sheet.Message() : "";
+  if (!SheetMusic::Available() && m_sheet_message > 0)
+    message = SheetMusic::Status() + (SheetMusic::IsSearching() ? "" : " See Sheet in Help.");
+  if (m_sheet_notice > 0)
+    message = "That measure isn't in the section being practiced";
+  if (!message.empty())
+    drawMessage(renderer, message, SheetTop);
+
+  if (m_cursor_visible && SheetMusic::Available())
+    Layout::DrawTextButton(renderer, m_sheet_button, m_sheet.IsFull() ? "Full sheet" : "Sheet", m_sheet.IsOn());
+}
+
+void PlayingState::drawMessage(Renderer &renderer, const string &message, int y) const {
+  int size = 14;
+  const string text = Layout::Fit(message, GetStateWidth() - 4*Layout::ScreenMarginX, size);
+  const int width = TextWriter::Width(text, size) + 2*Layout::LabelPadding, x = GetStateWidth() / 2;
+  renderer.ForceTexture(0);
+  renderer.SetColor(0, 0, 0, 0xE0);
+  renderer.DrawQuad(x - width / 2, y, width, 26);
+  renderer.SetColor(White);
+  TextWriter writer(x, y + 4, renderer, true, size);
+  writer.keep_colors() << Text(text, White);
 }
 
 void PlayingState::updateCursor() {
@@ -649,7 +891,7 @@ void PlayingState::updateCursor() {
 
   // Don't take the button away from under the cursor
   const bool visible = moved || (m_cursor_visible && (m_cursor_idle < HideAfter || m_home_button.Hovering() || m_fullscreen.Hovering() || m_volume.Hovering() ||
-                        m_section_dragging || m_back_button.hovering || m_section_bar.hovering || m_repeat_button.hovering || m_clear_button.hovering || m_remember_button.hovering || isOverControls()));
+                        m_section_dragging || m_back_button.hovering || m_section_bar.hovering || m_repeat_button.hovering || m_clear_button.hovering || m_remember_button.hovering || m_sheet_button.hovering || isOverControls()));
   if (visible != m_cursor_visible) {
     m_cursor_visible = visible;
 
@@ -790,17 +1032,25 @@ void PlayingState::drawScore(Renderer &renderer) const {
 void PlayingState::drawStreak(Renderer &renderer) const {
   const static int ShownFrom = 5;
 
-  m_fireworks.Draw(renderer, m_keyboard->KeysTop(0));
+  m_fireworks.Draw(renderer, m_keyboard->KeysTop(m_notes_top));
+
+  // There's only music where they would be
+  if (isSheetFull()) {
+    if (m_praise_left > 0 || m_streak.Count() >= ShownFrom)
+      drawMessage(renderer, m_praise_left > 0 ? m_praise : STRING(m_streak.Count() << " in a row"),
+                  sheetBottom() - MessageHeight + 2);
+    return;
+  }
 
   if (m_streak.Count() >= ShownFrom) {
     const int size = 18 + min(12, m_streak.Count() / 8);
-    TextWriter count(GetStateWidth() / 2, 150 - size / 2, renderer, true, size);
+    TextWriter count(GetStateWidth() / 2, m_notes_top + (m_notes_top ? 70 : 150) - size / 2, renderer, true, size);
     count.keep_colors() << STRING(m_streak.Count() << " in a row");
   }
 
   if (m_praise_left > 0) {
     const int alpha = static_cast<int>(min<microseconds_t>(255, m_praise_left * 255 / 500000));
-    TextWriter praise(GetStateWidth() / 2, 104, renderer, true, 28);
+    TextWriter praise(GetStateWidth() / 2, m_notes_top + (m_notes_top ? 24 : 104), renderer, true, 28);
     praise.keep_colors() << Text(m_praise, Renderer::ToColor(255, 255, 255, alpha));
   }
 }
@@ -959,6 +1209,7 @@ void PlayingState::Update() {
   }
 
   updateSection();
+  updateSheet();
 
   const static int MaxOffset = 48;
   if (IsKeyPressed(KeyGreater) || m_octave_up.hit)
@@ -968,10 +1219,12 @@ void PlayingState::Update() {
     m_note_offset = max(-MaxOffset, m_note_offset - 12);
 
   const microseconds_t MinShowDuration = 250000, MaxShowDuration = 10000000;
-  if (IsKeyPressed(KeyUp) || m_zoom_in.hit)
+  // These scroll the sheet music while it can be read
+  const bool zoom_keys = !(m_paused && m_sheet.IsShown());
+  if ((zoom_keys && IsKeyPressed(KeyUp)) || m_zoom_in.hit)
     m_show_duration = max(MinShowDuration, m_show_duration - 250000);
 
-  if (IsKeyPressed(KeyDown) || m_zoom_out.hit)
+  if ((zoom_keys && IsKeyPressed(KeyDown)) || m_zoom_out.hit)
     m_show_duration = min(MaxShowDuration, m_show_duration + 250000);
 
   if (IsKeyPressed(KeyLeft) || m_slower.hit)
@@ -991,8 +1244,8 @@ void PlayingState::Update() {
     microseconds_t cur_time = m_state.midi->GetSongPositionInMicroseconds();
     microseconds_t new_time = cur_time + 5000000;
     if (m_state.section.active)
-      new_time = max(barStart(m_state.section.first) - sectionLeadIn(),
-                     min(barEnd(m_state.section.last) - 1, new_time));
+      new_time = max(sectionStart() - sectionLeadIn(),
+                     min(sectionEnd() - 1, new_time));
     m_state.midi->GoTo(new_time);
     m_required_notes.clear();
     m_wait_time = 0;
@@ -1017,8 +1270,8 @@ void PlayingState::Update() {
     microseconds_t cur_time = m_state.midi->GetSongPositionInMicroseconds();
     microseconds_t new_time = cur_time - 5000000;
     if (m_state.section.active)
-      new_time = max(barStart(m_state.section.first) - sectionLeadIn(),
-                     min(barEnd(m_state.section.last) - 1, new_time));
+      new_time = max(sectionStart() - sectionLeadIn(),
+                     min(sectionEnd() - 1, new_time));
     m_state.midi->GoTo(new_time);
     m_required_notes.clear();
     m_wait_time = 0;
@@ -1129,9 +1382,9 @@ void PlayingState::Update() {
   // The first Escape only leaves the section, unless it's remembered. The button
   // leaves the song, and the section is still there when coming back.
   const bool back = m_cursor_visible && m_back_button.hit;
-  if (!back && IsKeyPressed(KeyEscape) && (m_section_dragging || (m_state.section.active && !m_state.section.remember))) {
-    if (m_section_dragging)
-      m_section_dragging = false;
+  if (!back && IsKeyPressed(KeyEscape) && (m_section_dragging || m_sheet_selecting || (m_state.section.active && !m_state.section.remember))) {
+    if (m_section_dragging || m_sheet_selecting)
+      m_section_dragging = m_sheet_selecting = m_sheet_dragging = false;
     else
       clearSection();
   }
@@ -1186,9 +1439,12 @@ void PlayingState::Draw(Renderer &renderer) const {
   renderer.ForceTexture(0);
 
   // Draw a keyboard, fallen keys and background for them
-  m_keyboard->Draw(renderer, key_tex, note_tex, Layout::ScreenMarginX, 0, m_notes, m_show_duration,
+  const static TranslatedNoteSet NoNotes;
+  m_keyboard->Draw(renderer, key_tex, note_tex, Layout::ScreenMarginX, m_notes_top, isSheetFull() ? NoNotes : m_notes, m_show_duration,
                    m_state.midi->GetSongPositionInMicroseconds(), m_state.track_properties,
                    m_state.midi->GetBarLines());
+
+  drawSheet(renderer);
 
   string title_text = m_state.song_title;
 
@@ -1198,18 +1454,43 @@ void PlayingState::Draw(Renderer &renderer) const {
     title_text = m_section_done ? "Section finished: Space plays it again" : "Game Paused";
   }
 
-  if (alpha > 0.001) {
-    renderer.SetColor(0, 0, 0, int(alpha * 160));
-    renderer.DrawQuad(0, GetStateHeight() / 3 - 40, GetStateWidth(), 80);
-    const SDL_Color c = Renderer::ToColor(255, 255, 255, int(alpha * 0xFF));
-    renderer.SetColor(White);
-    TextWriter title(GetStateWidth()/2, GetStateHeight()/3 - 15, renderer, true, Layout::TitleFontSize);
-    title.keep_colors() << Text(title_text, c);
+  // Over the falling notes, but never over the sheet music
+  const int top = m_notes_top, bottom = m_keyboard->KeysTop(m_notes_top);
+  if (isSheetFull()) {
+    if (m_paused)
+      drawMessage(renderer, title_text + ". Scroll to read, click or drag over measures, Space plays.", sheetBottom() - MessageHeight + 2);
+  }
+  else {
+    if (m_paused) {
+      renderer.ForceTexture(0);
+      renderer.SetColor(0, 0, 0, 0xF0);
+      renderer.DrawQuad(0, top, GetStateWidth(), bottom - top);
+      if (m_sheet.IsShown() && !m_section_done)
+        title_text += ": scroll, click or drag over the sheet music";
+    }
 
-    // While we're at it, show the key legend
-    renderer.SetColor(c);
-    const Tga *keys = GetTexture(PlayKeys, true);
-    renderer.DrawCenteredTga(keys, GetStateWidth() / 2, GetStateHeight() / 2, GetStateWidth() / 2, GetStateHeight() / 3);
+    if (alpha > 0.001) {
+      const int middle = top > 0 ? top + 26 : GetStateHeight() / 3;
+      const int band = top > 0 ? 20 : 40;
+      renderer.ForceTexture(0);
+      renderer.SetColor(0, 0, 0, int(alpha * 160));
+      renderer.DrawQuad(0, middle - band, GetStateWidth(), band * 2);
+      const SDL_Color c = Renderer::ToColor(255, 255, 255, int(alpha * 0xFF));
+      renderer.SetColor(White);
+      int size = Layout::TitleFontSize;
+      const string text = Layout::Fit(title_text, GetStateWidth() - 2*Layout::ScreenMarginX, size);
+      TextWriter title(GetStateWidth()/2, middle - 15, renderer, true, size);
+      title.keep_colors() << Text(text, c);
+
+      // While we're at it, show the key legend
+      renderer.SetColor(c);
+      const Tga *keys = GetTexture(PlayKeys, true);
+      const int keys_top = middle + band + 4;
+      if (top == 0)
+        renderer.DrawCenteredTga(keys, GetStateWidth() / 2, GetStateHeight() / 2, GetStateWidth() / 2, GetStateHeight() / 3);
+      else if (bottom - keys_top > 40)
+        renderer.DrawCenteredTga(keys, GetStateWidth() / 2, (keys_top + bottom) / 2, GetStateWidth() / 2, bottom - keys_top - 8);
+    }
   }
 
   drawControls(renderer);
@@ -1293,7 +1574,9 @@ void PlayingState::Draw(Renderer &renderer) const {
   Layout::DrawLabel(renderer, name, name_right - TextWriter::Width(name, name_size) - 2*Layout::LabelPadding,
                     16 + (Layout::ButtonFontSize - name_size) / 2, name_size);
 
-  drawStreak(renderer);
+  // It would be over the keys that are shown
+  if (!m_paused)
+    drawStreak(renderer);
 
   if (m_cursor_visible) {
     m_home_button.Draw(renderer);
@@ -1507,8 +1790,8 @@ void PlayingState::filterNotesBySection()
   if (!m_state.section.active)
     return;
 
-  const microseconds_t start = barStart(m_state.section.first);
-  const microseconds_t end = barEnd(m_state.section.last);
+  const microseconds_t start = sectionStart();
+  const microseconds_t end = sectionEnd();
   for (TranslatedNoteSet::iterator i = m_notes.begin(); i != m_notes.end();) {
     if (i->start < start || i->start >= end)
       i = m_notes.erase(i);
@@ -1547,7 +1830,7 @@ void PlayingState::sendProgramsUntil(microseconds_t time)
 
 void PlayingState::goToSectionStart()
 {
-  const microseconds_t start = barStart(m_state.section.first);
+  const microseconds_t start = sectionStart();
 
   m_state.midi->GoTo(start - sectionLeadIn());
   if (m_state.midi_out)
@@ -1574,6 +1857,7 @@ void PlayingState::goToSectionStart()
 void PlayingState::selectSection(size_t first, size_t last)
 {
   m_state.section.active = true;
+  m_state.section.measures = 0;
   m_state.section.first = min(first, last);
   m_state.section.last = max(first, last);
   m_section_done = false;
@@ -1582,6 +1866,40 @@ void PlayingState::selectSection(size_t first, size_t last)
 }
 
 // The song goes on from where it is
+// Exactly these measures, wherever the bars are
+void PlayingState::selectMeasures(size_t first, size_t last)
+{
+  if (first > last)
+    swap(first, last);
+
+  const microseconds_t start = max<microseconds_t>(0, m_sheet.Start(first)), end = measureEnd(last);
+  if (end <= start)
+    return;
+
+  selectSection(barAt(start), barAt(end - 1));
+  m_state.section.measures = static_cast<int>(last - first) + 1;
+  m_state.section.start = start;
+  m_state.section.end = end;
+  saveSection();
+  goToSectionStart();
+  m_sheet.Stay(m_state.midi->GetSongPositionInMicroseconds());
+}
+
+microseconds_t PlayingState::measureEnd(size_t measure) const
+{
+  return measure + 1 < m_sheet.Measures() ? m_sheet.Start(measure + 1) : barEnd(m_bars.size() - 1);
+}
+
+microseconds_t PlayingState::sectionStart() const
+{
+  return m_state.section.measures > 0 ? m_state.section.start : barStart(m_state.section.first);
+}
+
+microseconds_t PlayingState::sectionEnd() const
+{
+  return m_state.section.measures > 0 ? m_state.section.end : barEnd(m_state.section.last);
+}
+
 void PlayingState::clearSection()
 {
   if (!m_state.section.active)
@@ -1614,7 +1932,7 @@ void PlayingState::clearSection()
 void PlayingState::advance(microseconds_t delta_microseconds)
 {
   if (m_state.section.active) {
-    const microseconds_t edges[] = { barStart(m_state.section.first) - 1, barEnd(m_state.section.last) - 1 };
+    const microseconds_t edges[] = { sectionStart() - 1, sectionEnd() - 1 };
 
     for (microseconds_t edge : edges) {
       const microseconds_t to_edge = edge - m_state.midi->GetSongPositionInMicroseconds();
@@ -1654,9 +1972,11 @@ void PlayingState::updateSection()
 
   m_section_bar = ButtonState(Layout::ScreenMarginX, CalcKeyboardHeight() + 22,
                               GetStateWidth() - Layout::ScreenMarginX*2, 22);
-  m_repeat_button = ButtonState(Layout::ScreenMarginX + 176, 8, 80, 34);
-  m_clear_button = ButtonState(Layout::ScreenMarginX + 262, 8, 100, 34);
-  m_remember_button = ButtonState(Layout::ScreenMarginX + 368, 8, 120, 34);
+  // After the one of the sheet music, if there is one
+  const int left = Layout::ScreenMarginX + (SheetMusic::Available() ? 252 : 176);
+  m_repeat_button = ButtonState(left, 8, 80, 34);
+  m_clear_button = ButtonState(left + 86, 8, 100, 34);
+  m_remember_button = ButtonState(left + 192, 8, 120, 34);
 
   if (m_cursor_visible) {
     m_section_bar.Update(mouse);
@@ -1717,7 +2037,7 @@ void PlayingState::updateSection()
 
   // Wait until the last notes can't be hit any more
   if (section.active && m_state.midi->GetSongPositionInMicroseconds() >=
-                        barEnd(section.last) + KeyboardDisplay::NoteWindowLength / 2) {
+                        sectionEnd() + KeyboardDisplay::NoteWindowLength / 2) {
     goToSectionStart();
 
     if (!section.repeat) {
@@ -1739,7 +2059,8 @@ vector<PlayingState::ModeLabel> PlayingState::modeLabels() const
   if (m_section_dragging)
     labels.push_back({ sectionText(min(m_drag_from, m_drag_to), max(m_drag_from, m_drag_to)), false, Track::FlatGray });
   else if (m_state.section.active)
-    labels.push_back({ sectionText(m_state.section.first, m_state.section.last) +
+    labels.push_back({ (m_state.section.measures > 0 ? STRING(m_state.section.measures << (m_state.section.measures == 1 ? " measure" : " measures")) :
+                        sectionText(m_state.section.first, m_state.section.last)) +
                        (m_state.section.repeat ? ", repeated" : ", once"), false, Track::FlatGray });
 
   for (Track::Mode mode : Order) {
@@ -1824,6 +2145,27 @@ void PlayingState::drawModes(Renderer &renderer) const
   renderer.SetColor(White);
 }
 
+// Including one that's being chosen
+bool PlayingState::shownSection(microseconds_t &from, microseconds_t &to) const
+{
+  if (m_section_dragging) {
+    from = barStart(min(m_drag_from, m_drag_to));
+    to = barEnd(max(m_drag_from, m_drag_to));
+    return true;
+  }
+  if (m_sheet_selecting) {
+    from = m_sheet.Start(min(m_sheet_clicked, m_sheet_selected));
+    to = measureEnd(max(m_sheet_clicked, m_sheet_selected));
+    return true;
+  }
+  if (!m_state.section.active)
+    return false;
+
+  from = sectionStart();
+  to = sectionEnd();
+  return true;
+}
+
 void PlayingState::drawSection(Renderer &renderer) const
 {
   const Section &section = m_state.section;
@@ -1836,11 +2178,10 @@ void PlayingState::drawSection(Renderer &renderer) const
   renderer.SetColor(0x80, 0x80, 0x80, (m_cursor_visible && b.hovering) ? 0x60 : 0x30);
   renderer.DrawQuad(b.x, y, b.w, 16);
 
-  if (section.active || m_section_dragging) {
-    const size_t first = m_section_dragging ? min(m_drag_from, m_drag_to) : section.first;
-    const size_t last = m_section_dragging ? max(m_drag_from, m_drag_to) : section.last;
-    const int left = timeToX(barStart(first));
-    const int width = max(3, timeToX(barEnd(last)) - left);
+  microseconds_t from, to;
+  if (shownSection(from, to)) {
+    const int left = timeToX(from);
+    const int width = max(3, timeToX(to) - left);
 
     renderer.SetColor(114, 159, 207, 0x70);
     renderer.DrawQuad(left, y, width, 16);

@@ -71,7 +71,9 @@ enum GameKey {
   KeySectionStart  = 0x8000,
   KeySectionEnd    = 0x10000,
   KeySectionRepeat = 0x20000,
-  KeySectionClear  = 0x40000
+  KeySectionClear  = 0x40000,
+
+  KeySheet = 0x80000
 };
 
 enum MouseButton {
@@ -98,6 +100,9 @@ struct MouseInfo {
 
   int x;
   int y;
+
+  // Steps of the wheel, up if positive
+  int wheel = 0;
 
   MouseButtons held;
   MouseButtons newPress;
@@ -230,6 +235,7 @@ public:
 
   void MousePress(MouseButton button);
   void MouseRelease(MouseButton button);
+  void MouseWheel(int steps) { m_mouse.wheel += steps; }
   void MouseMove(int x, int y);
   const MouseInfo &Mouse() const { return m_mouse; }
 

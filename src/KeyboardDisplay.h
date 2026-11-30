@@ -47,6 +47,9 @@ public:
 
   void SetKeyActive(const std::string &key_name, bool active, Track::TrackColor color);
 
+  // The keys stay as they are
+  void SetHeight(int height) { m_height = height; }
+
   void ResetActiveKeys() {
     m_active_keys.clear();
   }

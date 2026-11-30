@@ -22,6 +22,7 @@
 #include "VolumeSlider.h"
 #include "Streak.h"
 #include "Fireworks.h"
+#include "SheetView.h"
 #include "KeyboardDisplay.h"
 #include "MidiComm.h"
 
@@ -124,6 +125,32 @@ private:
   bool isNoteInPlayableRange(int note_number);
 
   int CalcKeyboardHeight() const;
+
+  // Where the notes start to fall, below the sheet music if it's shown
+  int notesTop() const;
+  int sheetBottom() const;
+  bool isSheetFull() const;
+  void placeSheet();
+  void updateSheet();
+  void scrollSheet();
+  void goToMeasure(size_t measure);
+  void selectMeasures(size_t first, size_t last);
+  microseconds_t measureEnd(size_t measure) const;
+  microseconds_t sectionStart() const;
+  microseconds_t sectionEnd() const;
+  bool shownSection(microseconds_t &from, microseconds_t &to) const;
+  void drawMessage(Renderer &renderer, const std::string &message, int y) const;
+  void drawSheet(Renderer &renderer) const;
+  mutable SheetView m_sheet;  // what it draws with is made when it's needed
+  ButtonState m_sheet_button;
+  bool m_sheet_drag_moved = false, m_sheet_lit = false;
+  bool m_sheet_selecting = false;
+  int m_sheet_drag_x = 0, m_sheet_clicked = -1, m_sheet_selected = -1;
+  microseconds_t m_sheet_notice = 0;
+  bool m_sheet_dragging = false, m_sheet_wanted = false;
+  int m_sheet_drag_y = 0;
+  microseconds_t m_sheet_message = 0;  // for how long it's still shown
+  int m_notes_top = 0;
   void SetupNoteState();
 
   void ResetSong();

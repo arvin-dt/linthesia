@@ -9,6 +9,7 @@
 #include "Header.h"
 #include "MyMusic.h"
 #include "Renderer.h"
+#include "SheetMusic.h"
 #include "TextWriter.h"
 #include "Textures.h"
 
@@ -17,6 +18,7 @@
 
 using namespace std;
 
+// Without a text, it's what is known about MuseScore
 struct HelpEntry {
   const char *name, *text;
 };
@@ -89,8 +91,8 @@ static const vector<HelpTopic> &Topics() {
                  "Undo takes back each of these, recordings, and changes of hands." },
       { "Save", "Asks for a name, and adds a MIDI file to My Music, in Recordings. Practice, in its place, then opens it "
                 "like any song, with sections to repeat. The tape stays until you close the game." },
-      { "Sheet music", "With MuseScore 4 installed, writes the tape as a PDF in My Music, Sheet Music, and opens it. Record to the "
-                       "metronome for the right rhythm. The tape isn't changed." },
+      { "Sheet music", "Writes the tape as a PDF in My Music, Sheet Music, and opens it. Record to the "
+                       "metronome for the right rhythm. The tape isn't changed. See Sheet." },
       { "Metronome", "Left and Right change its tempo, and the button beside it the beats of a bar. It keeps the beat in the background." },
       { "Speed", "At the bottom right. How fast the tape plays. It doesn't change the recording." } } },
 
@@ -99,9 +101,24 @@ static const vector<HelpTopic> &Topics() {
       { "Learning", "Songs sorted from first steps to harder ones." },
       { "My Music", "Drop MIDI files or folders onto the window to add your own songs." },
       { "Your drills", "Songs in a folder called Drills count as drills. A folder inside of it names their type." },
-      { "Sheet music", "The page beside a song's Sample makes a PDF of it, with MuseScore 4 installed. "
+      { "Sheet music", "The page beside a song's Sample makes a PDF of it. See Sheet. "
                        "Songs that were played freely may have the wrong rhythm or key." },
       { "Moving around", "Back, at the bottom left, leads to the folder above, and the house (or the Home key) to the top." } } },
+
+    { "Sheet", {
+      { "MuseScore", "" },
+      { "Optional", "Sheet music is written by MuseScore 4, a free program of its own. The rest of the game doesn't need it. "
+                    "Without it, the buttons for sheet music are hidden." },
+      { "Install it", "On Ubuntu: sudo snap install musescore. Or from musescore.org. Opening this page looks for it again." },
+      { "Not with apt", "Ubuntu's own packages are versions 2 and 3, which are too old." },
+      { "AppImage", "Start the game with LINTHESIA_MUSESCORE set to the whole path of the file, which has to be executable." },
+      { "While playing", "F7, or Sheet at the top, shows it above the falling notes, then instead of them, then not at all. "
+                         "The measure being played is marked. The song has to keep the beat." },
+      { "Paused", "Scroll the sheet with the wheel, by dragging it up or down, or with Up and Down. Click on a measure to go there: "
+                  "its first keys light up, and what is skipped doesn't count as missed." },
+      { "Select", "Paused, drag along the measures to practice only those: a section, like on the progress bar, "
+                  "but exact in any meter. Right click, F5 or Whole song ends it." },
+      { "PDF files", "The page beside a song in the library, and Sheet music in Free Play, make them in My Music, Sheet Music." } } },
 
     { "Progress", {
       { "Profiles", "The button with your name, at the top right. Each profile has its own progress, "
@@ -127,10 +144,11 @@ static const vector<HelpTopic> &Topics() {
     { "Keys", {
       { "Space", "Pause, while playing. In Free Play, pause or resume the recording, or play the tape." },
       { "Left, Right", "Slower or faster, while playing. In Free Play, the metronome. In lists, they turn the page." },
-      { "Up, Down", "Show less or more of the song at once." },
+      { "Up, Down", "Show less or more of the song at once. Paused, they scroll the sheet music if it's shown." },
       { "Page Up, Down", "Go back or forward 5 seconds." },
       { "F2, F3", "Start or end a section at the bar being played. In Free Play, move the split a key down or up." },
       { "F4, F5", "Repeat the section or play it once, and go back to the whole song." },
+      { "F7", "Show the sheet music above the falling notes, instead of them, or not at all." },
       { "Enter", "Start the section again. In Free Play, start or end recording." },
       { ", and .", "Move what you play an octave down or up." },
       { "- and +", "Quieter or louder. If you play on the computer's keyboard they're notes, so use Ctrl or the keypad." },
@@ -157,6 +175,9 @@ static vector<string> Wrap(const string &text, int size, int width) {
 
 void HelpState::Init() {
   m_tabs.resize(Topics().size());
+
+  // It may have been installed after reading how to
+  SheetMusic::SearchAgain();
   Resize();
 }
 
@@ -232,7 +253,7 @@ void HelpState::Draw(Renderer &renderer) const {
     int height = 0;
     texts.clear();
     for (size_t i = 0; i < entries.size(); ++i) {
-      texts.push_back(Wrap(entries[i].text, size, GetStateWidth() - left - text_x));
+      texts.push_back(Wrap(*entries[i].text ? entries[i].text : SheetMusic::Status(), size, GetStateWidth() - left - text_x));
       height += static_cast<int>(texts.back().size()) * line + gap;
     }
 

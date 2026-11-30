@@ -37,6 +37,12 @@ public:
     return m_tracks;
   }
 
+  // Like the times of the notes
+  microseconds_t TimeOfBeat(double beat) const {
+    return GetEventPulseInMicroseconds(static_cast<unsigned long>(beat * m_pulses_per_quarter_note + 0.5),
+                                       m_pulses_per_quarter_note);
+  }
+
   unsigned short PulsesPerBeat() const {
     return m_pulses_per_quarter_note;
   }

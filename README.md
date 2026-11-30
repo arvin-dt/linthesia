@@ -27,6 +27,14 @@ The tests are in `tests/`, and only built to be run. They use a temporary folder
 - Linthesia provides you with several musics that will be installed in `/usr/share/linthesia/music/` you can use `--lib-path` to define an other path when required. (read `linthesia -h` since last used path is preserved).
 - Linthesia will use anything it finds to play sound. You might want to install `fluidsynth` or `TiMidity++` to run the midi server required for it to produce a sound. You keyboard might provide output that can (probably) be used too, if wanted.
 
+## Sheet music (optional)
+
+With [MuseScore](https://musescore.org) 4 installed, Linthesia can write songs and recordings as sheet music, and show it while you play (F7). Everything else works without it.
+
+    $ sudo snap install musescore
+
+The `musescore` and `musescore3` packages of Ubuntu are too old. For an AppImage, set `LINTHESIA_MUSESCORE` to its whole path, or to nothing to never use MuseScore. Help (the Sheet tab) tells whether it was found.
+
 ## Credits
 
 Visit https://github.com/linthesia/linthesia for more info.

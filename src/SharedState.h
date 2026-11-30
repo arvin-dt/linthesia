@@ -73,6 +73,11 @@ struct Section {
   size_t first = 0, last = 0;
   bool repeat = true;
 
+  // Chosen by the measures of the sheet music, which may begin anywhere. The
+  // bars are then only those that they are in.
+  int measures = 0;
+  microseconds_t start = 0, end = 0;
+
   // The song opens with it next time (see SectionStore)
   bool remember = false;
 

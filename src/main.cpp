@@ -161,6 +161,9 @@ void DrawingArea::PollEvent(SDL_Event& event)
     case SDL_MOUSEMOTION:
       on_motion_notify(event.motion);
       break;
+    case SDL_MOUSEWHEEL:
+      state_manager->MouseWheel(event.wheel.direction == SDL_MOUSEWHEEL_FLIPPED ? -event.wheel.y : event.wheel.y);
+      break;
     case SDL_MOUSEBUTTONDOWN:
     case SDL_MOUSEBUTTONUP:
       on_button_press(event.button);
@@ -386,6 +389,7 @@ bool DrawingArea::on_key_press(SDL_KeyboardEvent& event) {
   case SDLK_F5:       state_manager->KeyPress(KeySectionClear); break;
 
   // show FPS
+  case SDLK_F7:       state_manager->KeyPress(KeySheet);   break;
   case SDLK_F6:       state_manager->KeyPress(KeyF6);      break;
 
   // increase/decrease octave

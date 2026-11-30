@@ -40,6 +40,8 @@ game_sources = files(
   'Tape.cpp',
   'Notation.cpp',
   'SheetMusic.cpp',
+  'SheetPages.cpp',
+  'SheetView.cpp',
   'Metronome.cpp',
   'FreePlayState.cpp',
   'TitleState.cpp',

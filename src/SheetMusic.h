@@ -20,6 +20,19 @@ namespace SheetMusic {
   // LINTHESIA_MUSESCORE can name the program, or be empty not to use any.
   bool Available();
 
+  // Maybe it was installed meanwhile
+  void SearchAgain();
+  bool IsSearching();
+
+  // As if it was never found, for the tests
+  void Forget();
+
+  // What was found, or why it can't be used
+  std::string Status();
+
+  // Empty until it's found
+  std::string Program();
+
   bool IsBusy();
 
   // Makes the file and opens it, or only opens it if it was made before

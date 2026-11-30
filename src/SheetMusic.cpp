@@ -31,8 +31,8 @@ namespace SheetMusic {
 
   struct Shared {
     mutex lock;
-    bool searched = false, busy = false, has_message = false;
-    string program, message;
+    bool searched = false, searching = false, busy = false, has_message = false;
+    string program, version, other, message;
   };
 
   // Never deleted, since a thread may be running when the game ends
@@ -102,6 +102,16 @@ namespace SheetMusic {
     return space != string::npos && atoi(text.c_str() + space + 1) >= 4;
   }
 
+  // The number after the name, or nothing
+  static string VersionIn(const string &text) {
+    const size_t name = text.find("MuseScore");
+    const size_t space = name == string::npos ? name : text.find(' ', name);
+    if (space == string::npos)
+      return "";
+    const size_t end = text.find_first_not_of("0123456789.", space + 1);
+    return text.substr(space + 1, end == string::npos ? end : end - space - 1);
+  }
+
   static void Search() {
     vector<string> names;
     if (const char *chosen = getenv("LINTHESIA_MUSESCORE"))
@@ -110,26 +120,75 @@ namespace SheetMusic {
       names = { "musescore", "mscore", "musescore4", "mscore4", "mscore4portable", "org.musescore.MuseScore",
                 "/var/lib/flatpak/exports/bin/org.musescore.MuseScore" };
 
-    string found;
+    string found, version, other;
     for (size_t i = 0; i < names.size() && found.empty(); ++i) {
       gchar *path = names[i].empty() ? 0 : g_find_program_in_path(names[i].c_str());
-      string version;
-      if (path && Run({ path, "--version" }, VersionTimeout, &version) && IsVersion4(version))
+      string text;
+      const bool runs = path && Run({ path, "--version" }, VersionTimeout, &text);
+      if (runs && IsVersion4(text)) {
         found = path;
+        version = VersionIn(text);
+      }
+      else if (path && other.empty())
+        other = VersionIn(text).empty() ? "?" : VersionIn(text);
       g_free(path);
     }
 
     lock_guard<mutex> guard(State().lock);
     State().program = found;
+    State().version = version;
+    State().other = other;
+    State().searching = false;
+  }
+
+  // With the lock
+  static void StartSearch() {
+    State().searched = State().searching = true;
+    thread(Search).detach();
   }
 
   bool Available() {
     lock_guard<mutex> guard(State().lock);
-    if (!State().searched) {
-      State().searched = true;
-      thread(Search).detach();
-    }
+    if (!State().searched)
+      StartSearch();
     return !State().program.empty();
+  }
+
+  void SearchAgain() {
+    lock_guard<mutex> guard(State().lock);
+    if (!State().searching && State().program.empty())
+      StartSearch();
+  }
+
+  void Forget() {
+    lock_guard<mutex> guard(State().lock);
+    State().program = "";
+  }
+
+  bool IsSearching() {
+    lock_guard<mutex> guard(State().lock);
+    return State().searching;
+  }
+
+  string Status() {
+    const char *chosen = getenv("LINTHESIA_MUSESCORE");
+    lock_guard<mutex> guard(State().lock);
+    if (!State().program.empty())
+      return "MuseScore " + State().version + " was found.";
+    if (State().searching || !State().searched)
+      return "Looking for MuseScore...";
+    if (chosen && !*chosen)
+      return "MuseScore is turned off by LINTHESIA_MUSESCORE.";
+    if (State().other == "?")
+      return "MuseScore was found, but not which version it is. Version 4 is needed.";
+    if (!State().other.empty())
+      return "MuseScore " + State().other + " was found, but version 4 is needed.";
+    return "MuseScore 4 wasn't found.";
+  }
+
+  string Program() {
+    lock_guard<mutex> guard(State().lock);
+    return State().program;
   }
 
   bool IsBusy() {

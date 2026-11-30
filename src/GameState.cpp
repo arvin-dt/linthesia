@@ -308,6 +308,7 @@ void GameStateManager::Update(bool skip_this_update) {
   m_key_presses = 0;
 
   // Reset our mouse clicks for the next frame
+  m_mouse.wheel = 0;
   m_mouse.newPress = MouseButtons();
   m_mouse.released = MouseButtons();
 }

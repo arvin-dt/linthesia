@@ -30,6 +30,16 @@ namespace SectionStore {
         section.first = first;
         section.last = last;
         section.repeat = repeat;
+
+        // Not there if it was chosen by bars
+        const int measures = g_key_file_get_integer(file, song_id.c_str(), "measures", nullptr);
+        const gint64 start = g_key_file_get_int64(file, song_id.c_str(), "start", nullptr);
+        const gint64 end = g_key_file_get_int64(file, song_id.c_str(), "end", nullptr);
+        if (measures > 0 && start >= 0 && end > start) {
+          section.measures = measures;
+          section.start = start;
+          section.end = end;
+        }
       }
       g_clear_error(&e1);
       g_clear_error(&e2);
@@ -47,6 +57,14 @@ namespace SectionStore {
       g_key_file_set_integer(file, song_id.c_str(), "first", static_cast<int>(section.first));
       g_key_file_set_integer(file, song_id.c_str(), "last", static_cast<int>(section.last));
       g_key_file_set_boolean(file, song_id.c_str(), "repeat", section.repeat);
+      if (section.measures > 0) {
+        g_key_file_set_integer(file, song_id.c_str(), "measures", section.measures);
+        g_key_file_set_int64(file, song_id.c_str(), "start", section.start);
+        g_key_file_set_int64(file, song_id.c_str(), "end", section.end);
+      }
+      else
+        for (const char *key : { "measures", "start", "end" })
+          g_key_file_remove_key(file, song_id.c_str(), key, nullptr);
       ok = ProfileSettings::WriteOwn(file, FileName);
     }
 

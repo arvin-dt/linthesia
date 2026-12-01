@@ -20,6 +20,9 @@ namespace SheetMusic {
   // LINTHESIA_MUSESCORE can name the program, or be empty not to use any.
   bool Available();
 
+  // Whether it was looked for and isn't there, unless it's turned off
+  bool IsMissing();
+
   // Maybe it was installed meanwhile
   void SearchAgain();
   bool IsSearching();
@@ -48,6 +51,9 @@ namespace SheetMusic {
   // Runs a program. Whether it ended well, within some seconds.
   // Reads what it says, if output isn't null.
   bool Run(const std::vector<std::string> &command, int timeout, std::string *output);
+
+  // Shows a file or folder with the program of the desktop for it
+  bool Open(const std::string &path);
 
   bool IsVersion4(const std::string &text);
 };

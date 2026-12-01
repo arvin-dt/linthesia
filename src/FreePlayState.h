@@ -26,6 +26,9 @@
 // Play without a song, and record it
 class FreePlayState : public GameState {
 public:
+  // The recording that Practice opens may get another name
+  static void Renamed(const std::string &from, const std::string &to);
+
   FreePlayState(const SharedState &state) : m_state(state) { }
   ~FreePlayState();
 

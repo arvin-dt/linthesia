@@ -8,6 +8,7 @@
 #define __TILE_ICONS_H
 
 #include <string>
+#include <vector>
 #include "TrackProperties.h"
 
 class Renderer;
@@ -15,8 +16,24 @@ class Renderer;
 // Icon, name and corner text shared by the song and folder tiles.
 // Drawn relative to the renderer's offset, over an empty box.
 namespace TileIcons {
-  void DrawFolder(Renderer &renderer, int x, int y);
-  void DrawNote(Renderer &renderer, int x, int y);
+  // Gray, or one of the colors
+  const static int NoColor = -1;
+  const static int ColorCount = 12;
+  const static int MyMusicColor = ColorCount;  // only that has it
+  void DrawFolder(Renderer &renderer, int x, int y, int color = NoColor);
+
+  // A different one for each folder beside others, as far as there are. Those
+  // that come with the game always have the same, and others keep theirs
+  // unless a folder comes that's before them.
+  std::vector<int> FolderColors(const std::vector<std::string> &names);
+
+  // My Music: a folder of its own color, with a note on it
+  void DrawMyMusic(Renderer &renderer, int x, int y);
+
+  // A folder that's opened elsewhere, 18 x 16
+  void DrawOpenOutside(Renderer &renderer, int x, int y);
+
+  void DrawNote(Renderer &renderer, int x, int y, int color = NoColor);
 
   // A page of it, 14 x 18
   void DrawSheet(Renderer &renderer, int x, int y);

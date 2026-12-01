@@ -140,6 +140,9 @@ namespace Progress {
 
   // Depends on the notes only, so renaming a file keeps its history
   std::string SongId(const TranslatedNoteSet &notes);
+
+  // Shows what was done with a song by its new name
+  void RenameSong(const std::string &song_id, const std::string &from, const std::string &to);
 };
 
 #endif // __PROGRESS_H

@@ -2,9 +2,18 @@
 
 #include "harness.h"
 #include "Notation.h"
+#include "FilePicker.h"
+#include "PhotoScan.h"
+#include "Uploads.h"
+#include "UploadsState.h"
+#include "ScoreImport.h"
 #include "SheetMusic.h"
 #include "SheetPages.h"
 #include "SheetView.h"
+#include "TileIcons.h"
+#include "Appearance.h"
+#include <functional>
+#include <set>
 #include <dirent.h>
 #include <random>
 #include <sstream>
@@ -1024,6 +1033,854 @@ static void TestView() {
   CHECK(Files(base).size() == 1);
 }
 
+static string Imported(const vector<string> &paths) {
+  SongLibState *library = Is<SongLibState>();
+  REQUIRE(library);
+  for (const string &p : paths)
+    MyMusic::QueueDrop(p);
+  Frame();
+  for (int i = 0; i < 500 && ScoreImport::IsBusy(); ++i) {
+    SDL_Delay(20);
+    Frame();
+  }
+  CHECK(!ScoreImport::IsBusy());
+  Frame();
+  return library->m_message;
+}
+
+static bool HasTile(const string &name) {
+  for (const auto &t : Is<SongLibState>()->m_song_tiles)
+    if (t.GetPath() == MyMusic::Path() + "/" + name)
+      return true;
+  return false;
+}
+
+static void TestImport() {
+  const string from = TestDir() + "/scores", log = TestDir() + "/imported", xml = "<score-partwise>";
+  mkdir(from.c_str(), 0755);
+  const string midi = Song(Clementi);
+  // -o OUT IN, and the copy has to be there
+  const string works = "[ \"$1\" = --version ] && { echo MuseScore4 4.7.5; exit; }\n"
+                       "echo \"$@\" >> '" + log + "'\n[ -s \"$3\" ] && cp '" + midi + "' \"$2\"\n";
+  Program(s_muse, works);
+
+  ofstream(from + "/A song.musicxml") << xml;
+  ofstream(from + "/Packed.MXL") << "PK..";
+  ofstream(from + "/Bad.mscz") << "not a zip";
+  ofstream(from + "/Wide.xml") << string("<\0s\0c\0o\0r\0e\0-\0p\0a\0r\0t\0w\0i\0s\0e\0>\0", 32);
+  ofstream(from + "/pom.xml") << "<project/>";
+
+  Start(new SongLibState(NewState()));
+  Is<SongLibState>()->OpenFolder(MyMusic::Path());
+  CHECK(Imported({ from + "/A song.musicxml" }) == "Added 1 song");
+  CHECK(HasTile("A song.mid") && Lines(log) == 1);
+  CHECK(Read(MyMusic::Path() + "/A song.mid") == Read(midi));
+  CHECK(Read(log).find(SheetMusic::Folder() + "/Working/import") != string::npos);
+  CHECK(!Exists(SheetMusic::Folder() + "/Working"));
+  LeaveMouse();
+  Screenshot("library-score");
+
+  // Again, it's the same song. A lone file that isn't a score is told.
+  CHECK(Imported({ from + "/A song.musicxml" }) == "1 already there");
+  CHECK(Imported({ from + "/Bad.mscz" }) == "1 not usable");
+  CHECK(Imported({ from + "/Bad.mscz", from + "/pom.xml" }) == "2 not usable");
+
+  // A folder, where other XML files don't matter
+  CHECK(Imported({ from }) == "Added 3 songs, 1 not usable");
+  CHECK(Exists(MyMusic::Path() + "/scores/Packed.mid") && Exists(MyMusic::Path() + "/scores/Wide.mid"));
+  CHECK(!Exists(MyMusic::Path() + "/scores/pom.mid"));
+
+  // MIDI and scores together
+  CHECK(Imported({ Song(Sonatina), from + "/Packed.MXL" }) == "Added 2 songs");
+
+  // Nothing is left of what fails, or has no notes
+  Program(s_muse, "exit 1\n");
+  ofstream(from + "/Fails.musicxml") << xml;
+  CHECK(Imported({ from + "/Fails.musicxml" }) == "1 not usable");
+  Program(s_muse, "printf 'MThd\\0\\0\\0\\006\\0\\001\\0\\001\\0\\140MTrk\\0\\0\\0\\004\\0\\377\\057\\0' > \"$2\"\n");
+  CHECK(Imported({ from + "/Fails.musicxml" }) == "1 not usable");
+  CHECK(!Exists(MyMusic::Path() + "/Fails.mid") && !Exists(SheetMusic::Folder() + "/Working"));
+
+  // Dropped while others are converted, and after leaving the library
+  Program(s_muse, "sleep 0.3\n" + works);
+  ofstream(from + "/Late.musicxml") << xml;
+  MyMusic::QueueDrop(from + "/Fails.musicxml");
+  Frame();
+  CHECK(ScoreImport::IsBusy() && Is<SongLibState>()->m_message.find("Converting") == 0);
+  MyMusic::QueueDrop(from + "/Late.musicxml");
+  Frame();
+  Start(new FreePlayState(NewState()));
+  Start(new SongLibState(NewState()));
+  CHECK(Imported({}) == "Added 2 songs");
+  CHECK(Exists(MyMusic::Path() + "/Late.mid") && Exists(MyMusic::Path() + "/Fails.mid"));
+
+  // Without MuseScore, and MIDI works anyway
+  setenv("LINTHESIA_MUSESCORE", "", 1);
+  SheetMusic::Forget();
+  CHECK(Imported({ from + "/Late.musicxml" }) == "1 score needs MuseScore 4. See Sheet in Help.");
+  CHECK(Imported({ Song(Clementi), from + "/Late.musicxml" }).find("Added 1 song, 1 score needs") == 0);
+  setenv("LINTHESIA_MUSESCORE", s_muse.c_str(), 1);
+  Works();
+  SheetMusic::SearchAgain();
+  for (int i = 0; i < 250 && !SheetMusic::Available(); ++i)
+    SDL_Delay(20);
+  REQUIRE(SheetMusic::Available());
+}
+
+static string Bars(const vector<string> &bars) {
+  string xml = "<score-partwise><part>";
+  for (size_t i = 0; i < bars.size(); ++i)
+    xml += "<measure>" + string(i == 0 ? "<attributes><divisions>2</divisions><time><beats>3</beats><beat-type>4</beat-type></time></attributes>" : "") +
+           bars[i] + "</measure>";
+  return xml + "</part></score-partwise>";
+}
+
+static string N(int duration, const string &more = "") {
+  return STRING("<note>" << more << "<pitch><step>C</step><octave>4</octave></pitch><duration>" << duration << "</duration></note>");
+}
+
+static void TestPhotoCheck() {
+  const string full = N(2) + N(2) + N(2);
+  const string hands = full + "<backup><duration>6</duration></backup>" + N(6);
+  const string chord = N(6) + N(6, "<chord/>"), graced = N(6) + "<note><grace/></note>";
+  // A pickup, and what it leaves for the end
+  PhotoScan::Check c = PhotoScan::CheckMusicXml(Bars({ N(2), full, hands, chord, graced, N(4) }));
+  CHECK(c.bars == 6 && c.odd_bars.empty() && c.octaves.empty() && c.Text().empty() && !c.Hopeless());
+
+  c = PhotoScan::CheckMusicXml(Bars({ full, N(4), full, full, N(8), full, full, full }));
+  CHECK((c.odd_bars == vector<int>{ 2, 5 }) && c.Text() == "the length of bars 2, 5" && !c.Hopeless());
+  c = PhotoScan::CheckMusicXml(Bars({ full, N(4), N(8), N(4), full }));
+  CHECK(c.Hopeless());
+
+  // Octave marks are told, where they start
+  c = PhotoScan::CheckMusicXml(Bars({ full, "<octave-shift type=\"down\"/>" + full, "<octave-shift type=\"stop\"/>" + full,
+                                      "<clef><clef-octave-change>1</clef-octave-change></clef>" + full }));
+  CHECK((c.octaves == vector<int>{ 2, 4 }) && c.Text() == "the octave from bars 2, 4");
+
+  CHECK(PhotoScan::CheckMusicXml("").Hopeless() && PhotoScan::CheckMusicXml("<a><b></a>").Hopeless());
+  CHECK(PhotoScan::CheckMusicXml(Bars({ "<note><rest/><duration>6</duration></note>" })).Hopeless());
+}
+
+// Staves across the page, with a gap at some places
+static vector<unsigned char> Staves(int w, int h, const vector<pair<int, int> > &gaps) {
+  vector<unsigned char> gray(w * h, 200);
+  for (int staff = 60; staff + 60 < h; staff += 120)
+    for (int line = 0; line < 5; ++line)
+      for (int x = 30; x < w - 30; ++x) {
+        bool in_gap = false;
+        for (const auto &g : gaps)
+          in_gap = in_gap || (x >= g.first && x < g.second);
+        if (!in_gap)
+          for (int y = 0; y < 2; ++y)
+            gray[(staff + line * 12 + y) * w + x] = 40;
+      }
+  return gray;
+}
+
+static void TestGutter() {
+  const int middle = PhotoScan::FindGutter(Staves(1600, 1000, { { 760, 860 } }), 1600, 1000);
+  CHECK(middle > 780 && middle < 840);
+  // One wide page, upright ones, gaps elsewhere, and nothing at all
+  CHECK(PhotoScan::FindGutter(Staves(1600, 1000, {}), 1600, 1000) == 0);
+  CHECK(PhotoScan::FindGutter(Staves(1000, 1600, { { 450, 550 } }), 1000, 1600) == 0);
+  CHECK(PhotoScan::FindGutter(Staves(1600, 1000, { { 300, 400 } }), 1600, 1000) == 0);
+  CHECK(PhotoScan::FindGutter(vector<unsigned char>(1600 * 1000, 255), 1600, 1000) == 0);
+  CHECK(PhotoScan::FindGutter(vector<unsigned char>(), 0, 0) == 0);
+}
+
+static void WritePicture(const string &path, int w, int h, bool two) {
+  const vector<unsigned char> gray = Staves(w, h, two ? vector<pair<int, int> >{ { w / 2 - 50, w / 2 + 50 } } : vector<pair<int, int> >());
+  SDL_Surface *s = SDL_CreateRGBSurfaceWithFormat(0, w, h, 24, SDL_PIXELFORMAT_RGB24);
+  for (int y = 0; y < h; ++y)
+    for (int x = 0; x < w; ++x)
+      memset(static_cast<char *>(s->pixels) + y * s->pitch + x * 3, gray[y * w + x], 3);
+  CHECK(IMG_SavePNG(s, path.c_str()) == 0);
+  SDL_FreeSurface(s);
+}
+
+static void TestPhotos() {
+  const string dir = TestDir() + "/photos", homr = TestDir() + "/homr", log = TestDir() + "/photographed", good = TestDir() + "/good.xml";
+  const string music = MyMusic::Path(), midi = Song(Clementi);
+  mkdir(dir.c_str(), 0755);
+  Program(s_muse, "[ \"$1\" = --version ] && { echo MuseScore4 4.7.5; exit; }\n[ -s \"$3\" ] && cp '" + midi + "' \"$2\"\n");
+  ofstream(good) << Bars({ N(6), N(6), N(6), N(6), N(6) });
+  const string works = "echo \"$1\" >> '" + log + "'\necho x > \"${1%.*}_teaser.png\"\n[ -s \"$1\" ] && cp '" + good + "' \"${1%.*}.musicxml\"\n";
+  Program(homr, works);
+
+  // Without homr
+  WritePicture(dir + "/Page.png", 900, 1200, false);
+  Start(new SongLibState(NewState()));
+  CHECK(PhotoScan::Program().empty() && PhotoScan::Status().find("turned off") != string::npos);
+  CHECK(Imported({ dir + "/Page.png" }) == "1 photo needs homr. See Photos in Help.");
+  setenv("LINTHESIA_HOMR", "/not/there", 1);
+  CHECK(PhotoScan::Program().empty() && PhotoScan::Status() == "homr wasn't found.");
+  setenv("LINTHESIA_HOMR", homr.c_str(), 1);
+  CHECK(PhotoScan::Program() == homr);
+
+  CHECK(Imported({ dir + "/Page.png" }) == "Added 1 song");
+  CHECK(Exists(music + "/Page.mid") && Read(music + "/Page.musicxml") == Read(good) && Lines(log) == 1);
+  CHECK(!Exists(SheetMusic::Folder() + "/Working"));
+
+  // A corrected score isn't replaced, and is added when dropped again
+  ofstream(music + "/Page.musicxml") << "<score-partwise>corrected";
+  CHECK(Imported({ dir + "/Page.png" }) == "1 already there");
+  CHECK(Read(music + "/Page.musicxml") == "<score-partwise>corrected");
+  Program(s_muse, "[ \"$1\" = --version ] && { echo MuseScore4 4.7.5; exit; }\ncp '" + Song(Sonatina) + "' \"$2\"\n");
+  CHECK(Imported({ music + "/Page.musicxml" }) == "Added 1 song" && Exists(music + "/Page (2).mid"));
+
+  // A game that ended while reading left this behind
+  const string working = SheetMusic::Folder() + "/Working";
+  mkdir(working.c_str(), 0755);
+  mkdir((working + "/photo99999999-1").c_str(), 0755);
+  ofstream(working + "/photo99999999-1/page.jpg") << "x";
+  Imported({ dir + "/Page.png" });
+  CHECK(!Exists(working));
+
+  // Two pages in one photo
+  WritePicture(dir + "/Book.png", 2000, 1300, true);
+  CHECK(Imported({ dir + "/Book.png" }) == "Added 1 song");
+  CHECK(Exists(music + "/Book.mid") && Exists(music + "/Book.musicxml"));
+
+  // What seems wrong is told once
+  ofstream(good) << Bars({ N(6), N(4), N(6), N(6), N(6) });
+  WritePicture(dir + "/Odd.png", 900, 1200, false);
+  CHECK(Imported({ dir + "/Odd.png" }) == "Added 1 song. Check Odd: the length of bar 2");
+  CHECK(Uploads::List()[0].status == Uploads::Check && Uploads::List()[0].note == "Check the length of bar 2");
+  CHECK(Imported({ dir + "/Odd.png" }) == "1 already there" && Uploads::List()[0].status == Uploads::AlreadyThere);
+  WritePicture(dir + "/Small.png", 400, 500, false);
+  CHECK(Imported({ dir + "/Small.png" }).find("the picture is small") != string::npos);
+
+  // Nothing is added of what can't be read
+  ofstream(good) << Bars({ N(6), N(4), N(4), N(4), N(6) });
+  WritePicture(dir + "/Bad.png", 900, 1200, false);
+  CHECK(Imported({ dir + "/Bad.png" }) == "1 photo couldn't be read");
+  Program(homr, "exit 1\n");
+  CHECK(Imported({ dir + "/Bad.png" }) == "1 photo couldn't be read");
+  ofstream(dir + "/Fake.jpg") << "text";
+  CHECK(Imported({ dir + "/Fake.jpg" }) == "1 photo couldn't be read");
+  CHECK(!Exists(music + "/Bad.mid") && !Exists(music + "/Bad.musicxml") && !Exists(SheetMusic::Folder() + "/Working"));
+
+  // Too much around the paper, so it's tried again without
+  ofstream(good) << Bars({ N(6), N(6), N(6), N(6), N(6) });
+  Program(homr, "case \"$1\" in *-trim.png) cp '" + good + "' \"${1%.*}.musicxml\";; *) exit 1;; esac\n");
+  WritePicture(dir + "/Table.png", 900, 1200, false);
+  CHECK(Imported({ dir + "/Table.png" }).find("Added 1 song. Check Table: the edges") == 0);
+
+  // A folder of photos, but not the pictures beside songs
+  Program(homr, works);
+  remove(log.c_str());
+  const string only = TestDir() + "/only", covers = TestDir() + "/covers";
+  mkdir(only.c_str(), 0755);
+  mkdir(covers.c_str(), 0755);
+  WritePicture(only + "/a.png", 900, 1200, false);
+  WritePicture(only + "/b.png", 900, 1200, false);
+  WritePicture(covers + "/cover.png", 900, 1200, false);
+  ofstream(covers + "/song.mid") << Read(midi);
+  CHECK(Imported({ covers }) == "Added 1 song" && !Exists(log));
+  CHECK(Imported({ only }) == "Added 2 songs" && Lines(log) == 2 && Exists(music + "/only/b.musicxml"));
+  LeaveMouse();
+  Screenshot("library-photos");
+
+  setenv("LINTHESIA_HOMR", "", 1);
+  Works();
+}
+
+static void ClickAction(SongTile::Action action) {
+  for (auto &t : Is<SongLibState>()->m_song_tiles)
+    if (t.IsVisible() && t.GetAction() == action) {
+      Click(t.GetX() + 150, t.GetY() + 40);
+      return;
+    }
+  REQUIRE(!"the tile is there");
+}
+
+static MyMusic::Score Photo(const string &name, const string &folder = "/f") {
+  MyMusic::Score s;
+  s.source = "/x/" + name + ".jpg";
+  s.name = name;
+  s.folder = folder;
+  s.photo = true;
+  return s;
+}
+
+static vector<MyMusic::Score> Joined(vector<MyMusic::Score> scores) {
+  MyMusic::JoinPages(scores);
+  return scores;
+}
+
+static void TestJoin() {
+  auto j = Joined({ Photo("Waltz-2"), Photo("Other"), Photo("Waltz-1"), Photo("Waltz-3") });
+  REQUIRE(j.size() == 2);
+  CHECK(j[1].name == "Waltz" && j[1].source == "/x/Waltz-1.jpg");
+  CHECK((j[1].pages == vector<string>{ "/x/Waltz-2.jpg", "/x/Waltz-3.jpg" }));
+  // From 1 to 10, in order
+  vector<MyMusic::Score> many;
+  for (int i = 10; i > 0; --i)
+    many.push_back(Photo(STRING("Long -" << i)));
+  j = Joined(many);
+  REQUIRE(j.size() == 1);
+  CHECK(j[0].pages.size() == 9 && j[0].pages[8] == "/x/Long -10.jpg" && j[0].name == "Long");
+
+  // Not a missing page, a lone one, dates and photos of a camera, or other folders
+  CHECK(Joined({ Photo("A-1"), Photo("A-3") }).size() == 2);
+  CHECK(Joined({ Photo("A-2"), Photo("A-3") }).size() == 2);
+  CHECK(Joined({ Photo("A-1") })[0].name == "A-1");
+  CHECK(Joined({ Photo("PXL_20261130_1~2"), Photo("PXL_20261130_2~2") }).size() == 2);
+  CHECK(Joined({ Photo("A-2024"), Photo("A-2025") }).size() == 2);
+  CHECK(Joined({ Photo("A-1", "/f"), Photo("A-2", "/g") }).size() == 2);
+  MyMusic::Score score = Photo("A-2");
+  score.photo = false;
+  CHECK(Joined({ Photo("A-1"), score }).size() == 2);
+
+  // Through homr, at once. If that fails, those that can be read.
+  const string dir = TestDir() + "/pages", homr = TestDir() + "/homr", log = TestDir() + "/photographed", good = TestDir() + "/good.xml";
+  const string music = MyMusic::Path();
+  mkdir(dir.c_str(), 0755);
+  Program(s_muse, "[ \"$1\" = --version ] && { echo MuseScore4 4.7.5; exit; }\ncp '" + Song(Clementi) + "' \"$2\"\n");
+  setenv("LINTHESIA_HOMR", homr.c_str(), 1);
+  ofstream(good) << Bars({ N(6), N(6), N(6), N(6), N(6) });
+  const string one = "cp '" + good + "' \"${1%.*}.musicxml\"\n";
+  Program(homr, "echo \"$@\" >> '" + log + "'\n" + one);
+  remove(log.c_str());
+  WritePicture(dir + "/Suite-1.png", 900, 1200, false);
+  WritePicture(dir + "/Suite-2.png", 2000, 1300, true);
+  Start(new SongLibState(NewState()));
+  CHECK(Imported({ dir + "/Suite-2.png", dir + "/Suite-1.png" }) == "Added 1 song");
+  CHECK(Lines(log) == 1 && Read(log).find("page1.png") < Read(log).find("page2-1.png") &&
+        Read(log).find("page2-1.png") < Read(log).find("page2-2.png"));
+  CHECK(Exists(music + "/Suite.mid") && Exists(music + "/Suite.musicxml"));
+  CHECK(Uploads::List()[0].source == "Suite (2 pages)" && Uploads::List()[0].status == Uploads::Added);
+
+  Program(homr, "[ $# = 1 ] || exit 1\ncase \"$1\" in *page2*|*trim*) exit 1;; esac\n" + one);
+  WritePicture(dir + "/Part-1.png", 900, 1200, false);
+  WritePicture(dir + "/Part-2.png", 900, 1200, false);
+  CHECK(Imported({ dir + "/Part-1.png", dir + "/Part-2.png" }) == "Added 1 song");
+  CHECK(Exists(music + "/Part page 1.mid") && !Exists(music + "/Part.mid"));
+  CHECK(Uploads::List()[0].note == "The pages couldn't be joined. 1 page couldn't be read");
+  CHECK(Uploads::List()[0].status == Uploads::Check);
+  setenv("LINTHESIA_HOMR", "", 1);
+}
+
+static void TestUploads() {
+  const string music = MyMusic::Path(), dir = TestDir() + "/uploads";
+  mkdir(dir.c_str(), 0755);
+  Uploads::Clear();
+  CHECK(Uploads::List().empty());
+
+  // Songs and folders, good and bad
+  Start(new SongLibState(NewState()));
+  ofstream(dir + "/Mine.mid") << Read(Song(Sonatina)) << " ";
+  mkdir((dir + "/Many").c_str(), 0755);
+  ofstream(dir + "/Many/a.mid") << Read(Song(Sonatina));
+  ofstream(dir + "/Many/b.mid") << Read(Song(Clementi));
+  ofstream(dir + "/text.mid") << "text";
+  Imported({ dir + "/Mine.mid", dir + "/Many", dir + "/text.mid" });
+  vector<Uploads::Entry> list = Uploads::List();
+  REQUIRE(list.size() == 3);
+  CHECK(list[2].source == "Mine.mid" && list[2].status == Uploads::Added && list[2].songs == vector<string>{ "Mine.mid" });
+  CHECK(list[1].note == "Added 2 songs" && list[1].songs == vector<string>{ "Many" });
+  CHECK(list[0].status == Uploads::Failed && list[0].songs.empty() && !list[0].note.empty());
+  Imported({ dir + "/Mine.mid" });
+  CHECK(Uploads::List()[0].status == Uploads::AlreadyThere && Uploads::List()[0].songs.size() == 1);
+
+  // Nothing of it depends on the screen
+  const string id = Uploads::Add("Slow.jpg", Uploads::Working, "2 pages, joined");
+  Uploads::Add("Odd ; \"name\"\n[x]=y \xff.mid", Uploads::Check, "Check the length of bars 2, 3", { music + "/Mine.mid" });
+  CHECK(Uploads::List()[0].songs.size() == 1 && Uploads::List()[0].source.find("[x]=y") != string::npos);
+  Start(new SongLibState(NewState()));
+  Is<SongLibState>()->OpenFolder(music);
+  Frame();
+  LeaveMouse();
+  Screenshot("my-music");
+  ClickAction(SongTile::ShowUploads);
+  UploadsState *state = Is<UploadsState>();
+  REQUIRE(state);
+  LeaveMouse();
+  Screenshot("uploads");
+  CHECK(state->m_rows.size() == 6 && state->m_rows[0].there && !state->m_rows[1].there && !state->m_rows[3].there);
+
+  // Shown as it changes
+  Uploads::Update(id, Uploads::Added, "", { music + "/Many/a.mid" });
+  Frame();
+  CHECK(state->m_rows[1].there && state->m_entries[1].status == Uploads::Added);
+
+  // Links
+  Click(state->m_rows[1].folder);
+  REQUIRE(Is<SongLibState>());
+  CHECK(Is<SongLibState>()->m_current_path == music + "/Many");
+  Start(new UploadsState(NewState()));
+  Click(Is<UploadsState>()->m_rows[4].open);
+  REQUIRE(Is<SongLibState>());
+  CHECK(Is<SongLibState>()->m_current_path == music + "/Many");
+  Start(new UploadsState(NewState()));
+  Click(Is<UploadsState>()->m_rows[0].open);
+  REQUIRE(Is<TitleState>());
+  CHECK(Is<TitleState>()->m_state.song_title == "Mine");
+
+  // Deleted meanwhile
+  remove((music + "/Many/a.mid").c_str());
+  Start(new UploadsState(NewState()));
+  CHECK(!Is<UploadsState>()->m_rows[1].there);
+  Click(Is<UploadsState>()->m_rows[1].open);
+  CHECK(Is<UploadsState>());
+
+  // A game that ended while it read
+  const string file = string(getenv("XDG_DATA_HOME")) + "/linthesia/uploads.ini";
+  const string before = Read(file);
+  ofstream(file) << "[1]\nsource=x\nstatus=working\npid=99999999\nwhen=5\nsongs=../../etc/passwd;\n";
+  CHECK(Uploads::List().size() == 1 && Uploads::List()[0].status == Uploads::Interrupted);
+  Start(new UploadsState(NewState()));
+  CHECK(!Is<UploadsState>()->m_rows[0].there);
+  ofstream(file) << "garbage";
+  CHECK(Uploads::List().empty());
+  Start(new UploadsState(NewState()));
+  Screenshot("uploads-empty");
+  ofstream(file) << before;
+
+  // Several pages, and only so many are kept
+  for (int i = 0; i < 30; ++i)
+    Uploads::Add(STRING("Song " << i << ".mid"), Uploads::Added);
+  Start(new UploadsState(NewState()));
+  CHECK(Is<UploadsState>()->PageCount() > 1);
+  Press(KeyRight);
+  CHECK(Is<UploadsState>()->m_page == 1);
+
+  // Asks first, and keeps what is going on
+  Uploads::Add("Now.jpg", Uploads::Waiting);
+  Click(Is<UploadsState>()->m_clear);
+  CHECK(Is<UploadsState>()->m_sure && Uploads::List().size() > 30);
+  Click(Is<UploadsState>()->m_clear);
+  CHECK(Uploads::List().size() == 1 && Exists(music + "/Mine.mid"));
+  Press(KeyEscape);
+  CHECK(Is<SongLibState>());
+}
+
+static void TypeName(const string &name) {
+  SDL_Event e;
+  memset(&e, 0, sizeof(e));
+  e.type = SDL_TEXTINPUT;
+  for (char c : name) {
+    e.text.text[0] = c;
+    CHECK(TextInput::HandleEvent(e));
+  }
+}
+
+static void ClickRename(const string &path) {
+  Is<SongLibState>()->OpenFolder(path.substr(0, path.find_last_of('/')));
+  Frame();
+  for (int page = 0; page < 5; ++page) {
+    for (auto &t : Is<SongLibState>()->m_song_tiles)
+      if (t.IsVisible() && t.GetPath() == path) {
+        const ButtonState b = t.ButtonRename();
+        Click(t.GetX() + b.x + b.w / 2, t.GetY() + b.y + b.h / 2);
+        REQUIRE(Is<SongLibState>()->m_rename.IsOpen());
+        return;
+      }
+    Press(KeyRight);
+  }
+  REQUIRE(!"the tile is there");
+}
+
+static void TestRename() {
+  const string music = MyMusic::Path(), dir = music + "/Own";
+  mkdir(dir.c_str(), 0755);
+  ofstream(dir + "/PXL_1~2.mid") << Read(Song(Clementi));
+  ofstream(dir + "/PXL_1~2.musicxml") << "score";
+  ofstream(dir + "/PXL_1~2.mscz") << "more";
+  ofstream(dir + "/PXL_1~22.musicxml") << "of another";
+  ofstream(dir + "/Taken.mid") << Read(Song(Sonatina));
+  ofstream(dir + "/Half.musicxml") << "x";
+  Uploads::Add("PXL_1~2.jpg", Uploads::Added, "", { dir + "/PXL_1~2.mid" });
+  FreePlayState::s_saved_path = dir + "/PXL_1~2.mid";
+
+  Start(new SongLibState(NewState()));
+  SongLibState *library = Is<SongLibState>();
+  const auto rename_to = [&](const string &name) {
+    if (!library->m_rename.IsOpen())
+      ClickRename(dir + "/PXL_1~2.mid");
+    TextInput::Begin("", 80);
+    TypeName(name);
+    Press(KeyEnter);
+    return library->m_rename.m_error;
+  };
+
+  // What can't be
+  CHECK(rename_to("") == "It needs a name.");
+  LeaveMouse();
+  Screenshot("rename");
+  CHECK(rename_to("a/b").find("slash") != string::npos && rename_to(".x").find("dot") != string::npos);
+  CHECK(rename_to("..").find("dot") != string::npos);
+  CHECK(rename_to("Taken").find("already") != string::npos);
+  // A score that would be replaced counts too, and nothing was moved
+  CHECK(rename_to("Half").find("already") != string::npos);
+  CHECK(Exists(dir + "/PXL_1~2.mid") && Exists(dir + "/PXL_1~2.musicxml") && Read(dir + "/Half.musicxml") == "x");
+  Press(KeyEscape);
+  CHECK(!library->m_rename.IsOpen() && Is<SongLibState>() && library->m_current_path == dir);
+
+  // With all that belongs to it
+  ClickRename(dir + "/PXL_1~2.mid");
+  CHECK(TextInput::Text() == "PXL_1~2" && TextInput::IsSelected());
+  TypeName("Sonatina No. 1 ");
+  Press(KeyEnter);
+  CHECK(!library->m_rename.IsOpen() && library->m_message == "Renamed to Sonatina No. 1");
+  CHECK(Exists(dir + "/Sonatina No. 1.mid") && Read(dir + "/Sonatina No. 1.musicxml") == "score" &&
+        Read(dir + "/Sonatina No. 1.mscz") == "more");
+  CHECK(!Exists(dir + "/PXL_1~2.mid") && !Exists(dir + "/PXL_1~2.musicxml") && Exists(dir + "/PXL_1~22.musicxml"));
+  CHECK(HasTile("Own/Sonatina No. 1.mid"));
+  CHECK(Uploads::List()[0].songs == vector<string>{ "Own/Sonatina No. 1.mid" });
+  CHECK(FreePlayState::s_saved_path == dir + "/Sonatina No. 1.mid");
+
+  // A folder, and what's in it
+  ClickRename(dir);
+  TypeName("Renamed folder");
+  Press(KeyEnter);
+  CHECK(Exists(music + "/Renamed folder/Sonatina No. 1.musicxml") && !Exists(dir));
+  CHECK(Uploads::List()[0].songs == vector<string>{ "Renamed folder/Sonatina No. 1.mid" });
+  CHECK(FreePlayState::s_saved_path == music + "/Renamed folder/Sonatina No. 1.mid");
+  FreePlayState::s_saved_path = "";
+
+  // Only what is the user's
+  CHECK(!MyMusic::CanRename(music) && !MyMusic::CanRename(music + "/Sheet Music") && !MyMusic::CanRename(music + "/Recordings"));
+  CHECK(MyMusic::CanRename(music + "/Recordings/a.mid") && !MyMusic::CanRename(Song(Clementi)));
+  CHECK(!MyMusic::CanRename(music + "/../x.mid"));
+  string to;
+  CHECK(!MyMusic::Rename(Song(Clementi), "x", to).empty() && Exists(Song(Clementi)));
+  library->OpenFolder(Song("Keyboard_Classics"));
+  for (const auto &t : library->m_song_tiles)
+    CHECK(!t.m_rename);
+
+  // If one can't be moved, all stay
+  const string fixed = music + "/Fixed";
+  mkdir(fixed.c_str(), 0755);
+  ofstream(fixed + "/a.mid") << "x";
+  ofstream(fixed + "/a.mxl") << "x";
+  chmod(fixed.c_str(), 0555);
+  if (getuid() != 0)
+    CHECK(!MyMusic::Rename(fixed + "/a.mid", "b", to).empty() && Exists(fixed + "/a.mid") && Exists(fixed + "/a.mxl"));
+  chmod(fixed.c_str(), 0755);
+
+  // Progress shows the new name, of the same song only
+  REQUIRE(Progress::Open(TestDir() + "/rename.db"));
+  const string id = Progress::SongId(Midi::ReadFromFile(Song(Clementi)).Notes());
+  sqlite3 *db = 0;
+  REQUIRE(sqlite3_open((TestDir() + "/rename.db").c_str(), &db) == SQLITE_OK);
+  char *error = 0;
+  const string columns = "profile_id,song_id,song_title,started_at,hand,mode,tracks,speed,completed,notes_total,notes_hit,"
+                         "notes_missed,notes_correct,wrong_presses,on_time,early,late,timing_error_us,wait_us,replay_hits,replay_misses,"
+                         "replay_wrong,replay_wait_us";
+  const auto add = [&](const string &song, const string &title) {
+    const string sql = "INSERT INTO attempts (" + columns + ") VALUES (1,'" + song + "','" + title + "',1,'','','',100,1,1,1,0,1,0,1,0,0,0,0,0,0,0,0)";
+    CHECK(sqlite3_exec(db, sql.c_str(), 0, 0, &error) == SQLITE_OK);
+    if (error) printf("SQL %s\n", error);
+  };
+  add(id, "Sonatina No. 1");
+  add("another", "Sonatina No. 1");
+  ClickRename(music + "/Renamed folder/Sonatina No. 1.mid");
+  TypeName("New title");
+  Press(KeyEnter);
+  string titles;
+  sqlite3_exec(db, "SELECT song_title FROM attempts ORDER BY id", [](void *out, int, char **v, char **) {
+    *static_cast<string *>(out) += string(v[0]) + ";";
+    return 0;
+  }, &titles, 0);
+  CHECK(titles == "New title;Sonatina No. 1;");
+  sqlite3_close(db);
+}
+
+static void TestMissingPanel() {
+  const string dir = TestDir() + "/missing", homr = TestDir() + "/later-homr", good = TestDir() + "/good.xml";
+  mkdir(dir.c_str(), 0755);
+  WritePicture(dir + "/Gate.png", 900, 1200, false);
+  ofstream(dir + "/Song.mid") << Read(Song(Sonatina)) << "  ";
+  setenv("LINTHESIA_HOMR", homr.c_str(), 1);
+  Program(s_muse, "[ \"$1\" = --version ] && { echo MuseScore4 4.7.5; exit; }\ncp '" + Song(Clementi) + "' \"$2\"\n");
+  ofstream(good) << Bars({ N(6), N(6), N(6), N(6), N(6) });
+
+  // Told before anything is chosen
+  Start(new SongLibState(NewState()));
+  SongLibState *library = Is<SongLibState>();
+  library->OpenFolder(MyMusic::Path());
+  Frame();
+  ClickAction(SongTile::AddMusic);
+  REQUIRE(library->m_missing.IsOpen());
+  CHECK(!FilePicker::IsOpen() && library->m_missing.m_rows.size() == 3);
+  LeaveMouse();
+  Screenshot("missing");
+  for (const auto &r : library->m_missing.m_rows)
+    CHECK(r.copy.y + r.copy.h < library->m_missing.m_again.y && r.copy.x + r.copy.w <= state_manager->GetStateWidth());
+
+  Click(library->m_missing.m_rows[1].copy);
+  char *text = SDL_GetClipboardText();
+  CHECK(string(text) == PhotoScan::Commands()[1]);
+  SDL_free(text);
+  Click(library->m_missing.m_again);
+  for (int i = 0; i < 100 && SheetMusic::IsSearching(); ++i)
+    SDL_Delay(20);
+  Frame();
+  CHECK(library->m_missing.IsOpen() && library->m_missing.m_message.find("Still") == 0);
+  Press(KeyEscape);
+  CHECK(!library->m_missing.IsOpen() && Is<SongLibState>());
+
+  // A dropped photo waits for it, but songs don't
+  MyMusic::QueueDrop(dir + "/Gate.png");
+  MyMusic::QueueDrop(dir + "/Song.mid");
+  Frame();
+  CHECK(library->m_missing.IsOpen() && library->m_missing.IsForDropped() && Exists(MyMusic::Path() + "/Song.mid"));
+  CHECK(!ScoreImport::IsBusy());
+  Frame();
+  Program(homr, "cp '" + good + "' \"${1%.*}.musicxml\"\n");
+  Click(library->m_missing.m_again);
+  for (int i = 0; i < 300 && (library->m_missing.IsOpen() || ScoreImport::IsBusy()); ++i) {
+    SDL_Delay(20);
+    Frame();
+  }
+  CHECK(!library->m_missing.IsOpen() && Exists(MyMusic::Path() + "/Gate.mid"));
+
+  // Not now: it's in the uploads, with the reason
+  remove(homr.c_str());
+  WritePicture(dir + "/Later.png", 900, 1200, false);
+  MyMusic::QueueDrop(dir + "/Later.png");
+  Frame();
+  REQUIRE(library->m_missing.IsOpen());
+  Click(library->m_missing.m_cancel);
+  for (int i = 0; i < 300 && ScoreImport::IsBusy(); ++i) {
+    SDL_Delay(20);
+    Frame();
+  }
+  CHECK(Uploads::List()[0].status == Uploads::Missing && Uploads::List()[0].note.find("homr") == 0);
+
+  // Both, and MuseScore alone for a score
+  setenv("LINTHESIA_MUSESCORE", "/not/there", 1);
+  SheetMusic::Forget();
+  SheetMusic::SearchAgain();
+  for (int i = 0; i < 250 && SheetMusic::IsSearching(); ++i)
+    SDL_Delay(20);
+  library->OpenFolder(MyMusic::Path());
+  Frame();
+  ClickAction(SongTile::AddMusic);
+  Frame();
+  CHECK(library->m_missing.m_rows.size() == 4);
+  LeaveMouse();
+  Screenshot("missing-both");
+  CHECK(library->m_missing.m_rows[3].copy.y + 26 < library->m_missing.m_again.y - 32);
+  Press(KeyEscape);
+  ofstream(dir + "/S.musicxml") << "<score-partwise>";
+  MyMusic::QueueDrop(dir + "/S.musicxml");
+  Frame();
+  Frame();
+  CHECK(library->m_missing.IsOpen() && library->m_missing.m_rows.size() == 1);
+  Press(KeyEscape);
+  for (int i = 0; i < 300 && ScoreImport::IsBusy(); ++i) {
+    SDL_Delay(20);
+    Frame();
+  }
+
+  // With the source, one command for all that's missing
+  const string source = TestDir() + "/the source";
+  mkdir(source.c_str(), 0755);
+  mkdir((source + "/extra").c_str(), 0755);
+  setenv("LINTHESIA_SOURCE", source.c_str(), 1);
+  CHECK(PhotoScan::MakeCommand("photos").empty());
+  ofstream(source + "/Makefile") << "x";
+  ofstream(source + "/extra/extras.sh") << "x";
+  CHECK(PhotoScan::MakeCommand("photos") == "make -C '" + source + "' photos");
+  library->OpenFolder(MyMusic::Path());
+  Frame();
+  ClickAction(SongTile::AddMusic);
+  Frame();
+  REQUIRE(library->m_missing.m_rows.size() == 1);
+  CHECK(library->m_missing.m_rows[0].command == PhotoScan::MakeCommand("photos"));
+  LeaveMouse();
+  Screenshot("missing-make");
+  Press(KeyEscape);
+  MyMusic::QueueDrop(dir + "/S.musicxml");
+  Frame();
+  Frame();
+  REQUIRE(library->m_missing.m_rows.size() == 1);
+  CHECK(library->m_missing.m_rows[0].command == PhotoScan::MakeCommand("sheet-music"));
+  Press(KeyEscape);
+  for (int i = 0; i < 300 && ScoreImport::IsBusy(); ++i) {
+    SDL_Delay(20);
+    Frame();
+  }
+  setenv("LINTHESIA_SOURCE", "", 1);
+
+  // Turned off isn't missing
+  setenv("LINTHESIA_MUSESCORE", "", 1);
+  setenv("LINTHESIA_HOMR", "", 1);
+  CHECK(!MissingPanel::IsNeeded(true));
+  setenv("LINTHESIA_MUSESCORE", s_muse.c_str(), 1);
+  Works();
+  SheetMusic::SearchAgain();
+  for (int i = 0; i < 250 && !SheetMusic::Available(); ++i)
+    SDL_Delay(20);
+  REQUIRE(SheetMusic::Available());
+}
+
+static void TestPicker() {
+  const string dir = TestDir() + "/picked", picker = TestDir() + "/picker", music = MyMusic::Path();
+  mkdir(dir.c_str(), 0755);
+  ofstream(dir + "/Pick one.mid") << Read(Song(Sonatina)) << "   ";
+  ofstream(dir + "/Pick two.mid") << Read(Song(Clementi)) << "   ";
+
+  Start(new SongLibState(NewState()));
+  SongLibState *library = Is<SongLibState>();
+  library->OpenFolder(music);
+  Frame();
+  CHECK(!FilePicker::Start("/"));
+  ClickAction(SongTile::AddMusic);
+  CHECK(library->m_message.find("Drop files") == 0);
+
+  const auto wait = [&] {
+    for (int i = 0; i < 200 && FilePicker::IsOpen(); ++i)
+      SDL_Delay(20);
+    Frame();
+  };
+  setenv("LINTHESIA_PICKER", picker.c_str(), 1);
+  Program(picker, "echo '" + dir + "/Pick one.mid'\necho '" + dir + "/Pick two.mid'\necho warning\n");
+  ClickAction(SongTile::AddMusic);
+  wait();
+  CHECK(library->m_message == "Added 2 songs" && Exists(music + "/Pick one.mid") && Exists(music + "/Pick two.mid"));
+
+  // Cancelled
+  Program(picker, "echo '" + dir + "/Pick one.mid'\nexit 1\n");
+  const size_t before = Uploads::List().size();
+  library->OpenFolder(music);
+  Frame();
+  ClickAction(SongTile::AddMusic);
+  wait();
+  CHECK(Uploads::List().size() == before && FilePicker::Take().empty());
+  setenv("LINTHESIA_PICKER", "", 1);
+}
+
+static void TestFolders() {
+  // Different ones, that stay the same when others come and go
+  const vector<string> shipped = { "Drills", "Favorites", "Game_Themes", "Hannon", "Keyboard_Classics", "Learning", "Popular" };
+  const vector<int> colors = TileIcons::FolderColors(shipped);
+  CHECK(set<int>(colors.begin(), colors.end()).size() == shipped.size() && !count(colors.begin(), colors.end(), TileIcons::NoColor));
+  vector<string> more = shipped;
+  for (const char *n : { "Jazz", "Opera", "Zither" })
+    more.push_back(n);
+  const vector<int> all = TileIcons::FolderColors(more);
+  CHECK(set<int>(all.begin(), all.end()).size() == more.size() && equal(colors.begin(), colors.end(), all.begin()));
+  CHECK(TileIcons::FolderColors({ "Learning" })[0] == colors[5]);
+  for (int i = 0; i < 40; ++i)
+    more.push_back(STRING("Folder " << i));
+  for (int c : TileIcons::FolderColors(more))
+    CHECK(c >= 0 && c < TileIcons::ColorCount);
+  CHECK(TileIcons::FolderColors({}).empty());
+
+  Start(new SongLibState(NewState(), true));
+  SongLibState *library = Is<SongLibState>();
+  set<int> seen;
+  int folders = 0, special = 0;
+  for (const auto &t : library->m_song_tiles) {
+    special += t.m_my_music;
+    CHECK(!t.m_my_music || t.GetPath() == MyMusic::Path());
+    CHECK(t.HasOutside() == !t.GetPath().empty());
+    if (t.IsDir() && !t.GetPath().empty() && !t.m_my_music) {
+      ++folders;
+      seen.insert(t.m_color);
+    }
+  }
+  CHECK(special == 1 && folders >= 7 && static_cast<int>(seen.size()) == folders);
+  LeaveMouse();
+  Screenshot("home");
+  const Appearance::Theme theme = Appearance::GetTheme();
+  Appearance::SetTheme(Appearance::Light);
+  Screenshot("home-light");
+  Appearance::SetTheme(theme);
+
+  // The arrow opens it there, and not in the game
+  Program(TestDir() + "/xdg-open", "echo \"$@\" >> '" + s_opened + "'\n");
+  ofstream(s_opened, ios::trunc).close();
+  const auto find = [&](const string &path) -> SongTile & {
+    library->m_current_page = 0;
+    library->UpdateSongTilesPage();
+    for (int page = 0; page < 20; ++page) {
+      for (auto &t : library->m_song_tiles)
+        if (t.IsVisible() && t.GetPath() == path)
+          return t;
+      Press(KeyRight);
+    }
+    REQUIRE(!"the tile is there");
+    return library->m_song_tiles[0];
+  };
+  const auto open = [&](const string &path) {
+    const SongTile &t = find(path);
+    const ButtonState b = t.ButtonOutside();
+    Click(t.GetX() + b.x + b.w / 2, t.GetY() + b.y + b.h / 2);
+  };
+  const string home = library->m_current_path;
+  open(MyMusic::Path());
+  CHECK(Opened(1) && Read(s_opened) == MyMusic::Path() + "\n" && library->m_current_path == home);
+  CHECK(library->m_message == "Opened in the file manager");
+  open(home + "/Drills");
+  CHECK(Opened(2) && library->m_current_path == home);
+
+  // Also inside, where it's beside Rename
+  library->OpenFolder(MyMusic::Path());
+  Frame();
+  for (auto &t : library->m_song_tiles) {
+    const ButtonState o = t.ButtonOutside(), r = t.ButtonRename();
+    CHECK(o.y + o.h <= r.y);
+    CHECK(!t.m_my_music && (t.HasOutside() == (t.IsDir() && !t.GetPath().empty())));
+  }
+  open(MyMusic::Path() + "/Many");
+  CHECK(Opened(3) && library->m_current_path == MyMusic::Path() && !library->m_rename.IsOpen());
+
+  // The rest of the tile still opens it here
+  const SongTile &many = find(MyMusic::Path() + "/Many");
+  Click(many.GetX() + 150, many.GetY() + 40);
+  CHECK(library->m_current_path == MyMusic::Path() + "/Many" && Lines(s_opened) == 3);
+
+  // Colors at every depth: folders differ from those beside them,
+  // and songs have the one their folder had before it was opened
+  size_t songs = 0, depth_reached = 0;
+  const function<void(const string &, int, size_t)> walk = [&](const string &path, int expected, size_t depth) {
+    library->OpenFolder(path);
+    CHECK(library->FolderColor() == expected);
+    depth_reached = max(depth_reached, depth);
+    vector<pair<string, int> > inside;
+    set<int> different;
+    for (const auto &t : library->m_song_tiles) {
+      if (t.GetPath().empty())
+        CHECK(t.m_color == TileIcons::NoColor);
+      else if (t.m_my_music)
+        continue;
+      else if (t.IsDir()) {
+        CHECK(t.m_color >= 0 && t.m_color < TileIcons::ColorCount);
+        inside.push_back(make_pair(t.GetPath(), t.m_color));
+        different.insert(t.m_color);
+      }
+      else {
+        CHECK(t.m_color == expected);
+        ++songs;
+      }
+    }
+    CHECK(different.size() == min<size_t>(inside.size(), TileIcons::ColorCount));
+    for (const auto &f : inside)
+      walk(f.first, f.second, depth + 1);
+  };
+  walk(MUSICDIR, TileIcons::NoColor, 0);
+  walk(MyMusic::Path(), TileIcons::MyMusicColor, 0);
+  CHECK(songs > 300 && depth_reached >= 2);
+
+  // One that can't be read, or is gone
+  library->OpenFolder("/not/there");
+  CHECK(library->FolderColor() == TileIcons::NoColor && library->m_song_tiles.empty());
+
+  for (const char *f : { "Drills", "Learning", "Keyboard_Classics" }) {
+    library->OpenFolder(Song(f));
+    Frame();
+    LeaveMouse();
+    Screenshot(STRING("colors-" << f));
+  }
+  library->OpenFolder(MyMusic::Path());
+  Frame();
+  Screenshot("colors-my-music");
+}
+
 int main(int argc, char **argv) {
   const string dir = TestDir();
   s_muse = dir + "/muse";
@@ -1048,6 +1905,16 @@ int main(int argc, char **argv) {
   TestMake();
   TestFreePlay();
   TestLibrary();
+  TestImport();
+  TestPhotoCheck();
+  TestGutter();
+  TestPhotos();
+  TestJoin();
+  TestUploads();
+  TestRename();
+  TestMissingPanel();
+  TestPicker();
+  TestFolders();
   TestMeasures();
   TestTimes();
   TestView();

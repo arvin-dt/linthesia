@@ -3,11 +3,17 @@
 // Linthesia
 
 #include "SongLibState.h"
+#include "TileIcons.h"
+#include "FilePicker.h"
+#include "ScoreImport.h"
+#include "Uploads.h"
+#include "UploadsState.h"
 #include "SheetMusic.h"
 #include "StringUtil.h"
 #include "MyMusic.h"
 #include "VolumeSlider.h"
 
+#include <algorithm>
 #include <map>
 #include <sys/stat.h>
 #include "Textures.h"
@@ -114,6 +120,36 @@ struct songtile_less_than_key
     }
 };
 
+// Those that are shown, sorted
+static vector<string> FolderNames(const string &path, const string &my_music) {
+    vector<string> names;
+    if (DIR *dir = opendir(path.c_str())) {
+        while (struct dirent *ent = readdir(dir)) {
+            const string name = ent->d_name, whole = path + "/" + name;
+            if (name[0] != '.' && whole != my_music + "/Sheet Music" && MyMusic::IsDirectory(whole))
+                names.push_back(name);
+        }
+        closedir(dir);
+    }
+    sort(names.begin(), names.end());
+    return names;
+}
+
+// The one this folder has beside the others, where it was opened
+int SongLibState::FolderColor() const {
+    if (m_current_path == m_my_music)
+        return TileIcons::MyMusicColor;
+
+    const size_t slash = m_current_path.find_last_of('/');
+    if (IsHome() || slash == string::npos)
+        return TileIcons::NoColor;
+
+    const vector<string> names = FolderNames(m_current_path.substr(0, slash), m_my_music);
+    const auto found = lower_bound(names.begin(), names.end(), m_current_path.substr(slash + 1));
+    return found != names.end() && *found == m_current_path.substr(slash + 1) ?
+        TileIcons::FolderColors(names)[found - names.begin()] : TileIcons::NoColor;
+}
+
 void SongLibState::UpdateSongTiles() {
 
     StopSample();
@@ -142,18 +178,44 @@ void SongLibState::UpdateSongTiles() {
                 continue;
 
             m_song_tiles.push_back(SongTile(0, 0, path, FileSelector::TrimFilename(name), is_dir, graphics));
+            m_song_tiles.back().SetRename(MyMusic::CanRename(path));
         }
         closedir(dir);
     }
 
     std::sort(m_song_tiles.begin(),m_song_tiles.end(), songtile_less_than_key());
 
+    // Folders are told apart by their colors, and songs have that of their folder
+    const vector<string> names = FolderNames(m_current_path, m_my_music);
+    const vector<int> colors = TileIcons::FolderColors(names);
+    const int own = FolderColor();
+    for (SongTile &t : m_song_tiles) {
+        const string name = t.GetPath().substr(t.GetPath().find_last_of('/') + 1);
+        const auto found = lower_bound(names.begin(), names.end(), name);
+        t.SetColor(!t.IsDir() ? own : found != names.end() && *found == name ? colors[found - names.begin()]
+                                                                             : TileIcons::NoColor);
+    }
+
     if (IsHome() && !m_my_music.empty() && m_my_music != m_base_path)
+    {
         m_song_tiles.insert(m_song_tiles.begin(), SongTile(0, 0, m_my_music, "My Music", true, graphics));
+        m_song_tiles[0].SetMyMusic();
+    }
 
     // Not a file, so it has no path
     if (IsHome())
+    {
         m_song_tiles.insert(m_song_tiles.begin(), SongTile(0, 0, "", "Free Play", true, graphics));
+        m_song_tiles[0].SetAction(SongTile::FreePlay);
+    }
+
+    if (m_current_path == m_my_music) {
+        SongTile add(0, 0, "", "Add music", true, graphics), uploads(0, 0, "", "Uploads", true, graphics);
+        add.SetAction(SongTile::AddMusic);
+        uploads.SetAction(SongTile::ShowUploads);
+        m_song_tiles.insert(m_song_tiles.begin(), uploads);
+        m_song_tiles.insert(m_song_tiles.begin(), add);
+    }
 
     //Assign coordinates for the first time
     Resize();
@@ -329,10 +391,25 @@ void SongLibState::Update() {
         return;
     }
 
+    const vector<string> chosen = FilePicker::Take();
+    for (const string &path : chosen)
+        MyMusic::QueueDrop(path);
+    if (!chosen.empty()) {
+        ImportDrops();
+        return;
+    }
+
+    if (UpdatePanels())
+        return;
+
     PlaySample(static_cast<microseconds_t>(GetDeltaMicroseconds()));
     LoadNextDuration();
 
     SheetMusic::TakeMessage(m_message);
+    bool scores_added = false;
+    ScoreImport::TakeMessage(m_message, scores_added);
+    if (scores_added && IsInside(m_current_path, m_my_music))
+        UpdateSongTiles();
     const bool sheets = SheetMusic::Available();
     for (SongTile &tile : m_song_tiles)
         tile.SetSheet(sheets);
@@ -457,6 +534,28 @@ void SongLibState::Update() {
     for(std::vector<SongTile>::size_type i = 0; i < m_song_tiles.size(); i++) {
         if(m_song_tiles[i].IsVisible() && m_song_tiles[i].WholeTile().hit) {
 
+            if (m_song_tiles[i].HasOutside() && m_song_tiles[i].ButtonOutside().hit) {
+                m_message = SheetMusic::Open(m_song_tiles[i].GetPath()) ? "Opened in the file manager"
+                                                                        : "The file manager couldn't be opened";
+                return;
+            }
+
+            if (m_song_tiles[i].ButtonRename().hit) {
+                StopSample();
+                m_rename.Open(m_song_tiles[i].GetPath());
+                return;
+            }
+
+            if (m_song_tiles[i].GetAction() == SongTile::AddMusic) {
+                AddMusic();
+                return;
+            }
+
+            if (m_song_tiles[i].GetAction() == SongTile::ShowUploads) {
+                ChangeState(new UploadsState(m_state));
+                return;
+            }
+
             if (m_song_tiles[i].GetPath().empty()) {
                 ChangeState(new FreePlayState(m_state));
                 return;
@@ -517,8 +616,27 @@ void SongLibState::GoUpDirectory() {
     OpenFolder(top ? m_base_path : m_current_path.substr(0, m_current_path.find_last_of('/')));
 }
 
+// Of one thing that was dropped, without the scores in it. Each of those is told by itself.
+static void TellUploads(const string &path, const MyMusic::Result &r, const string &music) {
+    const string name = path.substr(path.find_last_of('/') + 1);
+    const int count = r.added + r.already_there + r.failed;
+    if (count == 0 && !r.scores.empty())
+        return;
+
+    MyMusic::Result counts;
+    counts.Join(r);
+    const Uploads::Status status = r.added > 0 ? Uploads::Added : r.already_there > 0 ? Uploads::AlreadyThere : Uploads::Failed;
+    if (MyMusic::IsDirectory(path)) {
+        const string folder = music + "/" + name;
+        Uploads::Add(name, status, counts.Message(), MyMusic::IsDirectory(folder) ? vector<string>(1, folder) : vector<string>());
+    }
+    else
+        Uploads::Add(name, status, status == Uploads::Failed ? "It isn't a song, score or photo that can be used." : "", r.songs);
+}
+
 void SongLibState::ImportDrops() {
     const vector<string> drops = MyMusic::TakeDrops();
+    m_rename.Close();
 
     if (m_my_music.empty()) {
         m_message = "The music folder can't be used";
@@ -526,14 +644,86 @@ void SongLibState::ImportDrops() {
     }
 
     MyMusic::Result result;
-    for (size_t i = 0; i < drops.size(); i++)
-        MyMusic::Import(drops[i], m_my_music, result);
+    for (size_t i = 0; i < drops.size(); i++) {
+        MyMusic::Result one;
+        MyMusic::Import(drops[i], m_my_music, one);
+        TellUploads(drops[i], one, m_my_music);
+        result.Join(one);
+        result.scores.insert(result.scores.end(), one.scores.begin(), one.scores.end());
+    }
 
     // Show what was added
-    if (result.added > 0)
+    if (result.added > 0 || !result.scores.empty())
         OpenFolder(m_my_music);
 
-    m_message = result.Message();
+    // The scores take a while, and tell how it went when they're done
+    const bool photos = any_of(result.scores.begin(), result.scores.end(), [](const MyMusic::Score &s) { return s.photo; });
+    if (result.scores.empty())
+        m_message = result.Message();
+    else if (m_missing.IsOpen() && m_missing.IsForDropped()) {
+        m_missing.dropped.Join(result);
+        m_missing.dropped.scores.insert(m_missing.dropped.scores.end(), result.scores.begin(), result.scores.end());
+    }
+    else if (MissingPanel::IsNeeded(photos))
+        m_missing.Open(result);
+    else
+        ScoreImport::Start(result);
+}
+
+// Those that are missing are told first
+void SongLibState::AddMusic() {
+    StopSample();
+    if (MissingPanel::IsNeeded(true))
+        m_missing.Open();
+    else
+        ChooseFiles();
+}
+
+void SongLibState::ChooseFiles() {
+    const char *home = getenv("HOME");
+    m_message = FilePicker::Start(home ? home : "/") ? "Choose files in the other window, or drop some onto this one"
+                                                     : "Drop files onto this window, as there's no zenity or kdialog to choose them";
+}
+
+// Whether one of them covers the library
+bool SongLibState::UpdatePanels() {
+    MouseInfo mouse = Mouse();
+    if (m_skip_next_mouse_up && (m_missing.IsOpen() || m_rename.IsOpen())) {
+        mouse.released.left = false;
+        m_skip_next_mouse_up = false;
+    }
+
+    if (m_rename.IsOpen()) {
+        if (m_rename.Update(mouse, IsKeyPressed(KeyEnter), IsKeyPressed(KeyEscape), GetStateWidth(), GetStateHeight()))
+            Renamed(m_rename.From(), m_rename.To());
+        return true;
+    }
+
+    if (!m_missing.IsOpen())
+        return false;
+
+    m_home_button.Update(mouse);
+    MissingPanel::Answer answer = m_missing.Update(mouse, GetStateWidth(), GetStateHeight());
+    if (IsKeyPressed(KeyEscape) || IsKeyPressed(KeyHome) || m_home_button.Hit())
+        answer = MissingPanel::Cancel;
+    if (answer == MissingPanel::None)
+        return true;
+
+    m_missing.Close();
+    // What was dropped is kept in the uploads, whether or not it can be added
+    if (m_missing.IsForDropped())
+        ScoreImport::Start(m_missing.dropped);
+    else if (answer == MissingPanel::Continue)
+        ChooseFiles();
+    return true;
+}
+
+void SongLibState::Renamed(const string &from, const string &to) {
+    const string before = FileSelector::TrimFilename(from), after = FileSelector::TrimFilename(to);
+    if (m_state.midi && m_state.song_title == before && !MyMusic::IsDirectory(to))
+        m_state.song_title = after;
+    UpdateSongTiles();
+    m_message = from == to ? "" : "Renamed to " + MyMusic::NameOf(to);
 }
 
 Midi *SongLibState::ReadSong(const string &path) {
@@ -611,6 +801,16 @@ void SongLibState::PlaySong(const string &path) {
 
 void SongLibState::Draw(Renderer &renderer) const {
 
+    if (m_missing.IsOpen() || m_rename.IsOpen()) {
+        Header::DrawLogo(renderer, GetTexture(TitleLogo, true));
+        m_home_button.Draw(renderer);
+        if (m_rename.IsOpen())
+            m_rename.Draw(renderer, GetStateWidth(), GetStateHeight());
+        else
+            m_missing.Draw(renderer, GetStateWidth(), GetStateHeight());
+        return;
+    }
+
     if (m_profile.IsOpen()) {
         m_profile.DrawList(renderer);
         m_home_button.Draw(renderer);
@@ -656,10 +856,10 @@ void SongLibState::Draw(Renderer &renderer) const {
                        renderer, true, fits ? message_size : 14);
     message << m_message;
 
-    if (m_song_tiles.empty()) {
-        const bool mine = IsInside(m_current_path, m_my_music);
+    const bool mine = IsInside(m_current_path, m_my_music);
+    if (m_song_tiles.size() <= (m_current_path == m_my_music ? 2u : 0u)) {
         TextWriter empty(GetStateWidth() / 2, GetStateHeight() / 2 - 20, renderer, true, Layout::ButtonFontSize);
-        empty << (mine ? "Drop MIDI files or folders onto this window to add them." : "There are no songs here.");
+        empty << (mine ? "Drop MIDI files, scores or folders onto this window to add them." : "There are no songs here.");
 
         if (mine) {
             TextWriter where(GetStateWidth() / 2, GetStateHeight() / 2 + 10, renderer, true, 14);

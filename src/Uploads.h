@@ -1,0 +1,53 @@
+// -*- mode: c++; coding: utf-8 -*-
+
+// Linthesia
+
+// See COPYING for license information
+
+#ifndef __UPLOADS_H
+#define __UPLOADS_H
+
+#include <ctime>
+#include <string>
+#include <vector>
+
+// What was added to My Music, how that went and what became of it.
+// Kept in a file, for all profiles. Any thread can use it.
+namespace Uploads {
+
+  enum Status { Waiting, Working, Added, AlreadyThere, Check, Failed, Missing, Interrupted };
+
+  struct Entry {
+    std::string id, source, note;
+    time_t when = 0;
+    Status status = Waiting;
+    // In My Music, relative to it. Songs, or one folder.
+    std::vector<std::string> songs;
+
+    bool Active() const { return status == Waiting || status == Working; }
+  };
+
+  const char *Name(Status status);
+
+  // Returns its id
+  std::string Add(const std::string &source, Status status, const std::string &note = "",
+                  const std::vector<std::string> &paths = std::vector<std::string>());
+
+  // Paths are whole ones
+  void Update(const std::string &id, Status status, const std::string &note = "",
+              const std::vector<std::string> &paths = std::vector<std::string>());
+
+  // The newest first. Those of a game that ended are interrupted.
+  std::vector<Entry> List();
+
+  // Changes whenever something does
+  unsigned Version();
+
+  // A song, or a folder and what is in it. Whole paths.
+  void Renamed(const std::string &from, const std::string &to);
+
+  // Forgets all but the active ones. The songs stay.
+  void Clear();
+};
+
+#endif // __UPLOADS_H

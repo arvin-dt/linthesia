@@ -6,6 +6,7 @@
 #include "TileIcons.h"
 #include "Renderer.h"
 #include "Tga.h"
+#include "TextWriter.h"
 
 SongTile::SongTile(int x, int y, string path, string title, bool dir, Tga *frame_graphics) :
   m_x(x),
@@ -19,11 +20,17 @@ SongTile::SongTile(int x, int y, string path, string title, bool dir, Tga *frame
   whole_tile = ButtonState(0, 0, SongTileWidth, SongTileHeight);
   button_play = ButtonState(SongTileWidth - 18 - 60, 26, 60, 28);
   button_sample = ButtonState(button_play.x - 6 - 60, 26, 60, 28);
+  button_rename = ButtonState(button_play.x, 57, 60, 17);
+  button_outside = ButtonState(button_play.x + 26, 22, 34, 28);
   button_sheet = ButtonState(button_sample.x - 6 - 30, 26, 30, 28);
 }
 
 void SongTile::Update(const MouseInfo &translated_mouse) {
   whole_tile.Update(translated_mouse);
+  if (HasOutside())
+    button_outside.Update(translated_mouse);
+  if (m_rename)
+    button_rename.Update(translated_mouse);
   if (!m_dir) {
     button_sample.Update(translated_mouse);
     button_play.Update(translated_mouse);
@@ -42,14 +49,16 @@ void SongTile::Draw(Renderer &renderer, bool sample_playing) const {
   renderer.DrawTga(m_frame_graphics, 0, 0);
 
   // Free Play has no path
-  if (m_dir && !m_path.empty())
-    TileIcons::DrawFolder(renderer, 20, 23);
+  if (m_my_music)
+    TileIcons::DrawMyMusic(renderer, 20, 23);
+  else if (m_dir && !m_path.empty())
+    TileIcons::DrawFolder(renderer, 20, 23, m_color);
   else
-    TileIcons::DrawNote(renderer, 20, 23);
+    TileIcons::DrawNote(renderer, 20, 23, m_color);
 
   // Folders have no duration nor sample, so their names get all the space
   const int DurationWidth = 60;
-  const int right = m_dir ? SongTileWidth - 20 : (m_sheet ? button_sheet : button_sample).x - 12;
+  const int right = HasOutside() ? button_outside.x - 12 : m_dir ? SongTileWidth - 20 : (m_sheet ? button_sheet : button_sample).x - 12;
   TileIcons::DrawName(renderer, 72, 40, right - 72 - (m_dir ? 0 : DurationWidth), m_name);
   TileIcons::DrawTextRight(renderer, right, 40, m_duration);
 
@@ -60,6 +69,17 @@ void SongTile::Draw(Renderer &renderer, bool sample_playing) const {
       Layout::DrawButtonBox(renderer, button_sheet);
       TileIcons::DrawSheet(renderer, button_sheet.x + 8, button_sheet.y + 5);
     }
+  }
+
+  if (HasOutside()) {
+    Layout::DrawButtonBox(renderer, button_outside);
+    TileIcons::DrawOpenOutside(renderer, button_outside.x + 8, button_outside.y + 6);
+  }
+
+  if (m_rename) {
+    Layout::DrawButtonBox(renderer, button_rename);
+    TextWriter rename(button_rename.x + button_rename.w / 2, button_rename.y + 3, renderer, true, 10);
+    rename << "Rename";
   }
 
   renderer.ResetOffset();

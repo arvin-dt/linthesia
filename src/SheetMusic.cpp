@@ -15,6 +15,7 @@
 #include <cstdlib>
 #include <mutex>
 #include <poll.h>
+#include <sys/prctl.h>
 #include <sys/wait.h>
 #include <thread>
 #include <unistd.h>
@@ -41,7 +42,11 @@ namespace SheetMusic {
     return *state;
   }
 
-  static void OwnGroup(gpointer) { setpgid(0, 0); }
+  // It ends with the thread that waits for it, and so with the game
+  static void OwnGroup(gpointer) {
+    setpgid(0, 0);
+    prctl(PR_SET_PDEATHSIG, SIGKILL);
+  }
 
   bool Run(const vector<string> &command, int timeout, string *output) {
     vector<gchar *> args;
@@ -165,6 +170,12 @@ namespace SheetMusic {
     State().program = "";
   }
 
+  bool IsMissing() {
+    const char *chosen = getenv("LINTHESIA_MUSESCORE");
+    lock_guard<mutex> guard(State().lock);
+    return (!chosen || *chosen) && State().searched && !State().searching && State().program.empty();
+  }
+
   bool IsSearching() {
     lock_guard<mutex> guard(State().lock);
     return State().searching;
@@ -285,7 +296,7 @@ namespace SheetMusic {
   }
 
   // Not waited for: it may go on for as long as the file is shown
-  static bool Open(const string &path) {
+  bool Open(const string &path) {
     string program = "xdg-open", file = path;
     gchar *args[] = { &program[0], &file[0], 0 };
     const GSpawnFlags flags = static_cast<GSpawnFlags>(G_SPAWN_SEARCH_PATH | G_SPAWN_STDOUT_TO_DEV_NULL |

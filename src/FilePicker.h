@@ -1,0 +1,25 @@
+// -*- mode: c++; coding: utf-8 -*-
+
+// Linthesia
+
+// See COPYING for license information
+
+#ifndef __FILE_PICKER_H
+#define __FILE_PICKER_H
+
+#include <string>
+#include <vector>
+
+// A window of the desktop to choose files in, shown by zenity or kdialog.
+// LINTHESIA_PICKER can name another program, which prints their paths.
+namespace FilePicker {
+
+  // False if there's no program for it. Only one at a time is shown.
+  bool Start(const std::string &folder);
+  bool IsOpen();
+
+  // What was chosen, once
+  std::vector<std::string> Take();
+};
+
+#endif // __FILE_PICKER_H

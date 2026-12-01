@@ -829,6 +829,11 @@ void FreePlayState::Practice() {
   ChangeState(new TitleState(m_state));
 }
 
+void FreePlayState::Renamed(const string &from, const string &to) {
+  if (s_saved_path == from || s_saved_path.compare(0, from.size() + 1, from + "/") == 0)
+    s_saved_path = to + s_saved_path.substr(from.size());
+}
+
 void FreePlayState::UpdateShownNotes() {
   m_shown.clear();
   for (const TapeNote &n : s_tape.Notes()) {

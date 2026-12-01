@@ -8,6 +8,7 @@
 #include "SongLibState.h"
 #include "Header.h"
 #include "MyMusic.h"
+#include "PhotoScan.h"
 #include "Renderer.h"
 #include "SheetMusic.h"
 #include "TextWriter.h"
@@ -18,7 +19,7 @@
 
 using namespace std;
 
-// Without a text, it's what is known about MuseScore
+// Without a text, it's what is known about MuseScore, or homr
 struct HelpEntry {
   const char *name, *text;
 };
@@ -36,8 +37,8 @@ static const vector<HelpTopic> &Topics() {
                         "for that song or, if it's new, for each hand the last time." },
       { "Choose devices", "Pick where sound goes (output) and what you play on (input), and the size of your keyboard. "
                           "Play sample and Test keys let you try them." },
-      { "No piano?", "Choose \"Linthesia Keyboard\" as the input to play with the computer's keyboard. "
-                     "The Q and number rows are the keys of a piano." },
+      { "No piano?", "Without one, songs play automatically, and what you chose is kept for when it's connected. "
+                     "Learn and You Play need a piano: the computer's keyboard, the mouse and touch are for Free Play." },
       { "Choose tracks", "Decide who plays each track, or hand, then press Play Song." },
       { "Play", "Press each key when its note reaches the keyboard. Afterwards you see your grade, "
                 "your timing and the wrong notes." },
@@ -45,16 +46,18 @@ static const vector<HelpTopic> &Topics() {
 
     { "Tracks", {
       { "You Play", "You play this track, and the song doesn't wait for you." },
-      { "Learning", "The song waits until you press the right keys. It needs an input device." },
+      { "Learning", "The song waits until you press the right keys. It needs a piano." },
       { "Automatic", "The game plays the track and shows its notes. Hidden tracks are heard, but not shown." },
       { "Silently", "You Play and Learning can leave out the sound of the notes you press." },
       { "At first", "Songs open with the tracks you last chose for them. A new song uses what you last chose for each hand. "
-                    "If that leaves you nothing to play, the hands (or the only track) are Learning if there's an input "
-                    "device, and automatic if not. Other tracks are automatic, and drums are hidden." },
-      { "No input", "If a track is Learning but there's no input device, Play stays in the library and tells you." },
+                    "If that leaves you nothing to play, the hands (or the only track) are Learning if there's a "
+                    "piano, and automatic if not. Other tracks are automatic, and drums are hidden." },
+      { "No piano", "Learn and You Play tracks are played automatically, just for that time. Midi Through doesn't count as one either." },
       { "One hand", "Set the hand to practice to Learning, and leave the other one automatic." },
       { "Split hands", "On a piano track with both hands, makes a track for each. The arrows move the lowest note of the "
                        "right hand, and Join undoes it. Kept for the song once you play it. A note beyond the split goes to the other hand." },
+      { "While playing", "The buttons at the bottom right change it at once: Learn, You Play or Auto, and which hand is yours. So do some keys: press ? to see them. "
+                         "The score starts again, and what you played until then counts by itself. Auto isn't kept for the next time." },
       { "Retry", "When it's on for a track, a bar with missed notes is repeated." },
       { "All tracks", "The buttons at the top set every track at once." } } },
 
@@ -99,17 +102,23 @@ static const vector<HelpTopic> &Topics() {
     { "Library", {
       { "Drills", "Scales, arpeggios, chords, progressions and five finger exercises, in every key." },
       { "Learning", "Songs sorted from first steps to harder ones." },
-      { "My Music", "Drop MIDI files or folders onto the window to add your own songs." },
+      { "My Music", "Add music, its first tile, opens a window to choose files. Or drop files or folders onto the game. With MuseScore 4 "
+                   "also scores: MusicXML (musicxml, mxl, xml) and its own (mscz, mscx). They become songs, with a track for each staff. And photos of sheet music: see Photos." },
+      { "Uploads", "In My Music: what was added and when, how it went, and what to check. Open goes to the song, and Folder to "
+                   "where it is. It's kept, and goes on while you play. Clear list forgets it, but not the songs." },
+      { "Rename", "Below Play, in My Music, for your songs and folders. The score of a song, its sections, progress and place "
+                  "in Uploads stay with it. Sheet music PDFs keep the old name." },
       { "Your drills", "Songs in a folder called Drills count as drills. A folder inside of it names their type." },
       { "Sheet music", "The page beside a song's Sample makes a PDF of it. See Sheet. "
                        "Songs that were played freely may have the wrong rhythm or key." },
+      { "On the disk", "The arrow on a folder shows it in the file manager of the desktop." },
       { "Moving around", "Back, at the bottom left, leads to the folder above, and the house (or the Home key) to the top." } } },
 
     { "Sheet", {
       { "MuseScore", "" },
       { "Optional", "Sheet music is written by MuseScore 4, a free program of its own. The rest of the game doesn't need it. "
                     "Without it, the buttons for sheet music are hidden." },
-      { "Install it", "On Ubuntu: sudo snap install musescore. Or from musescore.org. Opening this page looks for it again." },
+      { "Install it", "On Ubuntu: make sheet-music, in the folder of the source, or: sudo snap install musescore. Or from musescore.org. Opening this page looks for it again." },
       { "Not with apt", "Ubuntu's own packages are versions 2 and 3, which are too old." },
       { "AppImage", "Start the game with LINTHESIA_MUSESCORE set to the whole path of the file, which has to be executable." },
       { "While playing", "F7, or Sheet at the top, shows it above the falling notes, then instead of them, then not at all. "
@@ -119,6 +128,26 @@ static const vector<HelpTopic> &Topics() {
       { "Select", "Paused, drag along the measures to practice only those: a section, like on the progress bar, "
                   "but exact in any meter. Right click, F5 or Whole song ends it." },
       { "PDF files", "The page beside a song in the library, and Sheet music in Free Play, make them in My Music, Sheet Music." } } },
+
+    { "Photos", {
+      { "homr", "" },
+      { "Optional", "Photos and scans of printed sheet music are read by homr, a free program of its own, and become songs with "
+                    "MuseScore 4. The rest of the game needs neither. Everything stays on this computer." },
+      { "Install it", "In the folder of the source: make photos (about 700 MB, with MuseScore if it's missing). "
+                      "Add music, in My Music, has the command and a button to copy it. Without the source, in this order:" },
+      { "1. uv", "sudo snap install astral-uv --classic" },
+      { "2. homr", "uv tool install --python 3.12 'homr[cpu] @ git+https://github.com/liebharc/homr@" HOMR_COMMIT "'" },
+      { "3. Its models", "~/.local/bin/homr --init" },
+      { "Use it", "Drop photos (jpg or png), or a folder with only photos, onto the window. Each takes half a minute or more, "
+                  "one after the other, with 2 GB of memory. You can play meanwhile, and see how it goes in Uploads. Closing the game stops it." },
+      { "Several pages", "Photos called name-1, name-2 and so on, added together, become one song. So do two pages side by side in one photo." },
+      { "Good photos", "All of the page, flat and sharp, filling the picture, upright, at least 800 pixels wide. "
+                       "Pencil is fine beside the notes, but not on them." },
+      { "Check", "Nothing is read perfectly. When it's done you're told which bars have the wrong length, or an octave mark "
+                 "that may not be there. Uploads keeps it. Wrong notes aren't noticed." },
+      { "Correct", "Beside each song in My Music is its score (musicxml). Open it in MuseScore, correct and save it, "
+                   "and drop it onto the window. It's added as another song." },
+      { "Other place", "Start the game with LINTHESIA_HOMR set to the whole path of homr, or to nothing to never use it." } } },
 
     { "Progress", {
       { "Profiles", "The button with your name, at the top right. Each profile has its own progress, "
@@ -143,12 +172,17 @@ static const vector<HelpTopic> &Topics() {
 
     { "Keys", {
       { "Space", "Pause, while playing. In Free Play, pause or resume the recording, or play the tape." },
+      { "Shift+Space", "While playing, starts the section again or, without one, the song. That's a new attempt." },
       { "Left, Right", "Slower or faster, while playing. In Free Play, the metronome. In lists, they turn the page." },
-      { "Up, Down", "Show less or more of the song at once. Paused, they scroll the sheet music if it's shown." },
+      { "Up, Down", "Zoom, also beside the octave while playing: show less or more of the song at once. Paused, they scroll the sheet music if it's shown." },
       { "Page Up, Down", "Go back or forward 5 seconds." },
       { "F2, F3", "Start or end a section at the bar being played. In Free Play, move the split a key down or up." },
       { "F4, F5", "Repeat the section or play it once, and go back to the whole song." },
       { "F7", "Show the sheet music above the falling notes, instead of them, or not at all." },
+      { "? or F1", "Shows these keys while playing, and pauses the song. So does Keys, at the bottom left." },
+      { "L, K, A", "Learn, You Play or Auto, while playing. F8 goes through them." },
+      { "Z, X, C", "The left hand, both or the right one is yours, while playing. F9 goes through them." },
+      { "M", "Remember the section, or not." },
       { "Enter", "Start the section again. In Free Play, start or end recording." },
       { ", and .", "Move what you play an octave down or up." },
       { "- and +", "Quieter or louder. If you play on the computer's keyboard they're notes, so use Ctrl or the keypad." },
@@ -253,7 +287,9 @@ void HelpState::Draw(Renderer &renderer) const {
     int height = 0;
     texts.clear();
     for (size_t i = 0; i < entries.size(); ++i) {
-      texts.push_back(Wrap(*entries[i].text ? entries[i].text : SheetMusic::Status(), size, GetStateWidth() - left - text_x));
+      const string text = *entries[i].text ? entries[i].text :
+                          string(entries[i].name) == "homr" ? PhotoScan::Status() : SheetMusic::Status();
+      texts.push_back(Wrap(text, size, GetStateWidth() - left - text_x));
       height += static_cast<int>(texts.back().size()) * line + gap;
     }
 

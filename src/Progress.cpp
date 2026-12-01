@@ -337,6 +337,14 @@ namespace Progress {
     return false;
   }
 
+  void RenameSong(const string &song_id, const string &from, const string &to) {
+    if (!db)
+      return;
+    Statement s("UPDATE attempts SET song_title = ? WHERE song_id = ? AND song_title = ?");
+    s << to << song_id << from;
+    s.Done();
+  }
+
   string DrillType(const string &path) {
     vector<string> folders;
     istringstream in(path.substr(0, path.find_last_of('/') + 1));

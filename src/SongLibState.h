@@ -14,6 +14,7 @@
 #include "FullscreenButton.h"
 #include "CompatibleSystem.h"
 #include "FileSelector.h"
+#include "LibraryPanels.h"
 #include "MenuLayout.h"
 #include <sqlite3.h>
 
@@ -43,7 +44,7 @@ protected:
     virtual void Update();
     virtual void Resize();
     virtual void Draw(Renderer &renderer) const;
-    virtual void Finish() { StopSample(); }
+    virtual void Finish() { StopSample(); m_rename.Close(); }
 
 private:
 
@@ -73,7 +74,15 @@ private:
     void GoHome();
     void OpenFolder(const std::string &path);
     void ImportDrops();
+    void AddMusic();
+    void ChooseFiles();
+    bool UpdatePanels();
+    void Renamed(const std::string &from, const std::string &to);
+
+    MissingPanel m_missing;
+    RenamePanel m_rename;
     bool IsHome() const;
+    int FolderColor() const;
 
     // Where we are, as shown to the user. Empty at home.
     std::string PathTitle() const;

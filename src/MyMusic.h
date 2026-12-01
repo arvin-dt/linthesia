@@ -18,20 +18,73 @@ namespace MyMusic {
   std::string Path();
 
   bool IsMidiName(const std::string &filename);
+  // Written music, which MuseScore can make a song of
+  bool IsScoreName(const std::string &filename);
+  // Photos or scans of sheet music, which homr can read
+  bool IsPhotoName(const std::string &filename);
   bool IsDirectory(const std::string &path);
+
+  struct Score {
+    std::string source, folder;
+    bool photo = false;
+
+    // Of photos: those of the other pages, and what it's called then
+    std::vector<std::string> pages;
+    std::string name;
+
+    // Its entry in the uploads
+    std::string upload;
+  };
 
   struct Result {
     int added = 0;
     int already_there = 0;
     int failed = 0;       // not MIDI, or couldn't be copied
+    int need_musescore = 0;  // scores, without it
+    int need_homr = 0;       // photos, without it
+    int unreadable = 0;      // photos
     bool limited = false; // the folder was too big
+
+    // What to check in songs made from photos
+    std::vector<std::string> checks;
+
+    // What was added, or was there before
+    std::vector<std::string> songs;
+
+    // Left to be converted (see ScoreImport), into their folders
+    std::vector<Score> scores;
+
+    // All but the scores
+    void Join(const Result &other);
 
     std::string Message() const;
   };
 
   // Copies a file, or the MIDI files inside of a folder, into destination.
+  // Scores are only listed in the result.
   // Never replaces anything, and doesn't follow links to folders.
   void Import(const std::string &source, const std::string &destination, Result &result);
+
+  // Adds a song by that name, with a number if there's another one
+  // Where it is then, or was before. Empty if it can't be added.
+  std::string Add(const std::string &midi, const std::string &name, const std::string &folder, Result &result);
+
+  // Regular files that look like it, and aren't too big
+  bool ReadMidi(const std::string &path, std::string &data);
+  bool ReadScore(const std::string &path, std::string &data);
+  bool ReadPhoto(const std::string &path, std::string &data);
+
+  // Photos called "name-1", "name-2" and so on are the pages of one song
+  void JoinPages(std::vector<Score> &scores);
+
+  // Whether a song or folder is one of the user's, that can have another name
+  bool CanRename(const std::string &path);
+
+  // Without the extension
+  std::string NameOf(const std::string &path);
+
+  // The scores of a song get the name too. Says why if it can't be done.
+  std::string Rename(const std::string &path, const std::string &name, std::string &new_path);
 
   // Files dropped on the window, waiting to be imported
   void QueueDrop(const std::string &path);

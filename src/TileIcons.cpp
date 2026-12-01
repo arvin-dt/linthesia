@@ -42,19 +42,84 @@ namespace TileIcons {
     renderer.DrawPolygon(p);
   }
 
-  // Both are about 36 x 32
-  void DrawFolder(Renderer &renderer, int x, int y) {
-    renderer.SetColor(Shade(0x98));
+  // Readable on light and dark. The same in every tint, to be recognized.
+  static const int Colors[ColorCount][3] = {
+    { 0x4F, 0x8F, 0xE0 }, { 0xE0, 0x62, 0x62 }, { 0x55, 0xB0, 0x6A }, { 0xA8, 0x74, 0xD8 },
+    { 0x35, 0xB0, 0xB8 }, { 0xE0, 0x80, 0x3C }, { 0xDB, 0x6A, 0xA8 }, { 0x9A, 0xAE, 0x3A },
+    { 0x6C, 0x78, 0xDC }, { 0xB0, 0x80, 0x5A }, { 0x3F, 0x9C, 0x8C }, { 0x8C, 0x98, 0xA8 }
+  };
+  static const int Gold[3] = { 0xF0, 0xB4, 0x2C };
+
+  static const int *ColorOf(int color) {
+    return color == MyMusicColor ? Gold : color >= 0 && color < ColorCount ? Colors[color] : 0;
+  }
+
+  static void SetColor(Renderer &renderer, const int *c, int percent) {
+    if (Appearance::IsLight())
+      percent = percent * 88 / 100;
+    renderer.SetColor(Renderer::ToColor(c[0] * percent / 100, c[1] * percent / 100, c[2] * percent / 100));
+  }
+
+  vector<int> FolderColors(const vector<string> &names) {
+    static const char *Known[] = { "Drills", "Favorites", "Game_Themes", "Hannon", "Keyboard_Classics", "Learning", "Popular" };
+    const int KnownCount = sizeof(Known) / sizeof(Known[0]);
+
+    vector<int> colors(names.size(), NoColor);
+    vector<bool> used(ColorCount, false);
+    for (size_t i = 0; i < names.size(); ++i)
+      for (int k = 0; k < KnownCount; ++k)
+        if (names[i] == Known[k]) {
+          colors[i] = k;
+          used[k] = true;
+        }
+
+    for (size_t i = 0; i < names.size(); ++i) {
+      if (colors[i] != NoColor)
+        continue;
+
+      unsigned hash = 0;
+      for (unsigned char c : names[i])
+        hash = hash * 31 + c;
+      int color = hash % ColorCount;
+      for (int tries = 0; tries < ColorCount && used[color]; ++tries)
+        color = (color + 1) % ColorCount;
+      colors[i] = color;
+      used[color] = true;
+    }
+    return colors;
+  }
+
+  // These are about 36 x 32
+  static void Folder(Renderer &renderer, int x, int y, const int *color) {
+    if (color) SetColor(renderer, color, 72);
+    else renderer.SetColor(Shade(0x98));
     Quad(renderer, x, y + 2, x + 12, y + 2, x + 16, y + 7, x, y + 7);
     renderer.DrawQuad(x, y + 6, 36, 24);
 
-    renderer.SetColor(Shade(0xD0));
+    if (color) SetColor(renderer, color, 100);
+    else renderer.SetColor(Shade(0xD0));
     renderer.DrawQuad(x, y + 11, 36, 19);
     renderer.SetColor(White);
   }
 
-  void DrawNote(Renderer &renderer, int x, int y) {
-    renderer.SetColor(Shade(0xD0));
+  void DrawFolder(Renderer &renderer, int x, int y, int color) {
+    Folder(renderer, x, y, ColorOf(color));
+  }
+
+  void DrawMyMusic(Renderer &renderer, int x, int y) {
+    Folder(renderer, x, y, Gold);
+    renderer.SetColor(Renderer::ToColor(0x3A, 0x28, 0x06));
+    Ellipse(renderer, x + 13, y + 25.5f, 3.4f, 2.5f, -0.4f);
+    Ellipse(renderer, x + 23, y + 24, 3.4f, 2.5f, -0.4f);
+    Quad(renderer, x + 14.8f, y + 14, x + 16.3f, y + 14, x + 16.3f, y + 25, x + 14.8f, y + 25);
+    Quad(renderer, x + 24.8f, y + 12.5f, x + 26.3f, y + 12.5f, x + 26.3f, y + 23.5f, x + 24.8f, y + 23.5f);
+    Quad(renderer, x + 14.8f, y + 14, x + 26.3f, y + 12.5f, x + 26.3f, y + 15.8f, x + 14.8f, y + 17.3f);
+    renderer.SetColor(White);
+  }
+
+  void DrawNote(Renderer &renderer, int x, int y, int color) {
+    if (const int *c = ColorOf(color)) SetColor(renderer, c, 100);
+    else renderer.SetColor(Shade(0xD0));
     Ellipse(renderer, x + 8, y + 26, 6.5f, 4.8f, -0.4f);
     Ellipse(renderer, x + 26, y + 23, 6.5f, 4.8f, -0.4f);
 
@@ -83,6 +148,20 @@ namespace TileIcons {
     const float length = hypot(x2 - x1, y2 - y1);
     const float dx = (y1 - y2) / length * thickness / 2, dy = (x2 - x1) / length * thickness / 2;
     Quad(renderer, x1 + dx, y1 + dy, x2 + dx, y2 + dy, x2 - dx, y2 - dy, x1 - dx, y1 - dy);
+  }
+
+  void DrawOpenOutside(Renderer &renderer, int x, int y) {
+    renderer.SetColor(Shade(0xD8));
+    Line(renderer, x + 1, y + 3, x + 1, y + 16, 2);
+    Line(renderer, x, y + 15, x + 15, y + 15, 2);
+    Line(renderer, x + 14, y + 16, x + 14, y + 10, 2);
+    Line(renderer, x, y + 4, x + 7, y + 4, 2);
+
+    // Up and out of it
+    Line(renderer, x + 6, y + 11, x + 15.5f, y + 1.5f, 2.2f);
+    Line(renderer, x + 10, y + 1, x + 17, y + 1, 2.2f);
+    Line(renderer, x + 16, y, x + 16, y + 7, 2.2f);
+    renderer.SetColor(White);
   }
 
   // Crossed out, with a gap around the line

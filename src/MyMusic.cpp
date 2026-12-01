@@ -10,11 +10,16 @@
 #include <glib.h>
 
 #include <algorithm>
+#include <cctype>
 #include <climits>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <dirent.h>
 #include <fcntl.h>
+#include <iterator>
+#include <map>
+#include <set>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -48,9 +53,39 @@ namespace MyMusic {
     return extension == ".mid" || extension == ".midi";
   }
 
+  bool IsScoreName(const string &filename) {
+    const size_t dot = filename.find_last_of('.');
+    if (dot == string::npos || dot == 0)
+      return false;
+
+    const string extension = StringLower(filename.substr(dot));
+    return extension == ".musicxml" || extension == ".mxl" || extension == ".xml" ||
+           extension == ".mscz" || extension == ".mscx";
+  }
+
+  bool IsPhotoName(const string &filename) {
+    const size_t dot = filename.find_last_of('.');
+    if (dot == string::npos || dot == 0)
+      return false;
+
+    const string extension = StringLower(filename.substr(dot));
+    return extension == ".jpg" || extension == ".jpeg" || extension == ".png";
+  }
+
   bool IsDirectory(const string &path) {
     struct stat st;
     return stat(path.c_str(), &st) == 0 && S_ISDIR(st.st_mode);
+  }
+
+  void Result::Join(const Result &other) {
+    added += other.added;
+    already_there += other.already_there;
+    failed += other.failed;
+    need_musescore += other.need_musescore;
+    need_homr += other.need_homr;
+    unreadable += other.unreadable;
+    limited = limited || other.limited;
+    checks.insert(checks.end(), other.checks.begin(), other.checks.end());
   }
 
   string Result::Message() const {
@@ -61,8 +96,20 @@ namespace MyMusic {
       text += STRING((text.empty() ? "" : ", ") << already_there << " already there");
     if (failed > 0)
       text += STRING((text.empty() ? "" : ", ") << failed << " not usable");
+    if (need_musescore > 0)
+      text += STRING((text.empty() ? "" : ", ") << need_musescore << (need_musescore == 1 ? " score needs" : " scores need") <<
+                     " MuseScore 4. See Sheet in Help.");
+    if (unreadable > 0)
+      text += STRING((text.empty() ? "" : ", ") << unreadable << (unreadable == 1 ? " photo" : " photos") << " couldn't be read");
+    if (need_homr > 0)
+      text += STRING((text.empty() ? "" : ", ") << need_homr << (need_homr == 1 ? " photo needs" : " photos need") <<
+                     " homr. See Photos in Help.");
+    if (checks.size() == 1)
+      text += ". Check " + checks[0];
+    else if (!checks.empty())
+      text += STRING(". " << checks.size() << " to check, see Uploads in My Music");
     if (text.empty())
-      text = "No MIDI files found";
+      text = "No MIDI files or scores found";
     if (limited)
       text += " (stopped: too many files)";
     return text;
@@ -83,8 +130,7 @@ namespace MyMusic {
     return folder == "/" || path == folder || path.compare(0, folder.size() + 1, folder + "/") == 0;
   }
 
-  // Reads regular files that look like MIDI
-  static bool ReadMidi(const string &path, string &data) {
+  static bool ReadFile(const string &path, string &data) {
     // Not blocking, in case it's a pipe
     const int fd = open(path.c_str(), O_RDONLY | O_NONBLOCK | O_CLOEXEC);
     if (fd < 0)
@@ -100,7 +146,28 @@ namespace MyMusic {
       data.append(buffer, n);
 
     close(fd);
-    return ok && n == 0 && (data.compare(0, 4, "MThd") == 0 || data.compare(0, 4, "RIFF") == 0);
+    return ok && n == 0;
+  }
+
+  bool ReadMidi(const string &path, string &data) {
+    return ReadFile(path, data) && (data.compare(0, 4, "MThd") == 0 || data.compare(0, 4, "RIFF") == 0);
+  }
+
+  bool ReadScore(const string &path, string &data) {
+    if (!ReadFile(path, data))
+      return false;
+
+    // Compressed ones are zip files
+    const string extension = StringLower(path.substr(path.find_last_of('.') + 1));
+    if (extension == "mxl" || extension == "mscz")
+      return data.compare(0, 2, "PK") == 0;
+
+    // Other things are XML files too. Some programs write it as UTF-16.
+    string start = data.substr(0, 8192);
+    start.erase(remove(start.begin(), start.end(), '\0'), start.end());
+    if (extension == "mscx")
+      return start.find("<museScore") != string::npos;
+    return start.find("score-partwise") != string::npos || start.find("score-timewise") != string::npos;
   }
 
   // Fails if path exists, and leaves nothing behind if it can't finish
@@ -125,12 +192,36 @@ namespace MyMusic {
 
   static void ImportFile(const string &source, const string &folder, Result &result) {
     string data;
-    if (!ReadMidi(source, data)) {
+    if (ReadMidi(source, data))
+      Add(data, BaseName(source), folder, result);
+    else
       result.failed++;
-      return;
-    }
+  }
 
-    const string name = BaseName(source);
+  static Score MakeScore(const string &source, const string &folder, bool photo) {
+    Score s;
+    s.source = source;
+    s.folder = folder;
+    s.photo = photo;
+    s.name = NameOf(source);
+    return s;
+  }
+
+  // An XML file that's something else is nobody's score
+  static void ListScore(const string &source, const string &folder, Result &result) {
+    string data;
+    const string extension = StringLower(source.substr(source.find_last_of('.') + 1));
+    if (ReadScore(source, data))
+      result.scores.push_back(MakeScore(source, folder, false));
+    else if (extension != "xml")
+      result.failed++;
+  }
+
+  bool ReadPhoto(const string &path, string &data) {
+    return ReadFile(path, data) && (data.compare(0, 3, "\xff\xd8\xff") == 0 || data.compare(0, 4, "\x89PNG") == 0);
+  }
+
+  string Add(const string &data, const string &name, const string &folder, Result &result) {
     const size_t dot = name.find_last_of('.');
 
     // A different song with the same name gets a number
@@ -143,19 +234,22 @@ namespace MyMusic {
         string existing;
         if (ReadMidi(path, existing) && existing == data) {
           result.already_there++;
-          return;
+          result.songs.push_back(path);
+          return path;
         }
         continue;
       }
 
-      if (g_mkdir_with_parents(folder.c_str(), 0755) == 0 && WriteNew(path, data))
+      if (g_mkdir_with_parents(folder.c_str(), 0755) == 0 && WriteNew(path, data)) {
         result.added++;
-      else
-        result.failed++;
-      return;
+        result.songs.push_back(path);
+        return path;
+      }
+      break;
     }
 
     result.failed++;
+    return "";
   }
 
   static void ImportFolder(const string &source, const string &destination,
@@ -174,7 +268,7 @@ namespace MyMusic {
 
     for (size_t i = 0; i < names.size(); ++i) {
       if (++entries > MaxEntries || depth > MaxDepth ||
-          result.added + result.already_there + result.failed >= MaxFiles) {
+          result.added + result.already_there + result.failed + static_cast<int>(result.scores.size()) >= MaxFiles) {
         result.limited = true;
         return;
       }
@@ -188,6 +282,10 @@ namespace MyMusic {
         ImportFolder(path, destination + "/" + names[i], depth + 1, entries, result);
       else if (IsMidiName(names[i]) && !IsDirectory(path))
         ImportFile(path, destination, result);
+      else if (IsScoreName(names[i]) && !IsDirectory(path))
+        ListScore(path, destination, result);
+      else if (IsPhotoName(names[i]) && !IsDirectory(path))
+        result.scores.push_back(MakeScore(path, destination, true));
     }
   }
 
@@ -201,6 +299,12 @@ namespace MyMusic {
       return;
     }
 
+    // A score that was made here, and then corrected
+    if (IsInside(from, to) && !IsDirectory(from) && IsScoreName(from)) {
+      ListScore(from, from.substr(0, from.find_last_of('/')), result);
+      return;
+    }
+
     if (IsInside(from, to)) {
       result.already_there++;
       return;
@@ -208,12 +312,146 @@ namespace MyMusic {
 
     if (IsDirectory(from)) {
       int entries = 0;
+      const size_t before = result.scores.size();
+      const int songs = result.added + result.already_there + result.failed;
       ImportFolder(from, to + "/" + BaseName(from), 0, entries, result);
+
+      // Beside songs, pictures are something else, such as covers
+      const auto start = result.scores.begin() + before;
+      if (result.added + result.already_there + result.failed > songs ||
+          any_of(start, result.scores.end(), [](const Score &s) { return !s.photo; }))
+        result.scores.erase(remove_if(start, result.scores.end(), [](const Score &s) { return s.photo; }), result.scores.end());
     }
     else if (IsMidiName(source) && IsMidiName(from))
       ImportFile(from, to, result);
+    else if (IsPhotoName(source) && IsPhotoName(from))
+      result.scores.push_back(MakeScore(from, to, true));
+    else if (IsScoreName(source) && IsScoreName(from)) {
+      const size_t before = result.scores.size();
+      const int failed = result.failed;
+      ListScore(from, to, result);
+      // Dropped by itself, so it was meant to be one
+      if (result.scores.size() == before && result.failed == failed)
+        result.failed++;
+    }
     else
       result.failed++;
+  }
+
+  string NameOf(const string &path) {
+    const string name = BaseName(path);
+    const size_t dot = name.find_last_of('.');
+    return dot == string::npos || dot == 0 || IsDirectory(path) ? name : name.substr(0, dot);
+  }
+
+  // The number of the page at the end, or 0. Longer numbers are something else, like dates.
+  static int PageNumber(const string &name, string &title) {
+    size_t digits = name.size();
+    while (digits > 0 && isdigit(static_cast<unsigned char>(name[digits - 1])))
+      --digits;
+    const size_t count = name.size() - digits;
+    if (count < 1 || count > 2 || digits < 2 || name[digits - 1] != '-')
+      return 0;
+    title = name.substr(0, digits - 1);
+    while (title.size() > 1 && title[title.size() - 1] == ' ')
+      title.erase(title.size() - 1);
+    return atoi(name.c_str() + digits);
+  }
+
+  void JoinPages(vector<Score> &scores) {
+    typedef map<int, size_t> Pages;
+    map<pair<string, string>, Pages> songs;
+    for (size_t i = 0; i < scores.size(); ++i) {
+      string title;
+      const int page = scores[i].photo ? PageNumber(scores[i].name, title) : 0;
+      if (page > 0)
+        songs[make_pair(scores[i].folder, title)].insert(make_pair(page, i));
+    }
+
+    set<size_t> joined;
+    for (const auto &song : songs) {
+      // All of them, from the first one on
+      const Pages &pages = song.second;
+      if (pages.size() < 2 || pages.begin()->first != 1 || pages.rbegin()->first != static_cast<int>(pages.size()))
+        continue;
+
+      Score &first = scores[pages.begin()->second];
+      first.name = song.first.second;
+      for (auto p = next(pages.begin()); p != pages.end(); ++p) {
+        first.pages.push_back(scores[p->second].source);
+        joined.insert(p->second);
+      }
+    }
+
+    vector<Score> kept;
+    for (size_t i = 0; i < scores.size(); ++i)
+      if (!joined.count(i))
+        kept.push_back(scores[i]);
+    scores.swap(kept);
+  }
+
+  bool CanRename(const string &path) {
+    const string music = Path();
+    // The game puts things into these
+    return !music.empty() && path != music && path.find("/../") == string::npos && IsInside(path, music) &&
+           path != music + "/Sheet Music" && path != music + "/Recordings";
+  }
+
+  static bool IsThere(const string &path) {
+    struct stat st;
+    return lstat(path.c_str(), &st) == 0;
+  }
+
+  string Rename(const string &path, const string &wanted, string &new_path) {
+    string name = wanted;
+    while (!name.empty() && name[name.size() - 1] == ' ')
+      name.erase(name.size() - 1);
+    name.erase(0, name.find_first_not_of(' '));
+
+    if (name.empty())
+      return "It needs a name.";
+    if (name[0] == '.' || name.find('/') != string::npos)
+      return "It can't begin with a dot, or have a slash in it.";
+    if (name.size() > 200)
+      return "The name is too long.";
+    if (!CanRename(path) || !IsThere(path))
+      return "It isn't there any more.";
+
+    const string folder = path.substr(0, path.find_last_of('/')), old_name = NameOf(path);
+    if (name == old_name) {
+      new_path = path;
+      return "";
+    }
+
+    // The song first, then what belongs to it
+    vector<pair<string, string> > moves;
+    moves.push_back(make_pair(path, folder + "/" + name + BaseName(path).substr(old_name.size())));
+    if (!IsDirectory(path))
+      if (DIR *dir = opendir(folder.c_str())) {
+        while (struct dirent *ent = readdir(dir)) {
+          const string file = ent->d_name, whole = folder + "/" + file;
+          if (IsScoreName(file) && !IsDirectory(whole) && file.substr(0, file.find_last_of('.')) == old_name)
+            moves.push_back(make_pair(whole, folder + "/" + name + file.substr(old_name.size())));
+        }
+        closedir(dir);
+      }
+
+    for (const auto &m : moves)
+      if (IsThere(m.second))
+        return "There's already something with that name.";
+    if (moves[0].second == Path() + "/Sheet Music")
+      return "The game uses that name.";
+
+    for (size_t i = 0; i < moves.size(); ++i)
+      if (rename(moves[i].first.c_str(), moves[i].second.c_str()) != 0) {
+        // All or nothing
+        while (i-- > 0)
+          rename(moves[i].second.c_str(), moves[i].first.c_str());
+        return "It couldn't be renamed.";
+      }
+
+    new_path = moves[0].second;
+    return "";
   }
 
   void QueueDrop(const string &path) {

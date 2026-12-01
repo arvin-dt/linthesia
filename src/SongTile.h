@@ -7,6 +7,7 @@
 
 #include "GameState.h"
 #include "MenuLayout.h"
+#include "TileIcons.h"
 #include <string>
 
 const int SongTileWidth = 510;
@@ -43,6 +44,21 @@ public:
   void SetVisible(const bool visible) {
     m_visible = visible;
   }
+
+  // Those that aren't files
+  enum Action { OpensFile, FreePlay, AddMusic, ShowUploads };
+  void SetAction(Action action) { m_action = action; }
+  Action GetAction() const { return m_action; }
+
+  // Asks for another name, for what is the user's
+  void SetRename(bool rename) { m_rename = rename; }
+  const ButtonState ButtonRename() const { return button_rename; }
+
+  // Of a folder, or the one a song is in. Folders can also be shown by the file manager.
+  void SetColor(int color) { m_color = color; }
+  void SetMyMusic() { m_my_music = true; }
+  bool HasOutside() const { return m_dir && !m_path.empty(); }
+  const ButtonState ButtonOutside() const { return button_outside; }
 
   bool IsDir() const {
       return m_dir;
@@ -117,6 +133,12 @@ private:
   ButtonState button_sheet;
   bool m_sheet = false;
   ButtonState button_play;
+  ButtonState button_rename;
+  bool m_rename = false;
+  ButtonState button_outside;
+  int m_color = TileIcons::NoColor;
+  bool m_my_music = false;
+  Action m_action = OpensFile;
 
 };
 

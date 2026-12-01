@@ -27,6 +27,12 @@ common_flags += [
   '-DGRAPHDIR="@0@"'.format(prefix / graphdir)
 ]
 
+# The version of homr that's known to work, and where make can install it
+common_flags += [
+  '-DHOMR_COMMIT="@0@"'.format(import('fs').read('extra/homr.version').strip()),
+  '-DSOURCE_FOLDER="@0@"'.format(meson.current_source_dir()),
+]
+
 add_project_arguments(common_flags, language: 'cpp')
 
 i18n = import('i18n')

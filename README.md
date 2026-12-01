@@ -29,11 +29,24 @@ The tests are in `tests/`, and only built to be run. They use a temporary folder
 
 ## Sheet music (optional)
 
-With [MuseScore](https://musescore.org) 4 installed, Linthesia can write songs and recordings as sheet music, and show it while you play (F7). Everything else works without it.
+With [MuseScore](https://musescore.org) 4 installed, Linthesia can write songs and recordings as sheet music, and show it while you play (F7). Scores (`.musicxml`, `.mxl`, `.mscz`, `.mscx`) dropped onto the window become songs in My Music. Everything else works without it.
 
-    $ sudo snap install musescore
+    $ make sheet-music    # or: sudo snap install musescore
 
 The `musescore` and `musescore3` packages of Ubuntu are too old. For an AppImage, set `LINTHESIA_MUSESCORE` to its whole path, or to nothing to never use MuseScore. Help (the Sheet tab) tells whether it was found.
+
+## Photos of sheet music (optional)
+
+With [homr](https://github.com/liebharc/homr) and MuseScore 4 installed, photos or scans of printed sheet music dropped onto the window become songs in My Music, with the MusicXML beside them to correct in MuseScore. Photos called `name-1.jpg`, `name-2.jpg` and so on become one song. It runs on this computer, takes half a minute or more and 2 GB of memory for each page, and makes mistakes.
+
+    $ make photos            # MuseScore, uv and homr: what's missing of them
+    $ make extras-status     # what's there
+    $ make extras-check      # whether they still work, such as after an update
+    $ make photos-uninstall  # removes homr and its models
+
+It's for Ubuntu, as your own user, and skips what's there. Elsewhere, install MuseScore 4 and uv first. The version of homr is the one in `extra/homr.version`.
+
+Set `LINTHESIA_HOMR` to the whole path of homr if it's elsewhere, or to nothing to never use it. Help (the Photos tab) tells whether it was found.
 
 ## Credits
 

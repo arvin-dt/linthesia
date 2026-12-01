@@ -21,7 +21,7 @@ INSTALLED_GAIN := $(shell sed -n 's/^ExecStart=.* -g \([0-9.]*\) .*/\1/p' '$(OVE
 GAIN           ?= $(or $(INSTALLED_GAIN),0.8)
 
 .DEFAULT_GOAL := help
-.PHONY: help prereqs build test test-alsa install not-root service service-update \
+.PHONY: sheet-music photos extras extras-status extras-check photos-uninstall help prereqs build test test-alsa install not-root service service-update \
         service-restart service-status service-uninstall
 
 help: ## Show this help
@@ -43,6 +43,25 @@ test-alsa: build ## Run the tests which need the ALSA sequencer (takes a while)
 
 install: build ## Build, and install the game (uses sudo)
 	sudo ninja -C '$(BUILD_DIR)' install
+
+# Optional programs. Only installed when asked for, and not if they're there.
+sheet-music: ## Optional: MuseScore 4, for sheet music and scores (uses sudo)
+	@sh extra/extras.sh sheet-music
+
+photos: ## Optional: that and homr, to read photos (700 MB, uses sudo)
+	@FORCE='$(FORCE)' sh extra/extras.sh photos
+
+extras: ## Optional: all of those, and a file chooser (uses sudo)
+	@FORCE='$(FORCE)' sh extra/extras.sh all
+
+extras-status: ## Show which optional programs are there
+	@sh extra/extras.sh status
+
+extras-check: ## Check that they still work, with a page whose notes are known
+	@sh extra/extras.sh check
+
+photos-uninstall: ## Remove homr and its models
+	@sh extra/extras.sh uninstall-photos
 
 # The service belongs to the user who is logged in
 not-root:

@@ -1,6 +1,10 @@
 // Going through the library, and playing from it with the last settings
 
 #include "harness.h"
+#include "MyMusic.h"
+#include "Playability.h"
+
+#include <dirent.h>
 
 typedef vector<Track::Properties> Tracks;
 
@@ -25,6 +29,111 @@ static Tracks Choose(const Midi &midi, Track::Mode left, Track::Mode right) {
   }
   TrackStore::Save(midi, tracks);
   return tracks;
+}
+
+static vector<Playability::Key> Keys(const vector<int> &notes, double step) {
+  vector<Playability::Key> keys;
+  for (size_t i = 0; i < notes.size(); ++i)
+    keys.push_back({ i * step, notes[i] });
+  return keys;
+}
+
+// The same notes, with others at once
+static Playability::Grade With(const vector<int> &chord, double step = 0.5) {
+  vector<Playability::Key> right, left = Keys(vector<int>(20, 48), step);
+  for (int i = 0; i < 20; ++i)
+    for (int n : chord)
+      right.push_back({ i * step, n });
+  return Playability::Find({ right, left });
+}
+
+static bool Says(const Playability::Grade &g, const string &reason) {
+  return find(g.reasons.begin(), g.reasons.end(), reason) != g.reasons.end();
+}
+
+static void TestPlayability() {
+  using Playability::Grade;
+  CHECK(Playability::Find(vector<vector<Playability::Key> >(2)).level == Grade::None);
+  CHECK(Playability::Text(Grade()).empty());
+  const Grade one = Playability::Find({ Keys({ 60 }, 1), {} });
+  CHECK(one.level == Grade::FirstSteps && one.chords == 1 && Playability::Text(one) == "First steps");
+
+  // A ninth can be reached, a tenth is told. Five keys are fine, and six aren't.
+  CHECK(!Says(With({ 60, 74 }), "wide chords") && With({ 60, 74 }).wide == 0);
+  CHECK(Says(With({ 60, 76 }), "wide chords") && With({ 60, 76 }).wide == 20 && With({ 60, 76 }).Awkward());
+  CHECK(!Says(With({ 60, 62, 64, 65, 67 }), "too many keys"));
+  CHECK(Says(With({ 60, 62, 64, 65, 67, 69 }), "too many keys"));
+  CHECK(With({ 60, 76 }).score > With({ 60, 72 }).score);
+
+  // Far, if there's little time for it. Rolled chords aren't one chord.
+  vector<int> jumps;
+  for (int i = 0; i < 30; ++i)
+    jumps.push_back(i % 2 ? 60 : 80);
+  CHECK(Says(Playability::Find({ Keys(jumps, 0.2), {} }), "leaps"));
+  CHECK(!Says(Playability::Find({ Keys(jumps, 0.6), {} }), "leaps"));
+  CHECK(Says(Playability::Find({ Keys(jumps, 0.1), {} }), "fast"));
+  CHECK(Playability::Find({ Keys({ 48, 60, 76 }, 0.1), {} }).wide == 0);
+
+  // The hands, as they move
+  const vector<bool> left = Playability::LeftHand(Keys({ 40, 72, 43, 76, 45, 74 }, 0.3));
+  CHECK(left == vector<bool>({ true, false, true, false, true, false }));
+  CHECK(Playability::LeftHand({}).empty());
+
+  // As people sorted them: never far off, and only rarely by more than one
+  const char *Folders[] = { "0_-_First_Steps", "1_-_Very_Easy", "2_-_Easy", "3_-_Medium", "4_-_Hard", "5_-_Harder" };
+  int songs = 0, near = 0, exact = 0;
+  double last = -1;
+  for (int f = 0; f < 6; ++f) {
+    const string folder = string(MUSICDIR) + "/Learning/" + Folders[f];
+    double sum = 0;
+    int count = 0;
+    if (DIR *dir = opendir(folder.c_str())) {
+      while (struct dirent *ent = readdir(dir))
+        if (MyMusic::IsMidiName(ent->d_name)) {
+          const Grade g = Playability::OfFile(folder + "/" + ent->d_name);
+          const int off = abs(g.level - (Grade::FirstSteps + f));
+          ++songs;
+          near += off <= 1;
+          exact += off == 0;
+          sum += g.score;
+          ++count;
+        }
+      closedir(dir);
+    }
+    REQUIRE(count > 0);
+    CHECK(sum / count > last + 0.3);
+    last = sum / count;
+  }
+  CHECK(songs > 100 && near >= songs * 95 / 100 && exact >= songs / 2);
+
+  // A track that changes to the piano is one. Files that can't be read have none.
+  CHECK(Playability::OfFile(Song("Popular/Jonh_Lennon_-_Imagine.mid")).chords > 300);
+  CHECK(Playability::OfFile("/not/there.mid").level == Grade::None);
+
+  // Read again if it changes
+  const string path = TestDir() + "/graded.mid";
+  ofstream(path) << "text";
+  CHECK(Playability::OfFile(path).level == Grade::None);
+  ifstream in(Song("Keyboard_Classics/Fur_Elise-Beethoven.mid"));
+  ofstream(path) << in.rdbuf();
+  CHECK(Playability::OfFile(path).level >= Grade::Medium);
+}
+
+// Each song shows it, once it's read
+static void TestGrades() {
+  REQUIRE(Is<SongLibState>());
+  Is<SongLibState>()->OpenFolder(Song("Keyboard_Classics"));
+  for (int i = 0; i < 30; ++i)
+    Frame();
+  int shown = 0;
+  for (const auto &t : Is<SongLibState>()->m_song_tiles)
+    if (t.IsVisible() && !t.IsDir()) {
+      ++shown;
+      CHECK(t.m_grade == Playability::Text(Playability::OfFile(t.GetPath())) && !t.m_grade.empty());
+    }
+  CHECK(shown > 2);
+  LeaveMouse();
+  Screenshot("grades");
 }
 
 static void ClickTile(const string &name, int x) {
@@ -297,6 +406,7 @@ int main(int argc, char **argv) {
   const Midi a = Midi::ReadFromFile(Song(Clementi));
   const Midi b = Midi::ReadFromFile(Song(Sonatina));
 
+  TestPlayability();
   const Tracks chosen = TestTrackStore(a, b);
   Start(new SongLibState(NewState()));
   TestPlay(chosen);
@@ -304,6 +414,8 @@ int main(int argc, char **argv) {
   TestPianos();
   TestNoInput(a);
   TestBack(a);
+  Start(new SongLibState(NewState()));
+  TestGrades();
   TestDamaged(a, chosen);
 
   // Each image that's drawn is there

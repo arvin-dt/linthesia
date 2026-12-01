@@ -5,6 +5,7 @@
 #include "SongLibState.h"
 #include "TileIcons.h"
 #include "FilePicker.h"
+#include "Playability.h"
 #include "ScoreImport.h"
 #include "Uploads.h"
 #include "UploadsState.h"
@@ -310,8 +311,10 @@ void SongLibState::LoadNextDuration() {
             string text;
             try {
                 const Midi midi = Midi::ReadFromFile(path);
-                if (!midi.Notes().empty())
+                if (!midi.Notes().empty()) {
+                    Playability::Remember(path, Playability::Find(midi));
                     text = FormatDuration(midi.GetSongLengthInMicroseconds());
+                }
             }
             catch (...) {
                 // The problem is reported if the song is opened
@@ -322,6 +325,10 @@ void SongLibState::LoadNextDuration() {
         }
 
         m_song_tiles[i].SetDuration(entry.second);
+        if (!entry.second.empty()) {
+            const string grade = Playability::Text(Playability::OfFile(path));
+            m_song_tiles[i].SetGrade(grade.empty() ? "No piano part" : grade);
+        }
 
         if (read)
             return;

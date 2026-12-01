@@ -5,6 +5,7 @@
 // See COPYING for license information
 
 #include "MyMusic.h"
+#include "Playability.h"
 #include "StringUtil.h"
 
 #include <glib.h>
@@ -284,6 +285,7 @@ namespace MyMusic {
       if (g_mkdir_with_parents(folder.c_str(), 0755) == 0 && WriteNew(path, data)) {
         result.added++;
         result.songs.push_back(path);
+        Playability::OfFile(path);
         return path;
       }
       break;

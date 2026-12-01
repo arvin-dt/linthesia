@@ -33,9 +33,11 @@ private:
     ButtonState open, folder, cancel;
     bool there = false, can_cancel = false;
     std::string path;    // of the song, or the folder if there are several
+    std::string info;    // the size of its MIDI file, and how hard it is
   };
 
   void Refresh();
+  static std::string Info(const std::vector<std::string> &songs);
   void PlaceRows();
   int RowsPerPage() const;
   int PageCount() const;

@@ -7,6 +7,7 @@
 #include "UploadsState.h"
 #include "Header.h"
 #include "MyMusic.h"
+#include "Playability.h"
 #include "Renderer.h"
 #include "ScoreImport.h"
 #include "SongLibState.h"
@@ -16,6 +17,7 @@
 #include "UserSettings.h"
 
 #include <algorithm>
+#include <sys/stat.h>
 
 #include <glib.h>
 
@@ -44,6 +46,28 @@ int UploadsState::PageCount() const {
   return max(1, (static_cast<int>(m_entries.size()) + RowsPerPage() - 1) / RowsPerPage());
 }
 
+// Of songs, not of folders. Several have no one grade.
+string UploadsState::Info(const vector<string> &songs) {
+  off_t size = 0;
+  for (const string &song : songs) {
+    struct stat st;
+    if (stat((MyMusic::Path() + "/" + song).c_str(), &st) != 0 || !S_ISREG(st.st_mode))
+      return "";
+    size += st.st_size;
+  }
+  if (songs.empty())
+    return "";
+
+  gchar *text = g_format_size(static_cast<guint64>(size));
+  string info = text;
+  g_free(text);
+  if (songs.size() == 1) {
+    const Playability::Grade grade = Playability::OfFile(MyMusic::Path() + "/" + songs[0]);
+    info += grade.level == Playability::Grade::None ? ", no piano part" : ", " + Playability::Text(grade);
+  }
+  return info;
+}
+
 void UploadsState::PlaceRows() {
   m_page = max(0, min(m_page, PageCount() - 1));
   m_rows.clear();
@@ -60,6 +84,8 @@ void UploadsState::PlaceRows() {
       row.there = MyMusic::CanRename(row.path) || MyMusic::IsDirectory(row.path);
       row.there = row.there && (MyMusic::IsDirectory(row.path) || g_file_test(row.path.c_str(), G_FILE_TEST_EXISTS));
     }
+    if (row.there)
+      row.info = Info(songs);
     const int y = Top + static_cast<int>(i - first) * RowHeight + 6;
     const int x = GetStateWidth() - Layout::ScreenMarginX - ButtonsWidth;
     row.open = ButtonState(x + 8, y, 66, 28);
@@ -190,7 +216,9 @@ void UploadsState::Draw(Renderer &renderer) const {
     if (!e.songs.empty() && !row.there)
       second = "It was deleted, or moved by something else" + string(second.empty() ? "" : ". ") + second;
     else if (e.songs.size() == 1)
-      second = e.songs[0] + (second.empty() ? "" : ".  " + second);
+      second = e.songs[0] + (row.info.empty() ? "" : " (" + row.info + ")") + (second.empty() ? "" : ".  " + second);
+    else if (!row.info.empty())
+      second = row.info + (second.empty() ? "" : ".  " + second);
     write(second, name_x, y + 25, right - name_x - 4, 12, true);
 
     if (row.can_cancel)

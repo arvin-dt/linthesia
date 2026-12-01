@@ -109,6 +109,8 @@ static const vector<HelpTopic> &Topics() {
                    "where it is. It's kept, and goes on while you play. Clear list forgets it, but not the songs." },
       { "Rename", "Below Play, in My Music, for your songs and folders. The score of a song, its sections, progress and place "
                   "in Uploads stay with it. Sheet music PDFs keep the old name." },
+      { "How hard", "Below each song, from First steps to Harder as in Learning, then Very hard and Expert. It's estimated from the notes "
+                    "of both hands, with what makes it so: wide chords (over a ninth), too many keys (over five), leaps, speed." },
       { "Your drills", "Songs in a folder called Drills count as drills. A folder inside of it names their type." },
       { "Sheet music", "The page beside a song's Sample makes a PDF of it. See Sheet. "
                        "Songs that were played freely may have the wrong rhythm or key." },

@@ -1,6 +1,7 @@
 // Sheet music, made by a program that stands in for MuseScore
 
 #include "AudioScan.h"
+#include "Playability.h"
 #include <csignal>
 #include "harness.h"
 #include "Notation.h"
@@ -1771,6 +1772,19 @@ static void TestAudio() {
   }
   CHECK(!library->m_missing.IsOpen() && Read(music + "/Waltz.mid") == Read(Song(Clementi)));
   CHECK(Uploads::List()[0].status == Uploads::Added && Uploads::List()[0].songs == vector<string>{ "Waltz.mid" });
+  {
+    // Graded as it's added, and the size of the MIDI file
+    Start(new UploadsState(NewState()));
+    const string info = Is<UploadsState>()->m_rows[0].info;
+    gchar *size = g_format_size(Read(music + "/Waltz.mid").size());
+    CHECK(info == string(size) + ", " + Playability::Text(Playability::OfFile(music + "/Waltz.mid")));
+    g_free(size);
+    LeaveMouse();
+    Screenshot("uploads-grade");
+    Start(new SongLibState(NewState()));
+    library = Is<SongLibState>();
+    library->OpenFolder(music);
+  }
   CHECK(Imported({ dir + "/Waltz.mp3" }) == "1 already there");
   CHECK(!Exists(SheetMusic::Folder() + "/Working"));
 

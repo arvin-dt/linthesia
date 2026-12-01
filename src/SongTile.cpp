@@ -62,6 +62,13 @@ void SongTile::Draw(Renderer &renderer, bool sample_playing) const {
   TileIcons::DrawName(renderer, 72, 40, right - 72 - (m_dir ? 0 : DurationWidth), m_name);
   TileIcons::DrawTextRight(renderer, right, 40, m_duration);
 
+  if (!m_grade.empty()) {
+    int size = 12;
+    const string grade = Layout::Fit(m_grade, (m_rename ? button_rename.x : SongTileWidth - 18) - 72 - 10, size, 10);
+    TextWriter writer(72, 57, renderer, false, size);
+    writer << Text(grade, Gray);
+  }
+
   if (!m_dir) {
     Layout::DrawTextButton(renderer, button_sample, sample_playing ? "Stop" : "Sample", sample_playing);
     Layout::DrawTextButton(renderer, button_play, "Play");

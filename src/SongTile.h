@@ -70,6 +70,9 @@ public:
     m_duration_known = true;
   }
 
+  // How hard it is, or that there's no piano in it
+  void SetGrade(const string &grade) { m_grade = grade; }
+
   bool NeedsDuration() const {
     return m_visible && !m_dir && !m_duration_known;
   }
@@ -123,6 +126,7 @@ private:
   string m_path;
   string m_name;
   string m_duration;
+  string m_grade;
   bool m_duration_known = false;
   string m_current_path;
 

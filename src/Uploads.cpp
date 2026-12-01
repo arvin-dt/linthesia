@@ -24,9 +24,9 @@ namespace Uploads {
 
   const static size_t MaxKept = 500;
 
-  static const char *Keys[] = { "waiting", "working", "added", "there", "check", "failed", "missing", "interrupted" };
+  static const char *Keys[] = { "waiting", "working", "added", "there", "check", "failed", "missing", "interrupted", "cancelled" };
   static const char *Names[] = { "Waiting", "Reading...", "Added", "Already there", "Added, to check",
-                                 "Not added", "Not added", "Interrupted" };
+                                 "Not added", "Not added", "Interrupted", "Cancelled" };
 
   static mutex &Lock() {
     static mutex *lock = new mutex;
@@ -78,7 +78,7 @@ namespace Uploads {
         e.note = Get(file, e.id, "note");
         e.when = static_cast<time_t>(g_key_file_get_int64(file, *g, "when", 0));
         const string status = Get(file, e.id, "status");
-        for (int i = Waiting; i <= Interrupted; ++i)
+        for (int i = Waiting; i <= Cancelled; ++i)
           if (status == Keys[i])
             e.status = static_cast<Status>(i);
 

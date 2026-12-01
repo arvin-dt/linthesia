@@ -5,6 +5,7 @@
 // See COPYING for license information
 
 #include "ScoreImport.h"
+#include "AudioScan.h"
 #include "PhotoScan.h"
 #include "SheetMusic.h"
 #include "StringUtil.h"
@@ -34,6 +35,8 @@ namespace ScoreImport {
     deque<MyMusic::Score> waiting;
     MyMusic::Result result;
     size_t done = 0, total = 0;
+    string reading;          // the upload of the recording that's being read
+    bool cancelled = false;  // that one
     bool busy = false, has_message = false, added = false;
     string message;
   };
@@ -164,8 +167,63 @@ namespace ScoreImport {
     return note;
   }
 
+  // A song with a track for each hand, as the program makes it
+  static string ConvertAudio(const string &audio, const MyMusic::Score &score, MyMusic::Result &result) {
+    const string working = Working();
+    if (working.empty()) {
+      result.failed++;
+      return "The folder for it can't be used.";
+    }
+
+    int shown = -1;
+    AudioScan::Reading reading = AudioScan::Read(audio, score.source, working, [&](int percent) {
+      {
+        lock_guard<mutex> guard(State().lock);
+        if (State().cancelled)
+          return false;
+        // The list is a file, so not for each of them
+        if (percent / 5 == shown)
+          return true;
+        shown = percent / 5;
+        Say(STRING("Reading recording " << State().done << " of " << State().total << ", " << shown * 5 <<
+                   " %. See Uploads in My Music."));
+      }
+      Uploads::Update(score.upload, Uploads::Working, STRING(shown * 5 << " %"));
+      return true;
+    });
+    rmdir(working.c_str());
+
+    {
+      lock_guard<mutex> guard(State().lock);
+      State().reading = "";
+      if (State().cancelled) {
+        result.cancelled++;
+        return "";
+      }
+    }
+
+    if (reading.midi.empty()) {
+      result.unheard++;
+      return "It couldn't be read" + (reading.reason.empty() ? string() : ": " + reading.reason) + ". See Audio in Help.";
+    }
+
+    const int before = result.added;
+    const string song = MyMusic::Add(reading.midi, score.name + ".mid", score.folder, result);
+    if (song.empty())
+      return "It couldn't be written.";
+    string note;
+    for (const string &c : reading.checks)
+      note += (note.empty() ? "" : ", ") + c;
+    if (!note.empty() && result.added > before)
+      result.checks.push_back(MyMusic::NameOf(song) + ": " + note);
+    if (result.added == before)
+      return "";
+    if (!note.empty())
+      note[0] = g_ascii_toupper(note[0]);
+    return note;
+  }
+
   static void Work() {
-    const string program = FindProgram();
     while (true) {
       MyMusic::Score score;
       {
@@ -181,7 +239,12 @@ namespace ScoreImport {
         score = State().waiting.front();
         State().waiting.pop_front();
         ++State().done;
-        Say(STRING((score.photo ? "Reading photo " : "Converting score ") << State().done << " of " << State().total <<
+        State().cancelled = false;
+        State().reading = score.audio ? score.upload : "";
+        if (score.audio)
+          Say(STRING("Reading recording " << State().done << " of " << State().total << ", this takes minutes. See Uploads in My Music."));
+        else
+          Say(STRING((score.photo ? "Reading photo " : "Converting score ") << State().done << " of " << State().total <<
                    (score.photo ? ", this takes a while. See Uploads in My Music." : "...")));
       }
 
@@ -189,7 +252,15 @@ namespace ScoreImport {
                       score.pages.empty() ? "" : STRING(score.pages.size() + 1 << " pages, joined"));
       MyMusic::Result result;
       string note;
-      if (program.empty())
+      const string program = score.audio ? "" : FindProgram();
+      if (score.audio) {
+        const string audio = AudioScan::Program();
+        if (audio.empty())
+          result.need_audio++;
+        else
+          note = ConvertAudio(audio, score, result);
+      }
+      else if (program.empty())
         result.need_musescore++;
       else if (score.photo) {
         const string homr = PhotoScan::Program();
@@ -206,14 +277,18 @@ namespace ScoreImport {
         note = "MuseScore 4 is needed. See Sheet in Help.";
       else if (result.need_homr > 0)
         note = "homr is needed. See Photos in Help.";
-      else if (!any && note.empty())
+      else if (result.need_audio > 0)
+        note = "linthesia-audio is needed. See Audio in Help.";
+      else if (!any && note.empty() && result.cancelled == 0)
         note = "MuseScore couldn't read it.";
       Uploads::Update(score.upload,
-                      result.need_musescore + result.need_homr > 0 ? Uploads::Missing : !any ? Uploads::Failed :
+                      result.cancelled > 0 ? Uploads::Cancelled :
+                      result.need_musescore + result.need_homr + result.need_audio > 0 ? Uploads::Missing : !any ? Uploads::Failed :
                       !note.empty() ? Uploads::Check : result.added > 0 ? Uploads::Added : Uploads::AlreadyThere,
                       note, result.songs);
 
       lock_guard<mutex> guard(State().lock);
+      State().reading = "";
       State().result.Join(result);
     }
   }
@@ -233,13 +308,40 @@ namespace ScoreImport {
       return;
 
     State().busy = true;
-    Say(result.scores[0].photo ? "Reading photos..." : "Converting scores...");
+    Say(result.scores[0].audio ? "Reading recordings..." : result.scores[0].photo ? "Reading photos..." : "Converting scores...");
     thread(Work).detach();
   }
 
   bool IsBusy() {
     lock_guard<mutex> guard(State().lock);
     return State().busy;
+  }
+
+  // With the lock
+  static deque<MyMusic::Score>::iterator FindWaiting(const string &upload) {
+    return find_if(State().waiting.begin(), State().waiting.end(), [&](const MyMusic::Score &s) { return s.upload == upload; });
+  }
+
+  bool CanCancel(const string &upload) {
+    lock_guard<mutex> guard(State().lock);
+    return !upload.empty() && (FindWaiting(upload) != State().waiting.end() ||
+                               (State().reading == upload && !State().cancelled));
+  }
+
+  void Cancel(const string &upload) {
+    {
+      lock_guard<mutex> guard(State().lock);
+      const auto waiting = FindWaiting(upload);
+      if (waiting == State().waiting.end()) {
+        if (!upload.empty() && State().reading == upload)
+          State().cancelled = true;
+        return;
+      }
+      State().waiting.erase(waiting);
+      --State().total;
+      State().result.cancelled++;
+    }
+    Uploads::Update(upload, Uploads::Cancelled);
   }
 
   bool TakeMessage(string &message, bool &added) {

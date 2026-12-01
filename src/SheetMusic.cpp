@@ -48,7 +48,7 @@ namespace SheetMusic {
     prctl(PR_SET_PDEATHSIG, SIGKILL);
   }
 
-  bool Run(const vector<string> &command, int timeout, string *output) {
+  bool Run(const vector<string> &command, int timeout, string *output, const function<bool()> &go_on) {
     vector<gchar *> args;
     for (const string &c : command)
       args.push_back(const_cast<gchar *>(c.c_str()));
@@ -65,7 +65,7 @@ namespace SheetMusic {
     const auto end = chrono::steady_clock::now() + chrono::seconds(timeout);
     int status = 0;
     bool ended = false, failed = false;
-    while (!ended && !failed && chrono::steady_clock::now() < end) {
+    while (!ended && !failed && chrono::steady_clock::now() < end && (!go_on || go_on())) {
       pollfd fd = { out, POLLIN, 0 };
       if (out >= 0 && poll(&fd, 1, 50) > 0) {
         char buffer[4096];

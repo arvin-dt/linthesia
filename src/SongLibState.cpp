@@ -631,7 +631,7 @@ static void TellUploads(const string &path, const MyMusic::Result &r, const stri
         Uploads::Add(name, status, counts.Message(), MyMusic::IsDirectory(folder) ? vector<string>(1, folder) : vector<string>());
     }
     else
-        Uploads::Add(name, status, status == Uploads::Failed ? "It isn't a song, score or photo that can be used." : "", r.songs);
+        Uploads::Add(name, status, status == Uploads::Failed ? "It isn't a song, score, photo or recording that can be used." : "", r.songs);
 }
 
 void SongLibState::ImportDrops() {
@@ -657,14 +657,13 @@ void SongLibState::ImportDrops() {
         OpenFolder(m_my_music);
 
     // The scores take a while, and tell how it went when they're done
-    const bool photos = any_of(result.scores.begin(), result.scores.end(), [](const MyMusic::Score &s) { return s.photo; });
     if (result.scores.empty())
         m_message = result.Message();
     else if (m_missing.IsOpen() && m_missing.IsForDropped()) {
         m_missing.dropped.Join(result);
         m_missing.dropped.scores.insert(m_missing.dropped.scores.end(), result.scores.begin(), result.scores.end());
     }
-    else if (MissingPanel::IsNeeded(photos))
+    else if (MissingPanel::IsNeeded(result.scores))
         m_missing.Open(result);
     else
         ScoreImport::Start(result);
@@ -673,7 +672,7 @@ void SongLibState::ImportDrops() {
 // Those that are missing are told first
 void SongLibState::AddMusic() {
     StopSample();
-    if (MissingPanel::IsNeeded(true))
+    if (MissingPanel::IsNeeded(true, true, true))
         m_missing.Open();
     else
         ChooseFiles();

@@ -40,8 +40,8 @@ namespace FilePicker {
   }
 
   static vector<string> Command(const string &folder) {
-    const char *Patterns = "*.mid *.midi *.musicxml *.mxl *.xml *.mscz *.mscx *.jpg *.jpeg *.png "
-                           "*.MID *.MIDI *.JPG *.JPEG *.PNG *.XML *.MXL";
+    const char *Patterns = "*.mid *.midi *.musicxml *.mxl *.xml *.mscz *.mscx *.jpg *.jpeg *.png *.mp3 *.wav *.flac *.ogg "
+                           "*.MID *.MIDI *.JPG *.JPEG *.PNG *.XML *.MXL *.MP3 *.WAV *.FLAC *.OGG";
     const char *chosen = getenv("LINTHESIA_PICKER");
     if (chosen)
       return *chosen ? vector<string>(1, chosen) : vector<string>();
@@ -49,11 +49,11 @@ namespace FilePicker {
     string program = Find("zenity");
     if (!program.empty())
       return { program, "--file-selection", "--multiple", "--separator=\n", "--title=Add music",
-               "--filename=" + folder + "/", string("--file-filter=Songs, scores and photos | ") + Patterns };
+               "--filename=" + folder + "/", string("--file-filter=Songs, scores, photos and audio | ") + Patterns };
     program = Find("kdialog");
     if (!program.empty())
       return { program, "--title", "Add music", "--multiple", "--separate-output", "--getopenfilename", folder,
-               string(Patterns) + "|Songs, scores and photos" };
+               string(Patterns) + "|Songs, scores, photos and audio" };
     return vector<string>();
   }
 

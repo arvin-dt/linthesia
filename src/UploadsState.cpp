@@ -8,6 +8,7 @@
 #include "Header.h"
 #include "MyMusic.h"
 #include "Renderer.h"
+#include "ScoreImport.h"
 #include "SongLibState.h"
 #include "TextWriter.h"
 #include "Textures.h"
@@ -63,6 +64,8 @@ void UploadsState::PlaceRows() {
     const int x = GetStateWidth() - Layout::ScreenMarginX - ButtonsWidth;
     row.open = ButtonState(x + 8, y, 66, 28);
     row.folder = ButtonState(x + 82, y, 66, 28);
+    row.cancel = row.folder;
+    row.can_cancel = m_entries[i].Active() && ScoreImport::CanCancel(m_entries[i].id);
     m_rows.push_back(row);
   }
 }
@@ -125,7 +128,16 @@ void UploadsState::Update() {
     PlaceRows();
   }
 
-  for (Row &row : m_rows) {
+  for (size_t i = 0; i < m_rows.size(); ++i) {
+    Row &row = m_rows[i];
+    const string id = m_entries[static_cast<size_t>(m_page) * RowsPerPage() + i].id;
+    row.can_cancel = row.can_cancel && ScoreImport::CanCancel(id);
+    row.cancel.Update(mouse);
+    if (row.can_cancel && row.cancel.hit) {
+      ScoreImport::Cancel(id);
+      Refresh();
+      return;
+    }
     row.open.Update(mouse);
     row.folder.Update(mouse);
     if (!row.there)
@@ -181,7 +193,9 @@ void UploadsState::Draw(Renderer &renderer) const {
       second = e.songs[0] + (second.empty() ? "" : ".  " + second);
     write(second, name_x, y + 25, right - name_x - 4, 12, true);
 
-    if (row.there) {
+    if (row.can_cancel)
+      Layout::DrawTextButton(renderer, row.cancel, "Cancel");
+    else if (row.there) {
       Layout::DrawTextButton(renderer, row.open, "Open");
       Layout::DrawTextButton(renderer, row.folder, "Folder");
     }

@@ -30,8 +30,8 @@ protected:
 
 private:
   struct Row {
-    ButtonState open, folder;
-    bool there = false;
+    ButtonState open, folder, cancel;
+    bool there = false, can_cancel = false;
     std::string path;    // of the song, or the folder if there are several
   };
 

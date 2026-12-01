@@ -21,8 +21,9 @@ class MissingPanel {
 public:
   enum Answer { None, Continue, Cancel };
 
-  // Whether there's something to tell. Without photos, homr isn't needed.
-  static bool IsNeeded(bool photos);
+  // Whether there's something to tell, for what there is to add
+  static bool IsNeeded(bool scores, bool photos, bool audio);
+  static bool IsNeeded(const std::vector<MyMusic::Score> &scores);
 
   // For files that were dropped, or to choose some
   void Open(const MyMusic::Result &dropped);
@@ -45,12 +46,14 @@ private:
     int y;
   };
 
+  bool Scores() const;   // or photos
   bool Photos() const;
+  bool Audio() const;
 
   bool m_open = false, m_for_dropped = false, m_looking = false, m_make = false;
   std::string m_copied, m_message;
   std::vector<Row> m_rows;
-  int m_muse_y = 0, m_homr_y = 0;
+  int m_muse_y = 0, m_homr_y = 0, m_audio_y = 0;
   ButtonState m_again, m_continue, m_cancel;
 };
 

@@ -5,6 +5,7 @@
 // See COPYING for license information
 
 #include "HelpState.h"
+#include "AudioScan.h"
 #include "SongLibState.h"
 #include "Header.h"
 #include "MyMusic.h"
@@ -149,6 +150,21 @@ static const vector<HelpTopic> &Topics() {
                    "and drop it onto the window. It's added as another song." },
       { "Other place", "Start the game with LINTHESIA_HOMR set to the whole path of homr, or to nothing to never use it." } } },
 
+    { "Audio", {
+      { "linthesia-audio", "" },
+      { "Optional", "Recordings of a piano are read by two free models, Transkun (the notes) and beat_this (the beats), and become "
+                    "songs. Nothing else needs it. Everything stays on this computer." },
+      { "Install it", "In the folder of the source: make audio (about 1.2 GB). MuseScore isn't needed." },
+      { "Use it", "Drop recordings (mp3, wav, flac or ogg, up to 20 minutes) onto the window, by themselves and not in a folder. Each takes "
+                  "one to three times as long as it plays, and 1.5 GB of memory. You can play meanwhile. Closing the game stops it." },
+      { "Uploads", "In My Music, shows how far it is, and has a button to cancel it." },
+      { "Good ones", "Only a piano, recorded clearly. Of a whole band or with a singer, many notes are missing or wrong. "
+                     "It isn't an arrangement for the piano." },
+      { "Hands", "Each gets a track. They're guessed from the notes, so some are in the wrong hand, mostly where the hands meet or cross." },
+      { "Beats", "The bars and the sheet music follow the beats that were heard. If they were played freely, these may be wrong, "
+                 "though the notes fall as they were played. Uploads tells if something seems wrong." },
+      { "Other place", "Start the game with LINTHESIA_AUDIO set to the whole path of linthesia-audio, or to nothing to never use it." } } },
+
     { "Progress", {
       { "Profiles", "The button with your name, at the top right. Each profile has its own progress, "
                     "colors, font, size and volume." },
@@ -288,7 +304,8 @@ void HelpState::Draw(Renderer &renderer) const {
     texts.clear();
     for (size_t i = 0; i < entries.size(); ++i) {
       const string text = *entries[i].text ? entries[i].text :
-                          string(entries[i].name) == "homr" ? PhotoScan::Status() : SheetMusic::Status();
+                          string(entries[i].name) == "homr" ? PhotoScan::Status() :
+                          string(entries[i].name) == "linthesia-audio" ? AudioScan::Status() : SheetMusic::Status();
       texts.push_back(Wrap(text, size, GetStateWidth() - left - text_x));
       height += static_cast<int>(texts.back().size()) * line + gap;
     }

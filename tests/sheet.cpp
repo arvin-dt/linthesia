@@ -1,5 +1,7 @@
 // Sheet music, made by a program that stands in for MuseScore
 
+#include "AudioScan.h"
+#include <csignal>
 #include "harness.h"
 #include "Notation.h"
 #include "FilePicker.h"
@@ -1708,9 +1710,121 @@ static void TestMissingPanel() {
   // Turned off isn't missing
   setenv("LINTHESIA_MUSESCORE", "", 1);
   setenv("LINTHESIA_HOMR", "", 1);
-  CHECK(!MissingPanel::IsNeeded(true));
+  CHECK(!MissingPanel::IsNeeded(true, true, true));
   setenv("LINTHESIA_MUSESCORE", s_muse.c_str(), 1);
   Works();
+  SheetMusic::SearchAgain();
+  for (int i = 0; i < 250 && !SheetMusic::Available(); ++i)
+    SDL_Delay(20);
+  REQUIRE(SheetMusic::Available());
+}
+
+static void TestAudio() {
+  const string dir = TestDir() + "/audio", program = TestDir() + "/listen", music = MyMusic::Path();
+  mkdir(dir.c_str(), 0755);
+  const auto write = [&](const string &name, const string &start = "ID3") {
+    ofstream(dir + "/" + name) << start << "0123456789012345";
+    return dir + "/" + name;
+  };
+  Uploads::Clear();
+  Start(new SongLibState(NewState()));
+  SongLibState *library = Is<SongLibState>();
+  library->OpenFolder(music);
+
+  // What it says, as far as it came
+  CHECK(AudioScan::Percent("") == 0 && AudioScan::Percent("progress 7\nprogress 1") == 7);
+  CHECK(AudioScan::Percent("progress 900\n") == 100);
+  const AudioScan::Reading said = AudioScan::Understand("progress 1\ncheck one\ncheck two\nfailed too long\n");
+  CHECK(said.checks == vector<string>({ "one", "two" }) && said.reason == "too long");
+
+  // Only what looks like it
+  CHECK(MyMusic::IsAudioName("A.MP3") && MyMusic::IsAudioName("a.flac") && !MyMusic::IsAudioName(".mp3") && !MyMusic::IsAudioName("mp3"));
+  for (const string &start : { string("ID3"), string("fLaC"), string("OggS"), string("RIFF....WAVE"), string("\xff\xfb") })
+    CHECK(MyMusic::IsAudio(write("x", start)));
+  CHECK(!MyMusic::IsAudio(write("x", "text")) && !MyMusic::IsAudio(write("x", "RIFF....AVI ")) && !MyMusic::IsAudio(dir));
+  CHECK(Imported({ write("Text.mp3", "text") }) == "1 not usable");
+
+  // Without it
+  CHECK(Imported({ write("Waltz.mp3") }) == "1 recording needs linthesia-audio. See Audio in Help.");
+  CHECK(Uploads::List()[0].status == Uploads::Missing);
+
+  // MuseScore isn't needed. It's told what's missing, and only that.
+  setenv("LINTHESIA_MUSESCORE", "/not/there", 1);
+  SheetMusic::Forget();
+  SheetMusic::SearchAgain();
+  for (int i = 0; i < 250 && SheetMusic::IsSearching(); ++i)
+    SDL_Delay(20);
+  setenv("LINTHESIA_AUDIO", program.c_str(), 1);
+  MyMusic::QueueDrop(dir + "/Waltz.mp3");
+  Frame();
+  Frame();
+  REQUIRE(library->m_missing.IsOpen());
+  CHECK(library->m_missing.m_audio_y > 0 && library->m_missing.m_muse_y == 0 && library->m_missing.m_homr_y == 0);
+  LeaveMouse();
+  Screenshot("missing-audio");
+  const string works = "echo progress 50\ncp '" + Song(Clementi) + "' \"$2\"\n";
+  Program(program, works);
+  Click(library->m_missing.m_again);
+  for (int i = 0; i < 300 && (library->m_missing.IsOpen() || ScoreImport::IsBusy()); ++i) {
+    SDL_Delay(20);
+    Frame();
+  }
+  CHECK(!library->m_missing.IsOpen() && Read(music + "/Waltz.mid") == Read(Song(Clementi)));
+  CHECK(Uploads::List()[0].status == Uploads::Added && Uploads::List()[0].songs == vector<string>{ "Waltz.mid" });
+  CHECK(Imported({ dir + "/Waltz.mp3" }) == "1 already there");
+  CHECK(!Exists(SheetMusic::Folder() + "/Working"));
+
+  // Kept beside the songs. Not those inside of a folder.
+  ofstream(music + "/Mine.flac") << "fLaC0123456789";
+  CHECK(Imported({ music + "/Mine.flac" }) == "Added 1 song" && Exists(music + "/Mine.mid"));
+  CHECK(Imported({ dir }) == "Drop recordings by themselves, not in a folder");
+
+  // What to check
+  Program(program, "echo check the bars may be wrong\n" + works);
+  CHECK(Imported({ write("Rubato.ogg", "OggS") }) == "Added 1 song. Check Rubato: the bars may be wrong");
+  CHECK(Uploads::List()[0].status == Uploads::Check && Uploads::List()[0].note == "The bars may be wrong");
+
+  // What fails, with the reason, even if it wrote something
+  Program(program, works + "echo failed no notes\nexit 1\n");
+  CHECK(Imported({ write("Silence.wav", "RIFF....WAVE") }) == "1 recording couldn't be read");
+  CHECK(Uploads::List()[0].status == Uploads::Failed && Uploads::List()[0].note.find("no notes") != string::npos);
+  Program(program, "echo text > \"$2\"\n");
+  CHECK(Imported({ dir + "/Silence.wav" }) == "1 recording couldn't be read" && !Exists(music + "/Silence.mid"));
+
+  // Cancelled: one that's read, and one that waits
+  const string pid = TestDir() + "/listening";
+  Program(program, "echo progress 40\necho $$ > '" + pid + "'\nexec sleep 60\n");
+  MyMusic::QueueDrop(write("First.mp3"));
+  MyMusic::QueueDrop(write("Second.mp3"));
+  Frame();
+  Start(new UploadsState(NewState()));
+  UploadsState *uploads = Is<UploadsState>();
+  for (int i = 0; i < 200 && (uploads->m_entries[1].note != "40 %" || Lines(pid) == 0); ++i) {
+    SDL_Delay(20);
+    Frame();
+  }
+  CHECK(uploads->m_entries[1].source == "First.mp3" && uploads->m_entries[1].note == "40 %");
+  REQUIRE(uploads->m_rows[0].can_cancel && uploads->m_rows[1].can_cancel && !uploads->m_rows[2].can_cancel);
+  LeaveMouse();
+  Screenshot("uploads-cancel");
+  Click(uploads->m_rows[0].cancel);
+  CHECK(uploads->m_entries[0].status == Uploads::Cancelled && !uploads->m_rows[0].can_cancel);
+  Click(uploads->m_rows[1].cancel);
+  for (int i = 0; i < 200 && ScoreImport::IsBusy(); ++i) {
+    SDL_Delay(20);
+    Frame();
+  }
+  CHECK(!ScoreImport::IsBusy() && Uploads::List()[1].status == Uploads::Cancelled);
+  CHECK(kill(atoi(Read(pid).c_str()), 0) != 0);
+  CHECK(!Exists(music + "/First.mid") && !Exists(SheetMusic::Folder() + "/Working"));
+  Start(new SongLibState(NewState()));
+  CHECK(Imported({}) == "2 cancelled");
+
+  // Goes on with the next ones
+  Program(program, works);
+  CHECK(Imported({ dir + "/Second.mp3" }) == "Added 1 song");
+  setenv("LINTHESIA_AUDIO", "", 1);
+  setenv("LINTHESIA_MUSESCORE", s_muse.c_str(), 1);
   SheetMusic::SearchAgain();
   for (int i = 0; i < 250 && !SheetMusic::Available(); ++i)
     SDL_Delay(20);
@@ -1913,6 +2027,7 @@ int main(int argc, char **argv) {
   TestUploads();
   TestRename();
   TestMissingPanel();
+  TestAudio();
   TestPicker();
   TestFolders();
   TestMeasures();

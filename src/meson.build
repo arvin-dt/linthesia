@@ -39,6 +39,7 @@ game_sources = files(
   'TrackStore.cpp',
   'Tape.cpp',
   'Notation.cpp',
+  'AudioScan.cpp',
   'PhotoScan.cpp',
   'Uploads.cpp',
   'UploadsState.cpp',

@@ -31,6 +31,7 @@ namespace MyMusic {
   const static int MaxEntries = 50000;
   const static int MaxDepth = 12;
   const static off_t MaxFileSize = 20 * 1024 * 1024;
+  const static off_t MaxAudioSize = 500 * 1024 * 1024;
 
   static vector<string> drops;
 
@@ -72,6 +73,15 @@ namespace MyMusic {
     return extension == ".jpg" || extension == ".jpeg" || extension == ".png";
   }
 
+  bool IsAudioName(const string &filename) {
+    const size_t dot = filename.find_last_of('.');
+    if (dot == string::npos || dot == 0)
+      return false;
+
+    const string extension = StringLower(filename.substr(dot));
+    return extension == ".mp3" || extension == ".wav" || extension == ".flac" || extension == ".ogg";
+  }
+
   bool IsDirectory(const string &path) {
     struct stat st;
     return stat(path.c_str(), &st) == 0 && S_ISDIR(st.st_mode);
@@ -84,7 +94,11 @@ namespace MyMusic {
     need_musescore += other.need_musescore;
     need_homr += other.need_homr;
     unreadable += other.unreadable;
+    need_audio += other.need_audio;
+    unheard += other.unheard;
+    cancelled += other.cancelled;
     limited = limited || other.limited;
+    audio_left = audio_left || other.audio_left;
     checks.insert(checks.end(), other.checks.begin(), other.checks.end());
   }
 
@@ -104,12 +118,19 @@ namespace MyMusic {
     if (need_homr > 0)
       text += STRING((text.empty() ? "" : ", ") << need_homr << (need_homr == 1 ? " photo needs" : " photos need") <<
                      " homr. See Photos in Help.");
+    if (unheard > 0)
+      text += STRING((text.empty() ? "" : ", ") << unheard << (unheard == 1 ? " recording" : " recordings") << " couldn't be read");
+    if (need_audio > 0)
+      text += STRING((text.empty() ? "" : ", ") << need_audio << (need_audio == 1 ? " recording needs" : " recordings need") <<
+                     " linthesia-audio. See Audio in Help.");
+    if (cancelled > 0)
+      text += STRING((text.empty() ? "" : ", ") << cancelled << " cancelled");
     if (checks.size() == 1)
       text += ". Check " + checks[0];
     else if (!checks.empty())
       text += STRING(". " << checks.size() << " to check, see Uploads in My Music");
     if (text.empty())
-      text = "No MIDI files or scores found";
+      text = audio_left ? "Drop recordings by themselves, not in a folder" : "No MIDI files or scores found";
     if (limited)
       text += " (stopped: too many files)";
     return text;
@@ -221,6 +242,26 @@ namespace MyMusic {
     return ReadFile(path, data) && (data.compare(0, 3, "\xff\xd8\xff") == 0 || data.compare(0, 4, "\x89PNG") == 0);
   }
 
+  bool IsAudio(const string &path) {
+    const int fd = open(path.c_str(), O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+    if (fd < 0)
+      return false;
+
+    struct stat st;
+    char start[12] = "";
+    const bool ok = fstat(fd, &st) == 0 && S_ISREG(st.st_mode) && st.st_size <= MaxAudioSize &&
+                    read(fd, start, sizeof(start)) == static_cast<ssize_t>(sizeof(start));
+    close(fd);
+    if (!ok)
+      return false;
+
+    // MP3 may begin with its title, or right away
+    const string s(start, sizeof(start));
+    return s.compare(0, 3, "ID3") == 0 || s.compare(0, 4, "fLaC") == 0 || s.compare(0, 4, "OggS") == 0 ||
+           (s.compare(0, 4, "RIFF") == 0 && s.compare(8, 4, "WAVE") == 0) ||
+           (s[0] == '\xff' && (s[1] & 0xe0) == 0xe0);
+  }
+
   string Add(const string &data, const string &name, const string &folder, Result &result) {
     const size_t dot = name.find_last_of('.');
 
@@ -286,6 +327,8 @@ namespace MyMusic {
         ListScore(path, destination, result);
       else if (IsPhotoName(names[i]) && !IsDirectory(path))
         result.scores.push_back(MakeScore(path, destination, true));
+      else if (IsAudioName(names[i]))
+        result.audio_left = true;
     }
   }
 
@@ -296,6 +339,21 @@ namespace MyMusic {
     // Copying a folder into itself would never end
     if (from.empty() || to.empty() || (IsDirectory(from) && IsInside(to, from))) {
       result.failed++;
+      return;
+    }
+
+      // May be kept beside the songs
+    const auto list_audio = [&](const string &folder) {
+      if (!IsAudio(from)) {
+        result.failed++;
+        return;
+      }
+      Score s = MakeScore(from, folder, false);
+      s.audio = true;
+      result.scores.push_back(s);
+    };
+    if (IsInside(from, to) && !IsDirectory(from) && IsAudioName(from)) {
+      list_audio(from.substr(0, from.find_last_of('/')));
       return;
     }
 
@@ -324,6 +382,8 @@ namespace MyMusic {
     }
     else if (IsMidiName(source) && IsMidiName(from))
       ImportFile(from, to, result);
+    else if (IsAudioName(source) && IsAudioName(from))
+      list_audio(to);
     else if (IsPhotoName(source) && IsPhotoName(from))
       result.scores.push_back(MakeScore(from, to, true));
     else if (IsScoreName(source) && IsScoreName(from)) {

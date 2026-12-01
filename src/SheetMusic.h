@@ -7,6 +7,7 @@
 #ifndef __SHEET_MUSIC_H
 #define __SHEET_MUSIC_H
 
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -50,7 +51,9 @@ namespace SheetMusic {
 
   // Runs a program. Whether it ended well, within some seconds.
   // Reads what it says, if output isn't null.
-  bool Run(const std::vector<std::string> &command, int timeout, std::string *output);
+  // Stops it as soon as go_on, which is asked often, is false.
+  bool Run(const std::vector<std::string> &command, int timeout, std::string *output,
+           const std::function<bool()> &go_on = std::function<bool()>());
 
   // Shows a file or folder with the program of the desktop for it
   bool Open(const std::string &path);

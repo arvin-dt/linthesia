@@ -15,7 +15,7 @@
 // Kept in a file, for all profiles. Any thread can use it.
 namespace Uploads {
 
-  enum Status { Waiting, Working, Added, AlreadyThere, Check, Failed, Missing, Interrupted };
+  enum Status { Waiting, Working, Added, AlreadyThere, Check, Failed, Missing, Interrupted, Cancelled };
 
   struct Entry {
     std::string id, source, note;

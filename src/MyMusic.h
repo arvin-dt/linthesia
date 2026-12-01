@@ -22,11 +22,13 @@ namespace MyMusic {
   bool IsScoreName(const std::string &filename);
   // Photos or scans of sheet music, which homr can read
   bool IsPhotoName(const std::string &filename);
+  // Recordings, which linthesia-audio can read
+  bool IsAudioName(const std::string &filename);
   bool IsDirectory(const std::string &path);
 
   struct Score {
     std::string source, folder;
-    bool photo = false;
+    bool photo = false, audio = false;
 
     // Of photos: those of the other pages, and what it's called then
     std::vector<std::string> pages;
@@ -43,9 +45,13 @@ namespace MyMusic {
     int need_musescore = 0;  // scores, without it
     int need_homr = 0;       // photos, without it
     int unreadable = 0;      // photos
+    int need_audio = 0;      // recordings, without linthesia-audio
+    int unheard = 0;         // recordings that couldn't be read
+    int cancelled = 0;
     bool limited = false; // the folder was too big
+    bool audio_left = false;  // recordings in a folder
 
-    // What to check in songs made from photos
+    // What to check in songs made from photos or recordings
     std::vector<std::string> checks;
 
     // What was added, or was there before
@@ -61,7 +67,8 @@ namespace MyMusic {
   };
 
   // Copies a file, or the MIDI files inside of a folder, into destination.
-  // Scores are only listed in the result.
+  // Scores are only listed in the result. Recordings only count by themselves, as
+  // a folder may have hundreds and each takes minutes.
   // Never replaces anything, and doesn't follow links to folders.
   void Import(const std::string &source, const std::string &destination, Result &result);
 
@@ -73,6 +80,8 @@ namespace MyMusic {
   bool ReadMidi(const std::string &path, std::string &data);
   bool ReadScore(const std::string &path, std::string &data);
   bool ReadPhoto(const std::string &path, std::string &data);
+  // Only looks how it begins
+  bool IsAudio(const std::string &path);
 
   // Photos called "name-1", "name-2" and so on are the pages of one song
   void JoinPages(std::vector<Score> &scores);

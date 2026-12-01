@@ -5,6 +5,7 @@
 // See COPYING for license information
 
 #include "LibraryPanels.h"
+#include "AudioScan.h"
 #include "FileSelector.h"
 #include "FreePlayState.h"
 #include "PhotoScan.h"
@@ -26,8 +27,24 @@ using namespace std;
 const static int Left = 40;
 const static char *MuseCommand = "sudo snap install musescore";
 
-bool MissingPanel::IsNeeded(bool photos) {
-  return SheetMusic::IsMissing() || (photos && PhotoScan::IsMissing());
+static bool HasScores(const vector<MyMusic::Score> &scores) {
+  return any_of(scores.begin(), scores.end(), [](const MyMusic::Score &s) { return !s.audio; });
+}
+
+static bool HasPhotos(const vector<MyMusic::Score> &scores) {
+  return any_of(scores.begin(), scores.end(), [](const MyMusic::Score &s) { return s.photo; });
+}
+
+static bool HasAudio(const vector<MyMusic::Score> &scores) {
+  return any_of(scores.begin(), scores.end(), [](const MyMusic::Score &s) { return s.audio; });
+}
+
+bool MissingPanel::IsNeeded(bool scores, bool photos, bool audio) {
+  return (scores && SheetMusic::IsMissing()) || (photos && PhotoScan::IsMissing()) || (audio && AudioScan::IsMissing());
+}
+
+bool MissingPanel::IsNeeded(const vector<MyMusic::Score> &scores) {
+  return IsNeeded(HasScores(scores), HasPhotos(scores), HasAudio(scores));
 }
 
 void MissingPanel::Open(const MyMusic::Result &result) {
@@ -43,10 +60,9 @@ void MissingPanel::Open() {
   m_copied = m_message = "";
 }
 
-bool MissingPanel::Photos() const {
-  return !m_for_dropped ||
-    any_of(dropped.scores.begin(), dropped.scores.end(), [](const MyMusic::Score &s) { return s.photo; });
-}
+bool MissingPanel::Scores() const { return !m_for_dropped || HasScores(dropped.scores); }
+bool MissingPanel::Photos() const { return !m_for_dropped || HasPhotos(dropped.scores); }
+bool MissingPanel::Audio() const { return !m_for_dropped || HasAudio(dropped.scores); }
 
 MissingPanel::Answer MissingPanel::Update(const MouseInfo &mouse, int width, int height) {
   m_again = ButtonState(Left, height - 60, 130, 34);
@@ -56,7 +72,7 @@ MissingPanel::Answer MissingPanel::Update(const MouseInfo &mouse, int width, int
     b->Update(mouse);
 
   m_rows.clear();
-  m_muse_y = m_homr_y = 0;
+  m_muse_y = m_homr_y = m_audio_y = 0;
   int y = 150;
   const auto add = [&](const string &command) {
     Row row = { command, ButtonState(width - Left - 80, y - 6, 80, 26), y };
@@ -66,10 +82,13 @@ MissingPanel::Answer MissingPanel::Update(const MouseInfo &mouse, int width, int
   };
   // One command does it all, if the source is there
   const bool homr = Photos() && PhotoScan::IsMissing();
-  const string make = PhotoScan::MakeCommand(homr ? "photos" : "sheet-music");
+  const bool audio = Audio() && AudioScan::IsMissing();
+  const bool muse = Scores() && (SheetMusic::IsMissing() || SheetMusic::IsSearching());
+  const string make = PhotoScan::MakeCommand(string(homr ? "photos" : muse || !audio ? "sheet-music" : "audio") +
+                                             (audio && (homr || muse) ? " audio" : ""));
   m_make = !make.empty();
 
-  if (SheetMusic::IsMissing() || SheetMusic::IsSearching()) {
+  if (muse) {
     m_muse_y = y;
     y += 30;
     if (!m_make) {
@@ -83,6 +102,10 @@ MissingPanel::Answer MissingPanel::Update(const MouseInfo &mouse, int width, int
     for (const string &c : PhotoScan::Commands())
       if (!m_make)
         add(c);
+  }
+  if (audio) {
+    m_audio_y = y;
+    y += 50;
   }
   if (m_make) {
     y += 16;
@@ -103,7 +126,7 @@ MissingPanel::Answer MissingPanel::Update(const MouseInfo &mouse, int width, int
     m_looking = false;
     m_message = "Still missing. It has to be installed completely first.";
   }
-  if (!SheetMusic::IsSearching() && !IsNeeded(Photos()))
+  if (!SheetMusic::IsSearching() && !IsNeeded(Scores(), Photos(), Audio()))
     return Continue;
   return m_continue.hit ? Continue : m_cancel.hit ? Cancel : None;
 }
@@ -116,15 +139,20 @@ void MissingPanel::Draw(Renderer &renderer, int width, int height) const {
     else w << fitted;
   };
 
-  write(m_for_dropped ? "Something is missing to add these" : "Something is missing to add scores and photos", 78, 20, false);
+  write(m_for_dropped ? "Something is missing to add these" : "Something is missing to add scores, photos and audio", 78, 20, false);
   write(string("MIDI files don't need it. These are free programs by others. ") +
-        (m_make ? "Run this in a terminal:" : "Run these in a terminal, in this order:"), 112, 13, true);
+        (m_rows.empty() ? "" : m_make ? "Run this in a terminal:" : "Run these in a terminal, in this order:"), 112, 13, true);
 
   if (m_muse_y)
     write("MuseScore 4, for scores and photos" + string(SheetMusic::IsSearching() ? " (looking for it...)" : ""), m_muse_y, 15, false);
   if (m_homr_y) {
     write("homr, for photos of sheet music", m_homr_y, 15, false);
     write("About 700 MB. It reads them on this computer, they aren't sent anywhere.", m_homr_y + 22, 13, true);
+  }
+  if (m_audio_y) {
+    write("linthesia-audio, for recordings of a piano", m_audio_y, 15, false);
+    write(m_make ? "About 1.2 GB. It reads them on this computer, they aren't sent anywhere."
+                 : "About 1.2 GB. It's installed from the source of the game: make audio", m_audio_y + 22, 13, true);
   }
   for (const Row &r : m_rows) {
     int size = 13;

@@ -27,6 +27,21 @@ The tests are in `tests/`, and only built to be run. They use a temporary folder
 - Linthesia provides you with several musics that will be installed in `/usr/share/linthesia/music/` you can use `--lib-path` to define an other path when required. (read `linthesia -h` since last used path is preserved).
 - Linthesia will use anything it finds to play sound. You might want to install `fluidsynth` or `TiMidity++` to run the midi server required for it to produce a sound. You keyboard might provide output that can (probably) be used too, if wanted.
 
+## Sound
+
+    $ make service                   # FluidSynth as a service, also to update it
+    $ make service BUFFER=512        # if it crackles (256 otherwise)
+    $ make service GAIN=0.5          # quieter
+    $ make service-status            # also tells whether it's in swap, and real-time
+
+Settings are kept until they're given again. The soundfont is kept out of swap, and with PipeWire the sound has real-time priority.
+
+A better piano, by Alexander Holm (CC BY 3.0), is optional. It takes 1.4 GB of memory, so not with less than 8 GB:
+
+    $ make salamander                # downloads 296 MB
+    $ make service PIANO=salamander  # or PIANO=none, or the path of another .sf2
+    $ make salamander-uninstall
+
 ## Sheet music (optional)
 
 With [MuseScore](https://musescore.org) 4 installed, Linthesia can write songs and recordings as sheet music, and show it while you play (F7). Scores (`.musicxml`, `.mxl`, `.mscz`, `.mscx`) dropped onto the window become songs in My Music. Everything else works without it.

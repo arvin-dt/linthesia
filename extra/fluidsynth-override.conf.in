@@ -1,6 +1,8 @@
 # Ubuntu doesn't allow the namespaces that the packaged sandboxing needs
 # (the service failed with 218/CAPABILITIES), and the default gain is low.
 # Installed by "make service". To undo: make service-uninstall
+# Buffer: @BUFFER@
+# Piano: @PIANO@
 
 [Unit]
 # No lock file: a crash would leave it behind and prevent the next start
@@ -23,7 +25,14 @@ NotifyAccess=none
 Restart=on-failure
 RestartSec=3
 
+# The soundfont stays in memory. In swap, the first notes after a while come
+# late. FluidSynth would lock it there, but users may only lock a few MB.
+MemorySwapMax=0
+# Before others, if there's more to do than time. With PipeWire the thread
+# that plays also becomes a real-time one, by RealtimeKit.
+CPUWeight=1000
+
 # Without a terminal it would exit when its input ends, so keep that open
 # (its server mode would too, but opens a network port)
 ExecStart=
-ExecStart=/bin/bash -c 'exec /usr/bin/fluidsynth -q -g @GAIN@ -a pulseaudio -m alsa_seq -p FluidSynth -r 48000 -z 512 /usr/share/sounds/sf2/FluidR3_GM.sf2 < <(exec sleep infinity)'
+ExecStart=/bin/bash -c 'exec /usr/bin/fluidsynth -q -g @GAIN@ -a @DRIVER@ -m alsa_seq -p FluidSynth -r 48000 -z @BUFFER@ /usr/share/sounds/sf2/FluidR3_GM.sf2@PIANOFILE@ < <(exec sleep infinity)'

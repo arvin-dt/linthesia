@@ -1,0 +1,16 @@
+[project]
+name = "linthesia-audio"
+version = "1"
+description = "Reads recordings of a piano into MIDI, for Linthesia"
+requires-python = "==3.12.*"
+dependencies = ["transkun", "beat-this", "torch", "torchaudio", "soundfile", "soxr", "numpy"]
+
+[project.scripts]
+linthesia-audio = "linthesia_audio:main"
+
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+py-modules = ["linthesia_audio"]

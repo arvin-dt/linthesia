@@ -63,6 +63,15 @@ It's for Ubuntu, as your own user, and skips what's there. Elsewhere, install Mu
 
 Set `LINTHESIA_HOMR` to the whole path of homr if it's elsewhere, or to nothing to never use it. Help (the Photos tab) tells whether it was found.
 
+## Recordings of a piano (optional)
+
+Recordings (`.mp3`, `.wav`, `.flac`, `.ogg`) dropped onto the window become songs in My Music, with a track for each hand. The notes are read by [Transkun](https://github.com/Yujia-Yan/Transkun) and the beats by [beat_this](https://github.com/CPJKU/beat_this). It runs on this computer, takes one to three times as long as the recording and 1.5 GB of memory, and makes mistakes. It's for a piano by itself: of bands and singers, much is missing or wrong. MuseScore isn't needed.
+
+    $ make audio            # uv and linthesia-audio (1.2 GB): what's missing of them
+    $ make audio-uninstall  # removes linthesia-audio and its models
+
+Run `make audio` again after updating the source. Set `LINTHESIA_AUDIO` to the whole path of linthesia-audio if it's elsewhere, or to nothing to never use it. Help (the Audio tab) tells whether it was found.
+
 ## Credits
 
 Visit https://github.com/linthesia/linthesia for more info.

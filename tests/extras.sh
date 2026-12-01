@@ -11,16 +11,16 @@ trap 'exit 1' INT TERM
 bin=${dir:?}/bin
 log=${dir:?}/log
 fails=0
-unset LINTHESIA_HOMR LINTHESIA_MUSESCORE FORCE
+unset LINTHESIA_HOMR LINTHESIA_AUDIO LINTHESIA_MUSESCORE FORCE
 
-program() { printf '#!/bin/sh\n%s\n' "$2" > "${bin:?}/$1"; chmod +x "${bin:?}/$1"; }
+program() { rm -f "${bin:?}/$1"; printf '#!/bin/sh\n%s\n' "$2" > "${bin:?}/$1"; chmod +x "${bin:?}/$1"; }
 
 # Only these are found, and nothing of the system that could install.
 # Without the programs that are named.
 fresh() {
   rm -rf "${dir:?}/bin" "${dir:?}/home" "${dir:?}/tools"
   mkdir -p "${bin:?}" "${dir:?}/home/.local/bin" "${dir:?}/tools"
-  for p in sh cat sed head grep timeout readlink dirname mkdir chmod rm ln printf; do
+  for p in sh cat sed head grep timeout readlink dirname mkdir mktemp cksum chmod rm cp ln printf; do
     ln -s "$(command -v $p)" "${bin:?}/$p"
   done
   : > "$log"
@@ -35,6 +35,18 @@ fresh() {
   cat > "${dir:?}/uv" <<U
 #!/bin/sh
 echo "uv \$*" >> '$log'
+case "\$*" in *linthesia-audio*)
+  case "\$2" in
+    install) for last; do :; done
+      [ -s "\$last/linthesia_audio.py" ] && [ -s "\$last/versions.txt" ] || exit 1
+      mkdir -p '$dir/tools/linthesia-audio/bin'
+      printf '#!/bin/sh\necho "audio \$*" >> "$log"\n[ ! -e "$dir/broken" ]\n' > '$dir/tools/linthesia-audio/bin/linthesia-audio'
+      chmod +x '$dir/tools/linthesia-audio/bin/linthesia-audio'
+      ln -sf '$dir/tools/linthesia-audio/bin/linthesia-audio' '$dir/home/.local/bin/linthesia-audio' ;;
+    uninstall) rm -rf '$dir/tools/linthesia-audio' '$dir/home/.local/bin/linthesia-audio' ;;
+  esac
+  exit ;;
+esac
 case "\$1 \$2" in
   "tool dir") echo '$dir/tools' ;;
   "tool install") mkdir -p '$dir/tools/homr/bin' '$dir/tools/homr/lib/python3.12/site-packages/homr-1.dist-info'
@@ -139,9 +151,10 @@ check 'did "sudo snap install musescore" && has "MuseScore: installed"'
 
 # Turned off, or somewhere else
 fresh
-export LINTHESIA_MUSESCORE= LINTHESIA_HOMR=
+export LINTHESIA_MUSESCORE= LINTHESIA_HOMR= LINTHESIA_AUDIO=
 run all
-check '[ $code = 0 ] && has "turned off by LINTHESIA_HOMR" && ! did "snap install"'
+check '[ $code = 0 ] && has "turned off by LINTHESIA_HOMR" && has "turned off by LINTHESIA_AUDIO" && ! did "snap install"'
+unset LINTHESIA_AUDIO
 : > "$log"
 export LINTHESIA_MUSESCORE=/not/there LINTHESIA_HOMR=/not/there
 run sheet-music
@@ -197,6 +210,47 @@ program homr 'exit 1'
 run check
 check '[ $code = 1 ] && has "FAIL  reads a page"'
 check '[ -z "$(ls -d "$dir"/home/linthesia-check.* 2>/dev/null)" ]'
+
+# Recordings. Neither MuseScore nor git is needed.
+fresh git
+run status
+check 'has "make audio"'
+run audio
+check '[ $code = 0 ] && has "linthesia-audio: installed" && did "astral-uv" && ! did "snap install musescore"'
+check 'did "--constraints" && did "audio --init" && did "audio --check"'
+check '[ -z "$(ls -d "$dir"/home/linthesia-audio.* 2>/dev/null)" ]'
+: > "$log"
+run audio
+check '[ $code = 0 ] && has "already there" && ! did "tool install" && ! did sudo'
+run status
+check 'has "the version of this source"'
+
+# Another version is replaced, as it's the game's own
+echo old > "$dir/tools/linthesia-audio/linthesia.version"
+run status
+check 'has "another version than this source"'
+run audio
+check '[ $code = 0 ] && did "tool install" && has "linthesia-audio: installed"'
+
+# What fails isn't called installed
+: > "${dir:?}/broken"
+run audio
+check '[ $code = 1 ] && has "couldn" && ! has "already there"'
+rm "${dir:?}/broken"
+run uninstall-audio
+check '[ $code = 0 ] && did "tool uninstall linthesia-audio" && [ ! -e "$dir/tools/linthesia-audio" ]'
+run uninstall-audio
+check '[ $code = 0 ] && has "nothing is done"'
+
+# One from elsewhere is never touched
+program linthesia-audio 'exit 0'
+: > "$log"
+run audio
+check '[ $code = 0 ] && has "left alone" && ! did "tool install"'
+export LINTHESIA_AUDIO=/not/there
+run audio
+check '[ $code = 1 ] && has "LINTHESIA_AUDIO is"'
+unset LINTHESIA_AUDIO
 
 # Not as root
 fresh

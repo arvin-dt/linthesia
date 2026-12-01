@@ -1,0 +1,8 @@
+# Only for training
+seaborn ; sys_platform == 'never'
+matplotlib ; sys_platform == 'never'
+tensorboard ; sys_platform == 'never'
+torch-optimizer ; sys_platform == 'never'
+sox ; sys_platform == 'never'
+pydub ; sys_platform == 'never'
+ncls ; sys_platform == 'never'

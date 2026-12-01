@@ -1,6 +1,6 @@
 #!/bin/sh
 # Installs the optional programs, or tells about them. Called by the Makefile.
-#   extras.sh sheet-music | photos | all | status | check | uninstall-photos
+#   extras.sh sheet-music | photos | audio | all | status | check | uninstall-photos | uninstall-audio
 # What is there already is left alone. FORCE=1 replaces another version of homr.
 set -eu
 
@@ -96,7 +96,7 @@ sheet_music() {
 install_uv() {
   find_uv >/dev/null && return 0
   need_snap uv "Get it from https://docs.astral.sh/uv and run this again."
-  say "Installing uv, which installs homr (sudo asks for your password)"
+  say "Installing uv, which installs ${1:-homr} (sudo asks for your password)"
   sudo snap install astral-uv --classic
   find_uv >/dev/null || fail "uv was installed, but isn't found. Open a new terminal and run this again."
 }
@@ -145,6 +145,72 @@ photos() {
   say "homr: installed ($path)"
 }
 
+find_audio() {
+  if [ "${LINTHESIA_AUDIO+set}" ]; then
+    [ -n "$LINTHESIA_AUDIO" ] && command -v "$LINTHESIA_AUDIO"
+  else
+    command -v linthesia-audio 2>/dev/null || command -v "$HOME/.local/bin/linthesia-audio"
+  fi
+}
+
+audio_tool() {
+  uv=$(find_uv) || return 1
+  tool=$("$uv" tool dir 2>/dev/null)/linthesia-audio
+  [ -d "$tool" ] && echo "$tool"
+}
+
+audio_is_tool() {
+  tool=$(audio_tool) && path=$(find_audio) && [ "$(readlink -f "$path")" = "$(readlink -f "$tool/bin/linthesia-audio")" ]
+}
+
+# Of what's in the source, and what was installed
+audio_source() { cat "$dir/audio/linthesia_audio.py" "$dir/audio/pyproject.toml" "$dir/audio/versions.txt" "$dir/audio/overrides.txt" | cksum; }
+audio_have() { tool=$(audio_tool) && cat "$tool/linthesia.version" 2>/dev/null; }
+
+audio_models() {
+  say "Checking the models of linthesia-audio"
+  "$1" --init >/dev/null 2>&1 || fail "The model of the beats couldn't be downloaded. Run this again to retry."
+  "$1" --check >/dev/null 2>&1 || fail "linthesia-audio is there, but doesn't run: $1"
+}
+
+audio() {
+  if [ "${LINTHESIA_AUDIO+set}" ] && [ -z "$LINTHESIA_AUDIO" ]; then
+    say "linthesia-audio: turned off by LINTHESIA_AUDIO, so nothing is done."
+    return 0
+  fi
+
+  if path=$(find_audio); then
+    if ! audio_is_tool; then
+      say "linthesia-audio: left alone, it wasn't installed by uv ($path)"
+      return 0
+    fi
+    if [ "$(audio_have)" = "$(audio_source)" ]; then
+      audio_models "$path"
+      say "linthesia-audio: already there ($path)"
+      return 0
+    fi
+  elif [ -n "${LINTHESIA_AUDIO:-}" ]; then
+    fail "LINTHESIA_AUDIO is $LINTHESIA_AUDIO, which isn't there. Unset or correct it."
+  fi
+
+  install_uv linthesia-audio
+  uv=$(find_uv)
+  say "Installing linthesia-audio, about 1.2 GB with its models"
+  # A copy, as building leaves files. In the home folder, since uv may be a snap.
+  copy=$(mktemp -d "$HOME/linthesia-audio.XXXXXX")
+  trap 'rm -rf "${copy:?}"' EXIT
+  trap 'exit 1' INT TERM
+  cp "$dir/audio/linthesia_audio.py" "$dir/audio/pyproject.toml" "$dir/audio/versions.txt" "$dir/audio/overrides.txt" "$copy/"
+  # PyTorch without what's only for graphics cards, which is several GB
+  "$uv" tool install --force --reinstall-package linthesia-audio --python 3.12 \
+    --index https://download.pytorch.org/whl/cpu --index-strategy unsafe-best-match \
+    --constraints "$copy/versions.txt" --overrides "$copy/overrides.txt" "$copy"
+  path=$(find_audio) || fail "linthesia-audio was installed, but isn't found. Maybe it's in: $("$uv" tool dir --bin)"
+  audio_models "$path"
+  tool=$(audio_tool) && audio_source > "$tool/linthesia.version"
+  say "linthesia-audio: installed ($path)"
+}
+
 picker() {
   if command -v zenity >/dev/null 2>&1 || command -v kdialog >/dev/null 2>&1; then
     say "File chooser: already there"
@@ -166,7 +232,15 @@ status() {
   else
     say "homr:         isn't there (make photos)"
   fi
-  if uv=$(find_uv); then say "uv:           $uv"; else say "uv:           isn't there (make photos)"; fi
+  if path=$(find_audio); then
+    if ! audio_is_tool; then say "Audio:        $path, not installed by uv"
+    elif [ "$(audio_have)" = "$(audio_source)" ]; then say "Audio:        $path, the version of this source"
+    else say "Audio:        $path, another version than this source (make audio)"
+    fi
+  else
+    say "Audio:        linthesia-audio isn't there (make audio)"
+  fi
+  if uv=$(find_uv); then say "uv:           $uv"; else say "uv:           isn't there (make photos, or audio)"; fi
   if chooser=$(command -v zenity || command -v kdialog); then say "File chooser: $chooser"
   else say "File chooser: isn't there (make extras)"; fi
 }
@@ -179,6 +253,12 @@ check() {
   code=0
   python3 "$dir/check/check.py" "${found% *}" ${homr:+"$homr"} || code=$?
   [ -n "$homr" ] || say "homr wasn't checked, it isn't there (make photos)"
+  if audio=$(find_audio); then
+    if "$audio" --check >/dev/null 2>&1; then say "linthesia-audio loads its models"
+    else say "FAIL: linthesia-audio doesn't load its models (make audio)"; code=1; fi
+  else
+    say "linthesia-audio wasn't checked, it isn't there (make audio)"
+  fi
   return $code
 }
 
@@ -189,12 +269,20 @@ uninstall_photos() {
   say "homr and its models are gone. MuseScore, uv and your songs stay."
 }
 
+uninstall_audio() {
+  tool=$(audio_tool) || { say "linthesia-audio: uv has none, so nothing is done."; return 0; }
+  "$(find_uv)" tool uninstall linthesia-audio
+  say "linthesia-audio and its models are gone. uv and your songs stay."
+}
+
 case ${1:-} in
   sheet-music) sheet_music ;;
   photos) sheet_music; photos ;;
-  all) sheet_music; photos; picker ;;
+  audio) audio ;;
+  all) sheet_music; photos; audio; picker ;;
   status) status ;;
   check) check ;;
   uninstall-photos) uninstall_photos ;;
-  *) fail "Use make sheet-music, photos, extras, extras-status, extras-check or photos-uninstall" ;;
+  uninstall-audio) uninstall_audio ;;
+  *) fail "Use make sheet-music, photos, audio, extras, extras-status, extras-check, photos-uninstall or audio-uninstall" ;;
 esac

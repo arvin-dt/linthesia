@@ -1,0 +1,151 @@
+"""What's made of the notes and beats of a recording. Needs no models.
+  audio.py FOLDER"""
+
+import random
+import struct
+import sys
+
+sys.path.insert(0, sys.argv[1])
+import linthesia_audio as a  # noqa: E402
+
+fails = 0
+
+
+def check(ok, what):
+    global fails
+    if not ok:
+        fails += 1
+        print("FAIL: " + what)
+
+
+def N(start, pitch, length=0.4, velocity=70):
+    return a.Note(start, start + length, pitch, velocity)
+
+
+def read(data):
+    """Tracks of (seconds, status, bytes), as a player would play them"""
+    assert data[:4] == b"MThd"
+    _, count, pulses = struct.unpack(">HHH", data[8:14])
+    at, tracks = 14, []
+    for _ in range(count):
+        assert data[at:at + 4] == b"MTrk"
+        size = struct.unpack(">I", data[at + 4:at + 8])[0]
+        d, i, pulse, events = data[at + 8:at + 8 + size], 0, 0, []
+        at += 8 + size
+        while i < len(d):
+            n = 0
+            while True:
+                n = n << 7 | d[i] & 0x7F
+                i += 1
+                if not d[i - 1] & 0x80:
+                    break
+            pulse += n
+            s = d[i]
+            if s == 0xFF:
+                kind, size2 = d[i + 1], d[i + 2]
+                events.append((pulse, 0xFF00 | kind, d[i + 3:i + 3 + size2]))
+                i += 3 + size2
+            else:
+                size2 = 1 if s & 0xF0 == 0xC0 else 2
+                events.append((pulse, s, d[i + 1:i + 1 + size2]))
+                i += 1 + size2
+        tracks.append(events)
+    assert at == len(data)
+    tempos = [(p, int.from_bytes(b, "big")) for p, s, b in tracks[0] if s == 0xFF51]
+
+    def seconds(pulse):
+        t, last, tempo = 0.0, 0, 500000
+        for p, new in tempos:
+            if p >= pulse:
+                break
+            t += (p - last) * tempo / pulses / 1e6
+            last, tempo = p, new
+        return t + (pulse - last) * tempo / pulses / 1e6
+
+    return tracks, seconds
+
+
+# Beats: one that's doubled, one that's missing, and slowing down
+b = [0.5 * i for i in range(40)]
+check(a.even_beats(b) == b, "even beats stay")
+check(len(a.even_beats(b[:10] + [4.6] + b[10:])) == 40, "an extra one goes")
+check(len(a.even_beats(b[:10] + b[11:])) == 40, "a missing one is added")
+slow, t = [], 0.0
+for i in range(60):
+    slow.append(t)
+    t += 0.5 * 1.012 ** i
+check(a.even_beats(slow) == slow, "slowing down to half is followed")
+check(a.even_beats([1, 2]) == [] and a.even_beats([]) == [] and a.even_beats([1] * 9) == [], "too few")
+
+# Bars
+check(a.find_meter(b, b[2::3]) == (3, 2, True), "waltz with a pickup")
+check(a.find_meter(b, b[::4]) == (4, 0, True), "common time")
+check(not a.find_meter(b, [b[i] for i in (0, 3, 7, 9, 14, 16, 21)])[2], "odd bars aren't certain")
+check(not a.find_meter(b, [])[2], "no bars aren't certain")
+
+# Times stay as played, and bars begin where they were heard
+random.seed(3)
+for meter, start in ((4, 0.0), (3, 1.3), (4, 7.7), (2, 0.2)):
+    beats, t = [], start
+    for i in range(80):
+        beats.append(t)
+        t += 0.5 + 0.1 * random.random()
+    for lead in (0.0, 0.9):
+        first = max(0.0, beats[0] - lead)
+        notes = [N(first, 60)] + [N(random.uniform(first + .5, beats[-1]), random.randint(30, 90)) for _ in range(200)]
+        data, checks = a.build(notes, [(beats[3], beats[5])], beats, beats[1::meter])
+        tracks, seconds = read(data)
+        on = sorted((seconds(p), d[0]) for tr in tracks[1:] for p, s, d in tr if s & 0xF0 == 0x90)
+        want = sorted((n.start, n.pitch) for n in a.tidy(notes))
+        offset = on[0][0] - want[0][0]
+        check(len(on) == len(want) and max(abs(x[0] - offset - y[0]) for x, y in zip(on, want)) < 0.003, "times %s %s" % (meter, start))
+        check(not checks, "nothing to check")
+        pulses = [a.Grid(a.even_beats(beats), min(n.start for n in notes), meter, 1).pulse(x) for x in beats[1::meter]]
+        check(all(p % (meter * a.PULSES) == 0 for p in pulses), "bars %s %s %s" % (meter, start, pulses[:3]))
+        check(on[0][0] < (meter + 1) * 0.65, "begins within a bar")
+        ended = sorted((s & 0xF, d[0]) for tr in tracks[1:] for p, s, d in tr if s & 0xF0 == 0x80)
+        check(len(ended) == len(on), "all end")
+        check(all(sum(s & 0xF0 == 0xB0 for _, s, _ in tr) == 2 for tr in tracks[1:]), "both hands have the pedal")
+
+# Without beats there's a song anyway
+data, checks = a.build([N(3 + i, 60) for i in range(5)], [], [], [])
+check(len(checks) == 1 and "no beat" in checks[0], "no beat is told")
+tracks, seconds = read(data)
+check(seconds(next(p for p, s, d in tracks[1] if s & 0xF0 == 0x90)) < 0.01, "begins right away")
+check(len(tracks) == 2, "one hand")
+checks = a.build([N(i / 4, 60 + i % 5, 0.01) for i in range(40)], [], b, b[::4])[1]
+check(any("very short" in c for c in checks), "short notes are told")
+checks = a.build([N(0.3 * i + 0.013, 60 + i % 5, 0.01) for i in range(40)], [], b, b[::4])[1]
+check(any("very short" in c for c in checks), "short notes are told, wherever they are")
+checks = a.build([N(i / 4, 60 + i % 5, 0.01 if i % 6 == 0 else 0.2) for i in range(60)], [], b, b[::4])[1]
+check(checks == [], "some short notes are usual")
+try:
+    a.build([], [], b, b)
+    check(False, "no notes")
+except a.Unusable:
+    pass
+
+# The same key at once, or before it was let go
+t = a.tidy([N(1, 60, 1), N(1.01, 60, 2), N(2, 60, 1), N(2.05, 60, 0.001)])
+check([n.start for n in t] == [1, 2, 2.05], "doubled notes are one")
+check(t[0].end == 2 and t[1].end == 2.05 and abs(t[2].end - 2.11) < 1e-9, "they end before the next")
+
+
+# Hands: accompaniment and melody, also where both are high or low
+def hands(pairs):
+    notes = [N(i * 0.3, p) for i, (l, r) in enumerate(pairs) for p in l + r]
+    want = [left for l, r in pairs for left in [True] * len(l) + [False] * len(r)]
+    got = a.split_hands(notes)
+    return sum(x == y for x, y in zip(got, want)) / len(want)
+
+
+check(hands([([36 + i % 12, 43 + i % 12], [64 + i % 9, 72 + i % 5]) for i in range(60)]) == 1, "usual hands")
+check(hands([([60, 64], [76, 81]) for _ in range(40)]) == 1, "both high")
+check(hands([([31, 38], [50, 55]) for _ in range(40)]) == 1, "both low")
+check(hands([([48, 52, 55], []) if i % 2 else ([], [67, 72]) for i in range(40)]) == 1, "in turns")
+
+for n, want in ((0, b"\x00"), (127, b"\x7f"), (128, b"\x81\x00"), (16384, b"\x81\x80\x00")):
+    check(a.number(n) == want, "number %d" % n)
+
+print("All passed" if not fails else "%d failed" % fails)
+sys.exit(1 if fails else 0)

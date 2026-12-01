@@ -6,6 +6,12 @@ schema = files('../extra/com.github.linthesia.linthesia.gschema.xml')
 # What make installs, with stand-ins for everything that would
 test('extras', find_program('extras.sh'), args: [files('../extra/extras.sh')], suite: 'game')
 
+# How recordings are put together, without the models
+python = find_program('python3', required: false)
+if python.found()
+  test('audio', python, args: ['-B', files('audio.py'), meson.project_source_root() / 'extra' / 'audio'], suite: 'game')
+endif
+
 # The graphics and music of the sources, instead of the installed ones
 test_args = [
   '-UGRAPHDIR', '-DGRAPHDIR="@0@"'.format(source_root / 'graphics'),

@@ -34,7 +34,7 @@ DRIVER = $(shell systemctl --user is-active --quiet pipewire.service && \
            fluidsynth -a help 2>&1 | grep -q "'pipewire'" && echo pipewire || echo pulseaudio)
 
 .DEFAULT_GOAL := help
-.PHONY: sheet-music photos extras extras-status extras-check photos-uninstall help prereqs build test test-alsa install not-root service service-update \
+.PHONY: sheet-music photos audio audio-uninstall extras extras-status extras-check photos-uninstall help prereqs build test test-alsa install not-root service service-update \
         service-restart service-status service-uninstall salamander salamander-uninstall
 
 help: ## Show this help
@@ -64,6 +64,9 @@ sheet-music: ## Optional: MuseScore 4, for sheet music and scores (uses sudo)
 photos: ## Optional: that and homr, to read photos (700 MB, uses sudo)
 	@FORCE='$(FORCE)' sh extra/extras.sh photos
 
+audio: ## Optional: to read recordings of a piano (1.2 GB, uses sudo if uv is missing)
+	@sh extra/extras.sh audio
+
 extras: ## Optional: all of those, and a file chooser (uses sudo)
 	@FORCE='$(FORCE)' sh extra/extras.sh all
 
@@ -75,6 +78,9 @@ extras-check: ## Check that they still work, with a page whose notes are known
 
 photos-uninstall: ## Remove homr and its models
 	@sh extra/extras.sh uninstall-photos
+
+audio-uninstall: ## Remove linthesia-audio and its models
+	@sh extra/extras.sh uninstall-audio
 
 # The service belongs to the user who is logged in
 not-root:

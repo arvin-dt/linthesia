@@ -106,6 +106,20 @@ private:
 
   void StartAttempt();
   void SaveAttempt();
+
+  // Restarting or leaving from the piano only keeps how long was played
+  bool m_discard_score = false;
+
+  // Keys of the piano that work like the computer's: the lowest key held,
+  // and the first, second or third white key above it
+  enum PianoCommand { PianoNone, PianoPause, PianoRestart, PianoClose };
+  PianoCommand m_piano_command = PianoNone;
+  bool m_lowest_held = false;
+  std::set<int> m_command_keys;  // until they're released
+  int lowestKey() const;
+
+  // Whether the note is part of a command, and then not played
+  bool pianoCommand(const MidiEvent &ev);
   bool isLearningTrack(size_t track_id) const;
   bool isReplaying() const;
   void recordHit(const TranslatedNote &note);
@@ -181,6 +195,7 @@ private:
 
   // The section, or the song if there's none
   void restart();
+  void restartWithoutScore();
   std::vector<size_t> ownTracks() const;
   void setPlayed(How how, Who who);
   void applyTracks(const std::vector<Track::Properties> &tracks);

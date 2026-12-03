@@ -166,6 +166,7 @@ void PlayingState::StartAttempt() {
 
   m_recorder.Start(a);
   m_attempt_saved = false;
+  m_discard_score = false;
   m_last_press_count = 0;
   m_idle_time = 0;
   m_furthest_position = m_state.midi->GetSongPositionInMicroseconds();
@@ -185,8 +186,26 @@ void PlayingState::SaveAttempt() {
   m_state.stats.attempt = a;
 
   // Looking at a song without touching the keys isn't an attempt
-  if (m_state.midi_in && a.notes_total > 0 && m_state.stats.total_notes_user_pressed > 0)
-    m_state.stats.saved = Progress::Save(a);
+  if (!m_state.midi_in || a.notes_total == 0 || m_state.stats.total_notes_user_pressed == 0)
+    return;
+
+  if (m_discard_score) {
+    // Only the time spent on the song
+    Attempt time_only;
+    time_only.song_id = a.song_id;
+    time_only.song_title = a.song_title;
+    time_only.hand = a.hand;
+    time_only.mode = a.mode;
+    time_only.tracks = a.tracks;
+    time_only.drill = a.drill;
+    time_only.started_at = a.started_at;
+    time_only.ended_at = a.ended_at;
+    time_only.practice_us = a.practice_us;
+    m_state.stats.attempt = a = time_only;
+    if (a.practice_us == 0)
+      return;
+  }
+  m_state.stats.saved = Progress::Save(a);
 }
 
 void PlayingState::countPractice() {
@@ -289,6 +308,16 @@ PlayingState::PlayingState(const SharedState &state) :
 const static microseconds_t NoPianoTime = 6000000;
 
 bool PlayingState::canPlay() const { return TrackStore::HasPiano(m_state.midi_in); }
+
+void PlayingState::restartWithoutScore() {
+  m_discard_score = true;
+  SaveAttempt();
+
+  // A section goes on with the same attempt otherwise
+  if (m_state.section.active)
+    StartAttempt();
+  restart();
+}
 
 void PlayingState::restart() {
   m_paused = false;
@@ -600,7 +629,8 @@ static const vector<Binding> &Bindings() {
     { "Home", "Song library" },
     { "F11", "Full screen" },
     { "F6", "Frames per second" },
-    { "? or F1", "These keys" }
+    { "? or F1", "These keys" },
+    { "Lowest key +", "White key 1, 2, 3: pause, again, back" }
   };
   return bindings;
 }
@@ -791,6 +821,10 @@ void PlayingState::Listen() {
     }
 
 
+    // Also while paused, to go on
+    if (canPlay() && pianoCommand(ev))
+      continue;
+
     // Just eat input if we're paused, or if it isn't a piano
     if (m_paused || !canPlay())
       continue;
@@ -804,6 +838,55 @@ void PlayingState::Listen() {
 
     HandleNote(ev);
   }
+}
+
+int PlayingState::lowestKey() const {
+  const char note = m_state.keyboard.GetStartingNote();
+  const int semitone = (note == 'C') ? 0 : (note == 'D') ? 2 : (note == 'E') ? 4 : (note == 'F') ? 5 :
+                       (note == 'G') ? 7 : (note == 'A') ? 9 : 11;
+  return (m_state.keyboard.GetStartingOctave() + 1) * 12 + semitone;
+}
+
+bool PlayingState::pianoCommand(const MidiEvent &ev) {
+  if (ev.Type() != MidiEventType_NoteOn && ev.Type() != MidiEventType_NoteOff)
+    return false;
+
+  const int note = ev.NoteNumber();
+  const bool down = (ev.Type() == MidiEventType_NoteOn && ev.NoteVelocity() > 0);
+  const int lowest = lowestKey();
+
+  if (note == lowest) {
+    m_lowest_held = down;
+
+    // It's only played if the song has it
+    const TranslatedNoteSet &notes = m_state.midi->Notes();
+    for (TranslatedNoteSet::const_iterator i = notes.begin(); i != notes.end(); ++i)
+      if (static_cast<int>(i->note_id) == note + m_note_offset)
+        return false;
+    return true;
+  }
+
+  if (!down)
+    return m_command_keys.erase(note) > 0;
+
+  if (!m_lowest_held || note <= lowest)
+    return false;
+
+  // Which white key it is, counted from the lowest one
+  const static bool White[12] = { true, false, true, false, true, true, false, true, false, true, false, true };
+  if (!White[note % 12])
+    return false;
+  int white = 0;
+  for (int n = lowest + 1; n <= note; ++n)
+    white += White[n % 12];
+
+  static const PianoCommand Commands[] = { PianoNone, PianoPause, PianoRestart, PianoClose };
+  if (white > 3)
+    return false;
+
+  m_piano_command = Commands[white];
+  m_command_keys.insert(note);
+  return true;
 }
 
 // A note the user pressed or released
@@ -1702,10 +1785,16 @@ void PlayingState::Update() {
     }
   }
 
+  const PianoCommand piano = m_piano_command;
+  m_piano_command = PianoNone;
+
   if (IsKeyPressed(KeyRestart))
     restart();
 
-  if (IsKeyPressed(KeySpace) || m_pause.hit)
+  if (piano == PianoRestart)
+    restartWithoutScore();
+
+  if (IsKeyPressed(KeySpace) || m_pause.hit || piano == PianoPause)
   {
     m_paused = !m_paused;
     m_section_done = false;
@@ -1727,7 +1816,8 @@ void PlayingState::Update() {
 
   // The first Escape only leaves the section, unless it's remembered. The button
   // leaves the song, and the section is still there when coming back.
-  const bool back = m_cursor_visible && m_back_button.hit;
+  const bool back = (m_cursor_visible && m_back_button.hit) || piano == PianoClose;
+  m_discard_score = m_discard_score || piano == PianoClose;
   if (!back && IsKeyPressed(KeyEscape) && (m_section_dragging || m_sheet_selecting || (m_state.section.active && !m_state.section.remember))) {
     if (m_section_dragging || m_sheet_selecting)
       m_section_dragging = m_sheet_selecting = m_sheet_dragging = false;

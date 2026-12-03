@@ -43,7 +43,9 @@ static const vector<HelpTopic> &Topics() {
       { "Choose tracks", "Decide who plays each track, or hand, then press Play Song." },
       { "Play", "Press each key when its note reaches the keyboard. Afterwards you see your grade, "
                 "your timing and the wrong notes." },
-      { "Bottom line", "While playing, shows how each hand or track is played, next to the color of its notes." } } },
+      { "Bottom line", "While playing, shows how each hand or track is played, next to the color of its notes." },
+      { "Piano keys", "While playing, hold the piano's lowest key and press the next white key to pause or go on, the second "
+                      "to start again, the third to go back. These two keep the time played, but not the score." } } },
 
     { "Tracks", {
       { "You Play", "You play this track, and the song doesn't wait for you." },

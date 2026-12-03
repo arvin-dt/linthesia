@@ -196,6 +196,55 @@ static void OpenModes(const string &path, Track::Mode left, Track::Mode right) {
   Step();
 }
 
+static bool Piano(int note, bool down) {
+  return s_play->pianoCommand(MidiEvent::Build(MidiEventSimple(down ? 0x90 : 0x80, note, down ? 80 : 0)));
+}
+
+// The lowest key held, and a white key above it
+static void TestPianoKeys() {
+  OpenModes(Clementi, Track::ModeYouPlay, Track::ModeYouPlay);
+  const int lowest = s_play->lowestKey();
+  CHECK(lowest == 21);  // A0 of 88 keys
+
+  // Clementi has no A0, so the key is only for commands
+  CHECK(Piano(lowest, true));
+  CHECK(!Piano(22, true));  // a black key plays
+  CHECK(Piano(23, true) && s_play->m_piano_command == PlayingState::PianoPause);
+  Step();
+  CHECK(s_play->m_paused);
+  CHECK(Piano(23, false));
+  CHECK(Piano(23, true));
+  Step();
+  CHECK(!s_play->m_paused);
+  Piano(23, false);
+
+  // Not without the lowest key
+  CHECK(Piano(lowest, false));
+  CHECK(!Piano(23, true));
+  Piano(23, false);
+
+  // Restarting keeps the time but not the score
+  for (int i = 0; i < 400; ++i)
+    Step();
+  const microseconds_t before = s_play->m_state.midi->GetSongPositionInMicroseconds();
+  Piano(lowest, true);
+  CHECK(Piano(24, true) && s_play->m_piano_command == PlayingState::PianoRestart);
+  Step();
+  Step();
+  CHECK(s_play->m_state.midi->GetSongPositionInMicroseconds() < before);
+  CHECK(!s_play->m_discard_score);  // a new attempt
+  Piano(24, false);
+
+  // A fifth white key is a note again
+  CHECK(!Piano(28, true));
+  Piano(28, false);
+
+  CHECK(Piano(26, true) && s_play->m_piano_command == PlayingState::PianoClose);
+  Step();
+  CHECK(s_play->m_discard_score && s_play->m_attempt_saved);
+  CHECK(state_manager->m_next_state != 0);
+}
+
 static void TestModes() {
   OpenModes(Clementi, Track::ModePlayedAutomatically, Track::ModeYouPlay);
   CHECK(s_play->hasHands() && s_play->how() == PlayingState::HowPlay && s_play->who() == PlayingState::WhoRight);
@@ -465,5 +514,6 @@ int main(int argc, char **argv) {
   TestFireworks();
   TestPlaying();
   TestModes();
+  TestPianoKeys();
   Finish();
 }

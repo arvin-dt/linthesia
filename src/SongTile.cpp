@@ -63,9 +63,9 @@ void SongTile::Draw(Renderer &renderer, bool sample_playing) const {
   TileIcons::DrawTextRight(renderer, right, 40, m_duration);
 
   if (!m_grade.empty()) {
-    int size = 12;
+    int size = 14;
     const string grade = Layout::Fit(m_grade, (m_rename ? button_rename.x : SongTileWidth - 18) - 72 - 10, size, 10);
-    TextWriter writer(72, 57, renderer, false, size);
+    TextWriter writer(72, 55, renderer, false, size);
     writer << Text(grade, Gray);
   }
 

@@ -24,7 +24,7 @@
 using namespace std;
 
 const static int Top = Layout::ScreenMarginY + 14;
-const static int RowHeight = 48;
+const static int RowHeight = 58;
 const static int ButtonsWidth = 152;
 
 void UploadsState::Init() {
@@ -193,7 +193,7 @@ void UploadsState::Draw(Renderer &renderer) const {
   Layout::DrawHorizontalRule(renderer, GetStateWidth(), GetStateHeight() - Layout::ScreenMarginY);
 
   const int left = Layout::ScreenMarginX, right = GetStateWidth() - left - ButtonsWidth;
-  const int name_x = left + 104, status_x = max(name_x + 120, right - 132);
+  const int name_x = left + 116, status_x = max(name_x + 120, right - 150);
   const auto write = [&](const string &text, int x, int y, int width, int size, bool gray) {
     const string fitted = Layout::Fit(text, width, size, 11);
     TextWriter w(x, y, renderer, false, size);
@@ -208,9 +208,9 @@ void UploadsState::Draw(Renderer &renderer) const {
 
     char when[32];
     strftime(when, sizeof(when), "%d %b %H:%M", localtime(&e.when));
-    write(when, left, y + 6, 100, 13, true);
-    write(e.source, name_x, y + 6, status_x - name_x - 10, 14, false);
-    write(Uploads::Name(e.status), status_x, y + 6, right - status_x, 14, false);
+    write(when, left, y + 8, 110, 15, true);
+    write(e.source, name_x, y + 5, status_x - name_x - 10, 18, false);
+    write(Uploads::Name(e.status), status_x, y + 6, right - status_x, 16, false);
 
     string second = e.note;
     if (!e.songs.empty() && !row.there)
@@ -219,7 +219,7 @@ void UploadsState::Draw(Renderer &renderer) const {
       second = e.songs[0] + (row.info.empty() ? "" : " (" + row.info + ")") + (second.empty() ? "" : ".  " + second);
     else if (!row.info.empty())
       second = row.info + (second.empty() ? "" : ".  " + second);
-    write(second, name_x, y + 25, right - name_x - 4, 12, true);
+    write(second, name_x, y + 31, right - name_x - 4, 15, true);
 
     if (row.can_cancel)
       Layout::DrawTextButton(renderer, row.cancel, "Cancel");
@@ -241,7 +241,7 @@ void UploadsState::Draw(Renderer &renderer) const {
     Layout::DrawTextButton(renderer, m_next, "Next", false, m_page + 1 < PageCount());
   }
   if (m_sure) {
-    TextWriter sure(m_clear.x + m_clear.w + 14, m_clear.y + 9, renderer, false, 13);
+    TextWriter sure(m_clear.x + m_clear.w + 14, m_clear.y + 8, renderer, false, 15);
     sure << Text("The songs stay.", Gray);
   }
 }

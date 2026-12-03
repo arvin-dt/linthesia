@@ -20,9 +20,9 @@
 
 using namespace std;
 
-const static int Top = Layout::ScreenMarginY + 42;
-const static int RowHeight = 48, HeadingHeight = 30;
-const static int ButtonWidth = 92;
+const static int Top = Layout::ScreenMarginY + 44;
+const static int RowHeight = 58, HeadingHeight = 34;
+const static int ButtonWidth = 100;
 
 void LearnState::Init() {
   // The section was only for what was practiced from here
@@ -74,7 +74,7 @@ void LearnState::PlaceRows() {
       y = top;
     }
     m_rows[i].y = y + heading;
-    m_rows[i].practice = ButtonState(GetStateWidth() - Layout::ScreenMarginX - ButtonWidth, m_rows[i].y + 6, ButtonWidth, 30);
+    m_rows[i].practice = ButtonState(GetStateWidth() - Layout::ScreenMarginX - ButtonWidth, m_rows[i].y + 9, ButtonWidth, 34);
     y += heading + RowHeight;
   }
   m_page = min(m_page, m_pages.size() - 1);
@@ -152,8 +152,8 @@ void LearnState::Draw(Renderer &renderer) const {
 
   const string grade = Playability::Text(Playability::Find(*m_state.midi));
   string summary = m_state.song_title + (grade.empty() ? "" : " (" + grade + ")");
-  write(summary + (m_plan.Summary().empty() ? "" : ".  " + m_plan.Summary()), left, Layout::ScreenMarginY + 14, width, 15, false);
-  write(m_warning, left, Layout::ScreenMarginY + 38, width, 12, true);
+  write(summary + (m_plan.Summary().empty() ? "" : ".  " + m_plan.Summary()), left, Layout::ScreenMarginY + 12, width, 18, false);
+  write(m_warning, left, Layout::ScreenMarginY + 40, width, 15, true);
 
   if (m_rows.empty()) {
     TextWriter empty(GetStateWidth() / 2, GetStateHeight() / 2, renderer, true, Layout::ButtonFontSize);
@@ -164,9 +164,9 @@ void LearnState::Draw(Renderer &renderer) const {
   for (size_t i = m_pages[m_page]; i < end; ++i) {
     const Row &row = m_rows[i];
     if (!row.heading.empty())
-      write(row.heading, left, row.y - HeadingHeight + 10, width, 13, true);
-    write(row.part.Title(), left + 14, row.y + 4, width - ButtonWidth - 30, 15, false);
-    write(row.part.Detail(), left + 14, row.y + 25, width - ButtonWidth - 30, 12, true);
+      write(row.heading, left, row.y - HeadingHeight + 9, width, 16, true);
+    write(row.part.Title(), left + 14, row.y + 4, width - ButtonWidth - 30, 18, false);
+    write(row.part.Detail(), left + 14, row.y + 31, width - ButtonWidth - 30, 15, true);
     Layout::DrawTextButton(renderer, row.practice, "Practice");
   }
 

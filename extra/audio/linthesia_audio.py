@@ -438,8 +438,9 @@ def main():
             return 2
     except Exception as e:
         print("%s: %s" % (type(e).__name__, e), file=sys.stderr)
-        if isinstance(e, Unusable):
-            say("failed %s" % e)
+        # In one line, for who started it
+        text = " ".join(str(e).split())[:200]
+        say("failed %s" % (text if isinstance(e, Unusable) else "%s: %s" % (type(e).__name__, text)))
         return 1
     return 0
 

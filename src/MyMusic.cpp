@@ -220,6 +220,18 @@ namespace MyMusic {
       result.failed++;
   }
 
+  string Score::Readable() const {
+    // Wherever it is now, through this process
+    return open ? STRING("/proc/" << getpid() << "/fd/" << *open) : source;
+  }
+
+  static shared_ptr<int> KeepOpen(const string &path) {
+    const int fd = ::open(path.c_str(), O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+    if (fd < 0)
+      return shared_ptr<int>();
+    return shared_ptr<int>(new int(fd), [](int *f) { close(*f); delete f; });
+  }
+
   static Score MakeScore(const string &source, const string &folder, bool photo) {
     Score s;
     s.source = source;
@@ -352,6 +364,7 @@ namespace MyMusic {
       }
       Score s = MakeScore(from, folder, false);
       s.audio = true;
+      s.open = KeepOpen(from);
       result.scores.push_back(s);
     };
     if (IsInside(from, to) && !IsDirectory(from) && IsAudioName(from)) {

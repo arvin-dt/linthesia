@@ -176,7 +176,7 @@ namespace ScoreImport {
     }
 
     int shown = -1;
-    AudioScan::Reading reading = AudioScan::Read(audio, score.source, score.cover, working, [&](int percent) {
+    AudioScan::Reading reading = AudioScan::Read(audio, score.Readable(), score.cover, working, [&](int percent) {
       {
         lock_guard<mutex> guard(State().lock);
         if (State().cancelled)
@@ -205,7 +205,7 @@ namespace ScoreImport {
     if (reading.midi.empty()) {
       result.unheard++;
       if (score.cover && reading.reason.empty())
-        return "It couldn't be made. If linthesia-audio is an older one, run make audio again.";
+        return "It couldn't be made, and linthesia-audio didn't say why. If it's an older one, run make audio again.";
       return "It couldn't be read" + (reading.reason.empty() ? string() : ": " + reading.reason) + ". See Audio in Help.";
     }
 

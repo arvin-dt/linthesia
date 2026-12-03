@@ -2162,11 +2162,11 @@ static void TestAudio() {
   Click(library->m_audio.m_cover);
   CHECK(Imported({}) == "Added 2 songs");
   CHECK(Exists(music + "/Band (piano cover).mid") && Exists(music + "/Choir (piano cover).mid") && !Exists(music + "/Band.mid"));
-  CHECK(Lines(heard) == 2 && Read(heard).find("--cover " + dir + "/Band.mp3 ") == 0);
+  CHECK(Lines(heard) == 2 && Read(heard).find("--cover /proc/") == 0);
 
   // As a piano, it's another song
   CHECK(Imported({ dir + "/Band.mp3" }) == "Added 1 song" && Exists(music + "/Band.mid"));
-  CHECK(Read(heard).find("\n" + dir + "/Band.mp3 ") != string::npos);
+  CHECK(Read(heard).find("\n/proc/") != string::npos);
 
   // Not now: nothing of it, but what else was dropped
   MyMusic::QueueDrop(write("Never.mp3"));
@@ -2189,6 +2189,38 @@ static void TestAudio() {
   Click(library->m_audio.m_cover);
   CHECK(Imported({}) == "1 recording couldn't be read");
   CHECK(Uploads::List()[0].note.find("run make audio again") != string::npos);
+
+  // Moved or deleted while it waits, it's read anyway, and only its file is held
+  Program(program, "[ \"$1\" = --cover ] && shift\nsleep 0.3\ncase \"$1\" in /proc/*) ;; *) exit 1;; esac\n"
+                   "grep -q '^ID3' \"$1\" || exit 1\n" + works);
+  for (const char *name : { "Wait 1.mp3", "Wait 2.mp3", "Wait 3.mp3" })
+    MyMusic::QueueDrop(write(name));
+  Frame();
+  Frame();
+  Click(library->m_audio.m_cover);
+  CHECK(rename((dir + "/Wait 2.mp3").c_str(), (dir + "/Moved.mp3").c_str()) == 0);
+  remove((dir + "/Wait 3.mp3").c_str());
+  CHECK(Imported({}) == "Added 3 songs");
+  CHECK(Exists(music + "/Wait 2 (piano cover).mid") && Exists(music + "/Wait 3 (piano cover).mid"));
+  int held = 0;
+  if (DIR *fds = opendir("/proc/self/fd")) {
+    while (struct dirent *f = readdir(fds)) {
+      gchar *to = g_file_read_link((string("/proc/self/fd/") + f->d_name).c_str(), 0);
+      held += to && string(to).find("/audio/") != string::npos;
+      g_free(to);
+    }
+    closedir(fds);
+  }
+  CHECK(held == 0);
+
+  // The reason it gives is told
+  Program(program, "echo failed LibsndfileError: no such file\nexit 1\n");
+  MyMusic::QueueDrop(dir + "/Band.mp3");
+  Frame();
+  Frame();
+  Click(library->m_audio.m_cover);
+  Imported({});
+  CHECK(Uploads::List()[0].note.find("It couldn't be read: LibsndfileError: no such file") == 0);
 
   // Where each is from, also of older entries, and after it's read again
   typedef Uploads::Entry Entry;

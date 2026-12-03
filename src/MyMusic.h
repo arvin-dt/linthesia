@@ -7,6 +7,7 @@
 #ifndef __MY_MUSIC_H
 #define __MY_MUSIC_H
 
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -37,6 +38,11 @@ namespace MyMusic {
 
     // Its entry in the uploads
     std::string upload;
+
+    // Of a recording, that may wait for long: its file stays open, so it can be
+    // read even if it's moved or deleted meanwhile
+    std::shared_ptr<int> open;
+    std::string Readable() const;
   };
 
   struct Result {

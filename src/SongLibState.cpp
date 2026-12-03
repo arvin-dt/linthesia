@@ -729,6 +729,8 @@ bool SongLibState::UpdatePanels() {
         if (answer != AudioPanel::None) {
             m_audio.Close();
             const MyMusic::Result result = AudioPanel::Answered(m_audio.dropped, answer);
+            // It holds files open
+            m_audio.dropped = MyMusic::Result();
             if (!result.scores.empty())
                 ScoreImport::Start(result);
             else if (result.added + result.already_there + result.failed > 0)
@@ -750,7 +752,11 @@ bool SongLibState::UpdatePanels() {
     m_missing.Close();
     // What was dropped is kept in the uploads, whether or not it can be added
     if (m_missing.IsForDropped())
-        StartImport(m_missing.dropped);
+    {
+        const MyMusic::Result result = m_missing.dropped;
+        m_missing.dropped = MyMusic::Result();
+        StartImport(result);
+    }
     else if (answer == MissingPanel::Continue)
         ChooseFiles();
     return true;

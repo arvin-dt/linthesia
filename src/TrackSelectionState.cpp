@@ -12,6 +12,8 @@
 #include "TitleState.h"
 #include "PlayingState.h"
 #include "MenuLayout.h"
+#include "SheetMusic.h"
+#include "SheetTracks.h"
 #include "Renderer.h"
 #include "Textures.h"
 #include "TileIcons.h"
@@ -31,6 +33,7 @@ const static int ApplyAllHeight = 54;
 const static int ApplyAllGap = 8;
 const static int TracksRuleY = ApplyAllY + ApplyAllHeight + 46;
 const static int TracksY = TracksRuleY + 12;
+const static int SheetButtonWidth = 150;
 
 // In the order of Track::Mode
 const static char* ModeLabels[Track::ModeCount] = {
@@ -110,6 +113,11 @@ void TrackSelectionState::Init() {
 
   m_back_button = Layout::BottomLeft(0, GetStateHeight());
   m_continue_button = Layout::BottomRight(0, GetStateWidth(), GetStateHeight());
+
+  // Beside Back, and as wide as what it says
+  m_sheet_button = Layout::BottomLeft(1, GetStateHeight());
+  m_sheet_button.w = SheetButtonWidth;
+  m_sheet_all = SheetTracks::All();
 
   // Determine how many track tiles we can fit
   // horizontally and vertically. Integer division
@@ -291,6 +299,11 @@ void TrackSelectionState::Update() {
     return;
   }
 
+  m_sheet_shown = SheetMusic::Available() && SheetTracks::HasOthers(*m_state.midi);
+  m_sheet_button.Update(MouseInfo(Mouse()));
+  if (m_sheet_shown && m_sheet_button.hit && SheetTracks::SetAll(!m_sheet_all))
+    m_sheet_all = !m_sheet_all;
+
   for (int mode = 0; mode < Track::ModeCount; ++mode) {
     if (!m_apply_all[mode].hit)
       continue;
@@ -339,6 +352,10 @@ void TrackSelectionState::Update() {
 
   if (m_back_button.hovering)
     m_tooltip = "Click to return to the title screen.";
+
+  if (m_sheet_shown && m_sheet_button.hovering)
+    m_tooltip = m_sheet_all ? "Sheet music has all but hidden tracks."
+                            : "Sheet music only has the piano.";
 
   if (m_continue_button.hovering)
     m_tooltip = "Click to begin playing with these settings.";
@@ -549,10 +566,13 @@ void TrackSelectionState::Draw(Renderer &renderer) const {
 
   Layout::DrawTextButton(renderer, m_continue_button, "Play Song");
   Layout::DrawTextButton(renderer, m_back_button, "Back");
+  if (m_sheet_shown)
+    Layout::DrawTextButton(renderer, m_sheet_button, m_sheet_all ? "Sheet: all tracks" : "Sheet: piano only", m_sheet_all);
 
   // Write our page count on the screen
   // Centered between the two buttons, and as large as fits there
-  const int text_width = GetStateWidth() - 2 * (Layout::ScreenMarginX + Layout::BottomButtonWidth + 12);
+  const int text_left = (m_sheet_shown ? m_sheet_button : m_back_button).x + (m_sheet_shown ? m_sheet_button : m_back_button).w + 12;
+  const int text_width = m_continue_button.x - 12 - text_left, text_x = text_left + text_width / 2;
   // With one page there's nothing to turn to
   const string page_text = m_page_count <= 1 ? "" : STRING("Page " << (m_current_page+1) << " of " <<
                                   m_page_count << " (arrow keys change page)");
@@ -565,11 +585,11 @@ void TrackSelectionState::Draw(Renderer &renderer) const {
   while (tooltip_size > 9 && TextWriter::Width(m_tooltip, tooltip_size) > text_width)
     --tooltip_size;
 
-  TextWriter pagination(GetStateWidth()/2, GetStateHeight() - Layout::SmallFontSize - 30,
+  TextWriter pagination(text_x, GetStateHeight() - Layout::SmallFontSize - 30,
                         renderer, true, page_size);
   pagination << Text(page_text, Gray);
 
-  TextWriter tooltip(GetStateWidth()/2, GetStateHeight() - Layout::SmallFontSize - 54,
+  TextWriter tooltip(text_x, GetStateHeight() - Layout::SmallFontSize - 54,
                      renderer, true, tooltip_size);
   tooltip << m_tooltip;
 

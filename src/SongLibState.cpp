@@ -7,6 +7,7 @@
 #include "FilePicker.h"
 #include "Playability.h"
 #include "ScoreImport.h"
+#include "SheetTracks.h"
 #include "Uploads.h"
 #include "UploadsState.h"
 #include "SheetMusic.h"
@@ -776,7 +777,8 @@ void SongLibState::MakeSheetMusic(const string &path) {
         // With the hands as they were last split
         Midi midi = Midi::ReadFromFile(path);
         TrackStore::LoadSplit(midi);
-        m_message = SheetMusic::Make(Notation::FromMidi(midi, FileSelector::TrimFilename(path)));
+        const vector<bool> tracks = SheetTracks::Choose(midi, TrackStore::Load(midi, true), SheetTracks::All());
+        m_message = SheetMusic::Make(Notation::FromMidi(midi, FileSelector::TrimFilename(path), tracks));
     }
     catch (const MidiError &) {
         m_message = "This song can't be read";

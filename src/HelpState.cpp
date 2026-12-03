@@ -126,6 +126,8 @@ static const vector<HelpTopic> &Topics() {
       { "Install it", "On Ubuntu: make sheet-music, in the folder of the source, or: sudo snap install musescore. Or from musescore.org. Opening this page looks for it again." },
       { "Not with apt", "Ubuntu's own packages are versions 2 and 3, which are too old." },
       { "AppImage", "Start the game with LINTHESIA_MUSESCORE set to the whole path of the file, which has to be executable." },
+      { "Instruments", "Only the piano is written, and no track that's hidden or not played. The Sheet button beside Back, when choosing "
+                       "tracks, is for all instruments. A song without a piano has them anyway." },
       { "While playing", "F7, or Sheet at the top, shows it above the falling notes, then instead of them, then not at all. "
                          "The measure being played is marked. The song has to keep the beat." },
       { "Paused", "Scroll the sheet with the wheel, by dragging it up or down, or with Up and Down. Click on a measure to go there: "

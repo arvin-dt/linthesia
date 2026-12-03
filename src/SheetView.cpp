@@ -8,6 +8,7 @@
 #include "Appearance.h"
 #include "OSGraphics.h"
 #include "ProfileSettings.h"
+#include "SheetTracks.h"
 #include "TextWriter.h"
 
 #include <algorithm>
@@ -51,19 +52,19 @@ void SheetView::Save() const {
   g_key_file_free(file);
 }
 
-void SheetView::Toggle(const Midi &midi) {
+void SheetView::Toggle(const Midi &midi, const vector<Track::Properties> &tracks) {
   m_mode = (m_mode == Off) ? Above : (m_mode == Above) ? Full : Off;
   m_scrolled = false;
   Save();
-  Open(midi);
+  Open(midi, tracks);
 }
 
-void SheetView::Open(const Midi &midi) {
+void SheetView::Open(const Midi &midi, const vector<Track::Properties> &tracks) {
   if (!IsOn() || m_job)
     return;
 
   m_midi = &midi;
-  const Notation::Score score = Notation::FromMidi(midi, "");
+  const Notation::Score score = Notation::FromMidi(midi, "", SheetTracks::Choose(midi, tracks, SheetTracks::All()));
   m_free = score.free;
   m_job = SheetJob::Start(score);
 }

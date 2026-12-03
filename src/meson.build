@@ -50,6 +50,7 @@ game_sources = files(
   'FilePicker.cpp',
   'ScoreImport.cpp',
   'SheetMusic.cpp',
+  'SheetTracks.cpp',
   'SheetPages.cpp',
   'SheetView.cpp',
   'Metronome.cpp',

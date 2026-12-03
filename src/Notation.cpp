@@ -5,6 +5,7 @@
 // See COPYING for license information
 
 #include "Notation.h"
+#include "Playability.h"
 
 #include <algorithm>
 #include <cmath>
@@ -205,7 +206,7 @@ namespace Notation {
     return 0;
   }
 
-  Score FromMidi(const Midi &midi, const string &title) {
+  Score FromMidi(const Midi &midi, const string &title, const vector<bool> &wanted) {
     Score score;
     score.title = title;
 
@@ -245,10 +246,15 @@ namespace Notation {
 
     // In a score with both hands, the right one comes first
     vector<const MidiTrack *> tracks;
+    size_t written = 0;
+    for (const MidiTrack &t : midi.Tracks())
+      written += t.hasNotes() && !t.IsPercussion();
     for (TrackHand hand : { HandRight, HandLeft, HandUnknown })
-      for (const MidiTrack &t : midi.Tracks())
-        if (t.hasNotes() && !t.IsPercussion() && t.Hand() == hand)
+      for (size_t i = 0; i < midi.Tracks().size(); ++i) {
+        const MidiTrack &t = midi.Tracks()[i];
+        if (t.hasNotes() && !t.IsPercussion() && t.Hand() == hand && (wanted.empty() || wanted[i]))
           tracks.push_back(&t);
+      }
 
     int channel = 1;
     for (const MidiTrack *t : tracks) {
@@ -256,8 +262,8 @@ namespace Notation {
       for (const ::Note &n : t->Notes())
         notes.push_back({ n.start / beat, n.end / beat, static_cast<int>(n.note_id), n.velocity });
 
-      // A piano by itself needs both staves
-      if (tracks.size() == 1 && t->IsPiano() && t->LowestNote() < MiddleC && t->HighestNote() >= MiddleC) {
+      // A piano by itself needs both staves, but not one hand beside a hidden one
+      if (tracks.size() == 1 && (t->Hand() == HandUnknown || written == 1) && Playability::IsPiano(*t) && t->LowestNote() < MiddleC && t->HighestNote() >= MiddleC) {
         score.staves = { Hand(false), Hand(true) };
         for (const Note &n : notes)
           score.staves[n.note < MiddleC].notes.push_back(n);

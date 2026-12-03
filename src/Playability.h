@@ -55,6 +55,12 @@ namespace Playability {
   std::string Text(const Grade &grade);
 
   Grade Find(const std::vector<std::vector<Key> > &hands);
+  // Also one that changes to it. The game takes those as several instruments.
+  bool IsPiano(const MidiTrack &track);
+
+  // The hands if they're told apart, otherwise all that a piano plays
+  std::vector<bool> PianoTracks(const Midi &midi);
+
   // Right and left, of what a piano plays. Guessed is whether the file doesn't tell them.
   std::vector<std::vector<Key> > Hands(const Midi &midi, bool *guessed = 0);
   Grade Find(const Midi &midi);

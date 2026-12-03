@@ -207,8 +207,7 @@ namespace Playability {
     return g;
   }
 
-  // Also of one that changes to it. The game takes those as several instruments.
-  static bool IsPiano(const MidiTrack &t) {
+  bool IsPiano(const MidiTrack &t) {
     if (t.IsPiano())
       return true;
     int program = -1;
@@ -220,27 +219,37 @@ namespace Playability {
     return program >= 0 && program < 8;
   }
 
-  vector<vector<Key> > Hands(const Midi &midi, bool *guessed) {
-    // The hands if they're told apart, otherwise all that a piano plays
+  // Whether the file tells both hands
+  static bool KnowsHands(const Midi &midi) {
     bool known[2] = { false, false };
-    vector<bool> piano;
-    for (const MidiTrack &t : midi.Tracks())
-      piano.push_back(t.hasNotes() && !t.IsPercussion() && IsPiano(t));
     for (const MidiTrack &t : midi.Tracks())
       if (t.hasNotes() && !t.IsPercussion() && t.Hand() != HandUnknown)
         known[t.Hand() == HandLeft] = true;
-    const bool hands = known[0] && known[1];
+    return known[0] && known[1];
+  }
+
+  vector<bool> PianoTracks(const Midi &midi) {
+    const bool hands = KnowsHands(midi);
+    vector<bool> piano;
+    for (const MidiTrack &t : midi.Tracks())
+      piano.push_back(t.hasNotes() && !t.IsPercussion() && (t.Hand() != HandUnknown || (!hands && IsPiano(t))));
+    return piano;
+  }
+
+  vector<vector<Key> > Hands(const Midi &midi, bool *guessed) {
+    const bool hands = KnowsHands(midi);
+    const vector<bool> piano = PianoTracks(midi);
 
     vector<vector<Key> > played(2);
     vector<Key> all;
     for (const TranslatedNote &n : midi.Notes()) {
       const MidiTrack &t = midi.Tracks()[n.track_id];
-      if (t.IsPercussion())
+      if (!piano[n.track_id])
         continue;
       const Key key = { n.start / 1e6, static_cast<int>(n.note_id) };
-      if (hands && t.Hand() != HandUnknown)
+      if (hands)
         played[t.Hand() == HandLeft].push_back(key);
-      else if (!hands && (piano[n.track_id] || t.Hand() != HandUnknown))
+      else
         all.push_back(key);
     }
 

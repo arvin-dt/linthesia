@@ -51,6 +51,10 @@ private:
   ButtonState m_continue_button;
   ButtonState m_back_button;
 
+  // What sheet music is of. Only if there's something to choose.
+  ButtonState m_sheet_button;
+  bool m_sheet_shown = false, m_sheet_all = false;
+
   // One per mode, sets it for every track
   ButtonState m_apply_all[Track::ModeCount];
 

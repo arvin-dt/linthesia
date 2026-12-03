@@ -57,7 +57,9 @@ namespace Notation {
   };
 
   Score FromTape(const Tape &tape, int beats, bool hands, const std::string &title);
-  Score FromMidi(const Midi &midi, const std::string &title);
+  // Only those tracks, or all if it's empty. Never the drums.
+  Score FromMidi(const Midi &midi, const std::string &title,
+                 const std::vector<bool> &wanted = std::vector<bool>());
 
   // Those used are told by how the notes are spread over the octave
   Key FindKey(const std::vector<Staff> &staves);

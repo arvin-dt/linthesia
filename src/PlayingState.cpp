@@ -1029,9 +1029,9 @@ void PlayingState::updateSheet() {
   if (m_cursor_visible)
     m_sheet_button.Update(Mouse());
 
-  m_sheet.Open(*m_state.midi);
+  m_sheet.Open(*m_state.midi, m_state.track_properties);
   if (wanted || IsKeyPressed(KeySheet) || m_sheet_button.hit)
-    m_sheet.Toggle(*m_state.midi);
+    m_sheet.Toggle(*m_state.midi, m_state.track_properties);
 
   m_sheet.Update(m_state.midi->GetSongPositionInMicroseconds(), static_cast<microseconds_t>(GetDeltaMicroseconds()));
   m_sheet_notice = max<microseconds_t>(0, m_sheet_notice - static_cast<microseconds_t>(GetDeltaMicroseconds()));

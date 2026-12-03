@@ -2,6 +2,7 @@
 
 #include "AudioScan.h"
 #include "Playability.h"
+#include "SheetTracks.h"
 #include <csignal>
 #include "harness.h"
 #include "Notation.h"
@@ -244,6 +245,88 @@ static void Works() {
   Program(s_muse, "[ \"$1\" = --version ] && { echo Other line; echo MuseScore4 4.7.5; exit; }\n"
                   "echo \"$@\" >> '" + s_log + "'\n"
                   "[ -s \"$2\" ] && [ -s \"$6\" ] && [ -s \"$7\" ] && echo %PDF-1.4 > \"$4\"\n");
+}
+
+// Only the piano, unless others are wanted. Never what's hidden.
+static void TestTracks() {
+  const string path = Song("Popular/Jonh_Lennon_-_Imagine.mid");
+  const Midi imagine = Midi::ReadFromFile(path);
+  vector<Track::Properties> shown(imagine.Tracks().size());
+  for (auto &p : shown)
+    p.mode = Track::ModePlayedAutomatically;
+  const auto names = [&](const vector<bool> &chosen) {
+    string all;
+    for (size_t i = 0; i < chosen.size(); ++i)
+      if (chosen[i])
+        all += STRING(i << " ");
+    return all;
+  };
+
+  // The first one changes to the piano, and the drums are never written
+  CHECK(names(SheetTracks::Choose(imagine, shown, false)) == "1 5 ");
+  CHECK(names(SheetTracks::Choose(imagine, shown, true)) == "1 2 3 4 5 ");
+  CHECK(SheetTracks::HasOthers(imagine) && Notation::FromMidi(imagine, "").staves.size() == 5);
+  CHECK(Notation::FromMidi(imagine, "", SheetTracks::Choose(imagine, shown, false)).staves.size() == 2);
+
+  vector<Track::Properties> some = shown;
+  some[5].mode = Track::ModePlayedButHidden;
+  some[2].mode = Track::ModeNotPlayed;
+  CHECK(names(SheetTracks::Choose(imagine, some, false)) == "1 ");
+  CHECK(names(SheetTracks::Choose(imagine, some, true)) == "1 3 4 ");
+  // By itself, a piano has both staves, though it isn't the only track
+  const Notation::Score one = Notation::FromMidi(imagine, "", SheetTracks::Choose(imagine, some, false));
+  CHECK(one.staves.size() == 2 && one.staves[0].name == "Right Hand");
+
+  // All hidden, it's still of something. Others aren't added for it.
+  for (auto &p : some)
+    p.mode = Track::ModePlayedButHidden;
+  CHECK(names(SheetTracks::Choose(imagine, some, false)) == "1 5 ");
+
+  // Both hands, with nothing to choose. One of them hidden.
+  const Midi clementi = Midi::ReadFromFile(Song(Clementi));
+  vector<Track::Properties> hands(clementi.Tracks().size());
+  for (auto &p : hands)
+    p.mode = Track::ModeLearning;
+  CHECK(!SheetTracks::HasOthers(clementi));
+  CHECK(Notation::FromMidi(clementi, "", SheetTracks::Choose(clementi, hands, false)).staves.size() == 2);
+  for (size_t i = 0; i < hands.size(); ++i)
+    if (clementi.Tracks()[i].Hand() == HandLeft)
+      hands[i].mode = Track::ModePlayedButHidden;
+  CHECK(Notation::FromMidi(clementi, "", SheetTracks::Choose(clementi, hands, false)).staves.size() == 1);
+
+  // Without a piano, it's what there is
+  istringstream flute(string("MThd\0\0\0\6\0\0\0\1\0\140MTrk\0\0\0\17\0\300\111\0\220\74\100\140\200\74\0\0\377\57\0", 37));
+  const Midi other = Midi::ReadFromStream(flute);
+  CHECK(!SheetTracks::HasOthers(other) && names(SheetTracks::Choose(other, vector<Track::Properties>(1), false)) == "0 ");
+
+  // Chosen with the tracks, kept, and without changing the rest of the settings
+  SharedState state = NewState();
+  state.midi = new Midi(imagine);
+  state.track_properties = TrackStore::Load(imagine, true);
+  WriteSetting("sheet.ini", "[sheet]\non=true\nfull=true\n");
+  Start(new TrackSelectionState(state));
+  REQUIRE(Is<TrackSelectionState>());
+  CHECK(Is<TrackSelectionState>()->m_sheet_shown && !SheetTracks::All());
+  LeaveMouse();
+  Screenshot("tracks-sheet");
+  Click(Is<TrackSelectionState>()->m_sheet_button);
+  CHECK(Is<TrackSelectionState>()->m_sheet_all && SheetTracks::All());
+  Screenshot("tracks-sheet-all");
+  CHECK(ReadSetting("sheet.ini").find("full=true") != string::npos);
+  SheetView view;
+  view.Load();
+  view.Toggle(imagine, state.track_properties);
+  CHECK(SheetTracks::All());
+  Start(new TrackSelectionState(state));
+  Click(Is<TrackSelectionState>()->m_sheet_button);
+  CHECK(!SheetTracks::All());
+  RemoveSetting("sheet.ini");
+
+  // Not if there's nothing to choose
+  state.midi = new Midi(clementi);
+  state.track_properties = hands;
+  Start(new TrackSelectionState(state));
+  CHECK(!Is<TrackSelectionState>()->m_sheet_shown);
 }
 
 static void TestMake() {
@@ -2030,6 +2113,7 @@ int main(int argc, char **argv) {
   for (int i = 0; i < 250 && !SheetMusic::Available(); ++i)
     SDL_Delay(20);
   REQUIRE(SheetMusic::Available());
+  TestTracks();
   TestMake();
   TestFreePlay();
   TestLibrary();

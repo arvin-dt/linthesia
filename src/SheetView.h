@@ -14,6 +14,7 @@
 
 #include "Renderer.h"
 #include "SheetPages.h"
+#include "TrackProperties.h"
 #include "libmidi/Midi.h"
 
 // The sheet music of a song, following it while it's played
@@ -27,10 +28,10 @@ public:
   bool IsFull() const { return m_mode == Full; }
 
   // Off, above the falling notes, instead of them, and off again
-  void Toggle(const Midi &midi);
+  void Toggle(const Midi &midi, const std::vector<Track::Properties> &tracks);
 
   // If it's on and wasn't made yet
-  void Open(const Midi &midi);
+  void Open(const Midi &midi, const std::vector<Track::Properties> &tracks);
 
   // What there is, before anything that depends on it
   void SetSpace(int w, int h) { m_w = w; m_h = h; }

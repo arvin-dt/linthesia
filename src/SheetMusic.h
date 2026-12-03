@@ -43,6 +43,9 @@ namespace SheetMusic {
   // from the same notes. Says what is happening.
   std::string Make(const Notation::Score &score);
 
+  // The file made from the same notes, whole path. Empty if there's none.
+  std::string FileOf(const Notation::Score &score);
+
   // How it ended, once
   bool TakeMessage(std::string &message);
 

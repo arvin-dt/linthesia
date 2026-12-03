@@ -200,6 +200,40 @@ namespace Uploads {
       Write(entries, pids);
   }
 
+  void Removed(const vector<string> &paths) {
+    lock_guard<mutex> guard(Lock());
+    vector<long> pids, kept_pids;
+    vector<Entry> entries = Read(pids), kept;
+    for (size_t i = 0; i < entries.size(); ++i) {
+      Entry &e = entries[i];
+      const size_t before = e.songs.size();
+      e.songs.erase(remove_if(e.songs.begin(), e.songs.end(), [&](const string &s) {
+        return any_of(paths.begin(), paths.end(), [&](const string &p) {
+          const string gone = Relative(p);
+          return !gone.empty() && (s == gone || s.compare(0, gone.size() + 1, gone + "/") == 0);
+        });
+      }), e.songs.end());
+      if (e.Active() || !e.songs.empty() || before == 0) {
+        kept.push_back(e);
+        kept_pids.push_back(pids[i]);
+      }
+    }
+    Write(kept, kept_pids);
+  }
+
+  void Remove(const string &id) {
+    lock_guard<mutex> guard(Lock());
+    vector<long> pids;
+    vector<Entry> entries = Read(pids);
+    for (size_t i = 0; i < entries.size(); ++i)
+      if (entries[i].id == id && !entries[i].Active()) {
+        entries.erase(entries.begin() + i);
+        pids.erase(pids.begin() + i);
+        Write(entries, pids);
+        return;
+      }
+  }
+
   void Clear() {
     lock_guard<mutex> guard(Lock());
     vector<long> pids, kept_pids;

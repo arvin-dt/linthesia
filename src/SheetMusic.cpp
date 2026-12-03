@@ -304,12 +304,25 @@ namespace SheetMusic {
     return g_spawn_async(0, args, 0, flags, 0, 0, 0, 0);
   }
 
-  static string Convert(const string &program, const string &folder, const string &midi, const string &options,
-                        const string &style, const string &title, bool free) {
-    gchar *sum = g_compute_checksum_for_string(G_CHECKSUM_SHA256, (midi + options + style).c_str(),
-                                               static_cast<gssize>(midi.size() + options.size() + style.size()));
+  static string IdOf(const string &all) {
+    gchar *sum = g_compute_checksum_for_string(G_CHECKSUM_SHA256, all.c_str(), static_cast<gssize>(all.size()));
     const string id = sum;
     g_free(sum);
+    return id;
+  }
+
+  string FileOf(const Notation::Score &score) {
+    // Doesn't make the folder
+    const string folder = MyMusic::Path() + "/Sheet Music";
+    if (score.Empty() || !MyMusic::IsDirectory(folder))
+      return "";
+    const string file = Find(folder, IdOf(Notation::ToMidi(score) + Notation::ToOptions(score) + Notation::ToStyle(score)));
+    return file.empty() ? "" : folder + "/" + file;
+  }
+
+  static string Convert(const string &program, const string &folder, const string &midi, const string &options,
+                        const string &style, const string &title, bool free) {
+    const string id = IdOf(midi + options + style);
 
     string file = Find(folder, id);
     if (file.empty()) {

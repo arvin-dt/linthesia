@@ -12,6 +12,7 @@
 #include "VolumeSlider.h"
 
 #include <iostream>
+#include <vector>
 
 using namespace std;
 
@@ -58,6 +59,31 @@ namespace ProfileSettings {
       cerr << "Could not save " << filename << ": " << (error ? error->message : "") << endl;
 
     g_clear_error(&error);
+    return ok;
+  }
+
+  static bool ForgetIn(const string &path, const string &song_id) {
+    GKeyFile *file = g_key_file_new();
+    bool ok = true;
+    // A file that's damaged isn't replaced, and has nothing that's used
+    if (g_key_file_load_from_file(file, path.c_str(), G_KEY_FILE_KEEP_COMMENTS, 0) &&
+        g_key_file_remove_group(file, song_id.c_str(), 0))
+      ok = g_key_file_save_to_file(file, path.c_str(), 0);
+    g_key_file_free(file);
+    return ok;
+  }
+
+  bool ForgetSong(const string &song_id) {
+    vector<string> dirs(1, BaseDir());
+    if (GDir *dir = g_dir_open((BaseDir() + "/profiles").c_str(), 0, 0)) {
+      while (const gchar *name = g_dir_read_name(dir))
+        dirs.push_back(BaseDir() + "/profiles/" + name);
+      g_dir_close(dir);
+    }
+    bool ok = true;
+    for (const string &d : dirs)
+      for (const char *name : { "sections.ini", "tracks.ini" })
+        ok = ForgetIn(d + "/" + name, song_id) && ok;
     return ok;
   }
 

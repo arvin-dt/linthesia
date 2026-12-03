@@ -25,6 +25,9 @@ namespace ProfileSettings {
   bool ReadOwn(GKeyFile *file, const std::string &filename);
   bool WriteOwn(GKeyFile *file, const std::string &filename);
 
+  // What all profiles keep of a song: its section, and its tracks
+  bool ForgetSong(const std::string &song_id);
+
   // Use the settings of the current profile, after it changed
   void Apply();
 

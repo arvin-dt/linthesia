@@ -21,11 +21,13 @@
 
 #include <glib.h>
 
+#include "StringUtil.h"
+
 using namespace std;
 
 const static int Top = Layout::ScreenMarginY + 14;
 const static int RowHeight = 58;
-const static int ButtonsWidth = 152;
+const static int ButtonsWidth = 226;
 
 void UploadsState::Init() {
   Refresh();
@@ -90,7 +92,8 @@ void UploadsState::PlaceRows() {
     const int x = GetStateWidth() - Layout::ScreenMarginX - ButtonsWidth;
     row.open = ButtonState(x + 8, y, 66, 28);
     row.folder = ButtonState(x + 82, y, 66, 28);
-    row.cancel = row.folder;
+    row.remove = ButtonState(x + 156, y, 66, 28);
+    row.cancel = row.remove;
     row.can_cancel = m_entries[i].Active() && ScoreImport::CanCancel(m_entries[i].id);
     m_rows.push_back(row);
   }
@@ -131,13 +134,18 @@ void UploadsState::Update() {
   }
 
   // The library imports what's dropped
-  if (MyMusic::HasDrops() || IsKeyPressed(KeyEscape) || IsKeyPressed(KeyBackward) || m_back.hit) {
+  if (MyMusic::HasDrops() || (!m_removing && IsKeyPressed(KeyEscape)) || (!m_removing && (IsKeyPressed(KeyBackward) || m_back.hit))) {
     ChangeState(new SongLibState(m_state));
     return;
   }
 
   if (m_version != Uploads::Version())
     Refresh();
+
+  if (m_removing) {
+    UpdateRemoval(mouse);
+    return;
+  }
 
   // Asked again, as it can't be undone
   if (m_clear.hit && !m_entries.empty()) {
@@ -166,6 +174,12 @@ void UploadsState::Update() {
     }
     row.open.Update(mouse);
     row.folder.Update(mouse);
+    row.remove.Update(mouse);
+    const Uploads::Entry entry = m_entries[static_cast<size_t>(m_page) * RowsPerPage() + i];
+    if (!entry.Active() && row.remove.hit) {
+      AskRemove(entry);
+      return;
+    }
     if (!row.there)
       continue;
 
@@ -181,6 +195,113 @@ void UploadsState::Update() {
   }
 }
 
+void UploadsState::AskRemove(const Uploads::Entry &entry) {
+  m_message = "";
+  // Exactly its songs, and never the folder around them
+  vector<string> paths;
+  for (const string &song : entry.songs)
+    paths.push_back(MyMusic::Path() + "/" + song);
+  m_plan = SongRemoval::Find(paths, UserSetting::Get(SONG_LIB_PATH_KEY, MUSICDIR));
+  if (m_plan.Empty()) {
+    // Nothing is there to lose
+    Uploads::Remove(entry.id);
+    Refresh();
+    return;
+  }
+  m_remove_id = entry.id;
+  m_remove_name = entry.songs.size() == 1 ? MyMusic::NameOf(paths[0]) : entry.source;
+  m_removing = true;
+  m_sure = false;
+}
+
+void UploadsState::UpdateRemoval(const MouseInfo &mouse) {
+  m_remove_yes = ButtonState(40, GetStateHeight() - 60, 140, 34);
+  m_remove_no = ButtonState(GetStateWidth() - 40 - 140, GetStateHeight() - 60, 140, 34);
+  m_remove_yes.Update(mouse);
+  m_remove_no.Update(mouse);
+
+  // Enter does nothing, as it can't all be undone
+  if (IsKeyPressed(KeyEscape) || m_remove_no.hit) {
+    m_removing = false;
+    return;
+  }
+  if (!m_remove_yes.hit)
+    return;
+
+  m_removing = false;
+  // Songs that are being added may go there
+  const bool folder = any_of(m_plan.files.begin(), m_plan.files.end(), [](const string &f) { return MyMusic::IsDirectory(f); });
+  if (folder && ScoreImport::IsBusy()) {
+    m_message = "Folders can be deleted once everything is added.";
+    return;
+  }
+
+  m_message = SongRemoval::Apply(m_plan);
+  if (!g_file_test(m_plan.files[0].c_str(), G_FILE_TEST_EXISTS)) {
+    Uploads::Remove(m_remove_id);
+    // Nothing goes on with a song that's gone
+    if (m_state.midi && find(m_plan.songs.begin(), m_plan.songs.end(), m_state.song_path) != m_plan.songs.end()) {
+      delete m_state.midi;
+      m_state.midi = 0;
+      m_state.track_properties.clear();
+      m_state.section = Section();
+      m_state.song_title = m_state.song_path = m_state.song_drill = "";
+    }
+    if (m_message.empty())
+      m_message = m_remove_name + " was deleted.";
+  }
+  Refresh();
+}
+
+void UploadsState::DrawRemoval(Renderer &renderer) const {
+  const int left = 40, width = GetStateWidth() - 2 * left;
+  int y = 84;
+  const auto write = [&](const string &text, int x, int size, bool gray, int step) {
+    const string fitted = Layout::Fit(text, width - (x - left), size, 10);
+    TextWriter w(x, y, renderer, false, size);
+    if (gray) w << Text(fitted, Gray);
+    else w << fitted;
+    y += step;
+  };
+
+  write("Delete " + m_remove_name + "?", left, 22, false, 44);
+  write("These go to the trash:", left, 16, false, 26);
+  const string music = MyMusic::Path() + "/";
+  const size_t shown = min<size_t>(m_plan.files.size(), 6);
+  for (size_t i = 0; i < shown; ++i) {
+    const string &f = m_plan.files[i];
+    string text = f.compare(0, music.size(), music) == 0 ? f.substr(music.size()) : f;
+    if (MyMusic::IsDirectory(f)) {
+      const size_t count = count_if(m_plan.songs.begin(), m_plan.songs.end(),
+                                    [&](const string &s) { return s.compare(0, f.size() + 1, f + "/") == 0; });
+      text += STRING(" (the whole folder, with " << count << (count == 1 ? " song)" : " songs)"));
+    }
+    write(text, left + 16, 15, true, 22);
+  }
+  if (m_plan.files.size() > shown)
+    write(STRING("and " << m_plan.files.size() - shown << " more"), left + 16, 15, true, 22);
+  y += 14;
+
+  if (!m_plan.ids.empty()) {
+    write("This is forgotten for good, for all profiles:", left, 16, false, 26);
+    if (m_plan.attempts > 0) {
+      write(STRING("Its practice: " << m_plan.attempts << (m_plan.attempts == 1 ? " try, " : " tries, ") <<
+                   (m_plan.practice_us + 30000000) / 60000000 << " min"), left + 16, 15, true, 22);
+      write("That no longer counts in Progress, also for days in a row.", left + 16, 15, true, 22);
+    }
+    write("Its section, and how its tracks are played", left + 16, 15, true, 36);
+  }
+  if (!m_plan.copies.empty()) {
+    const string &copy = m_plan.copies[0];
+    write("What is known of it stays where another song has the same notes:", left, 16, false, 26);
+    write(MyMusic::NameOf(copy) + (m_plan.copies.size() > 1 ? STRING(" and " << m_plan.copies.size() - 1 << " more") : ""),
+          left + 16, 15, true, 22);
+  }
+
+  Layout::DrawTextButton(renderer, m_remove_yes, "Delete");
+  Layout::DrawTextButton(renderer, m_remove_no, "Keep it");
+}
+
 void UploadsState::Draw(Renderer &renderer) const {
   renderer.ForceTexture(0);
   renderer.SetColor(White);
@@ -188,6 +309,10 @@ void UploadsState::Draw(Renderer &renderer) const {
   Header::Draw(renderer, GetTexture(TitleLogo, true), GetStateWidth());
   m_home_button.Draw(renderer);
   m_fullscreen.Draw(renderer);
+  if (m_removing) {
+    DrawRemoval(renderer);
+    return;
+  }
   Layout::DrawTitle(renderer, "Uploads");
   Layout::DrawHorizontalRule(renderer, GetStateWidth(), Layout::ScreenMarginY);
   Layout::DrawHorizontalRule(renderer, GetStateWidth(), GetStateHeight() - Layout::ScreenMarginY);
@@ -221,6 +346,8 @@ void UploadsState::Draw(Renderer &renderer) const {
       second = row.info + (second.empty() ? "" : ".  " + second);
     write(second, name_x, y + 31, right - name_x - 4, 15, true);
 
+    if (!e.Active())
+      Layout::DrawTextButton(renderer, row.remove, "Delete");
     if (row.can_cancel)
       Layout::DrawTextButton(renderer, row.cancel, "Cancel");
     else if (row.there) {
@@ -239,6 +366,13 @@ void UploadsState::Draw(Renderer &renderer) const {
   if (PageCount() > 1) {
     Layout::DrawTextButton(renderer, m_prev, "Previous", false, m_page > 0);
     Layout::DrawTextButton(renderer, m_next, "Next", false, m_page + 1 < PageCount());
+  }
+  if (!m_sure && !m_message.empty()) {
+    const int x = m_clear.x + m_clear.w + 14;
+    int size = 15;
+    const string fitted = Layout::Fit(m_message, (PageCount() > 1 ? m_prev.x : GetStateWidth()) - x - 14, size, 10);
+    TextWriter text(x, m_clear.y + 8, renderer, false, size);
+    text << fitted;
   }
   if (m_sure) {
     TextWriter sure(m_clear.x + m_clear.w + 14, m_clear.y + 8, renderer, false, 15);

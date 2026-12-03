@@ -49,6 +49,12 @@ namespace Uploads {
   // A song, or a folder and what is in it. Whole paths.
   void Renamed(const std::string &from, const std::string &to);
 
+  // Songs or folders that are gone, whole paths. Entries without any other go with them.
+  void Removed(const std::vector<std::string> &paths);
+
+  // Forgets one, unless it's active. Its songs stay.
+  void Remove(const std::string &id);
+
   // Forgets all but the active ones. The songs stay.
   void Clear();
 };

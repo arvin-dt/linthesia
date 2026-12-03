@@ -3,6 +3,7 @@
 #include "AudioScan.h"
 #include "Playability.h"
 #include "SheetTracks.h"
+#include "SongRemoval.h"
 #include <csignal>
 #include "harness.h"
 #include "Notation.h"
@@ -1807,6 +1808,221 @@ static void TestMissingPanel() {
   REQUIRE(SheetMusic::Available());
 }
 
+static Attempt Tried(const string &song, long long at) {
+  Attempt a;
+  a.song_id = Progress::SongId(Midi::ReadFromFile(song).Notes());
+  a.song_title = MyMusic::NameOf(song);
+  a.hand = "both";
+  a.mode = "learning";
+  a.started_at = at;
+  a.ended_at = at + 60;
+  a.practice_us = 60000000;
+  return a;
+}
+
+static int Tries(const string &song_id) {
+  int attempts = 0;
+  long long time = 0;
+  Progress::History(song_id, attempts, time);
+  return attempts;
+}
+
+// The song of a library one, with a note more, so it's nobody else's
+static string Own(const string &path, const string &from, char note) {
+  string midi = Read(Song(from));
+  const size_t track = midi.find("MTrk", midi.find("MTrk") + 4);
+  // A key that's pressed at the start of the second track, and let go
+  const string more = string("\0\x90", 2) + note + string("\x40\x60\x80", 3) + note + string("\0", 1);
+  unsigned long size = 0;
+  for (int i = 4; i < 8; ++i)
+    size = size << 8 | static_cast<unsigned char>(midi[track + i]);
+  size += more.size();
+  for (int i = 0; i < 4; ++i)
+    midi[track + 4 + i] = static_cast<char>(size >> (24 - 8 * i) & 0xFF);
+  midi.insert(track + 8, more);
+  ofstream(path) << midi;
+  return path;
+}
+
+static string IdOf(const string &path) { return Progress::SongId(Midi::ReadFromFile(path).Notes()); }
+
+static void TestRemove() {
+  const string music = MyMusic::Path(), dir = music + "/Removal", db = TestDir() + "/removal.db";
+  const string library = Song("Keyboard_Classics");
+  mkdir(dir.c_str(), 0755);
+  REQUIRE(Progress::Open(db));
+  REQUIRE(Progress::Create("First"));
+  const long long first = Progress::Current().id;
+
+  const string song = Own(dir + "/Gone.mid", Clementi, 100), neighbour = Own(dir + "/Gone too.mid", Clementi, 101);
+  ofstream(dir + "/Gone.musicxml") << "<score-partwise>";
+  ofstream(dir + "/Gone.mscz") << "PK";
+  ofstream(dir + "/Gone.mp3") << "ID3";
+  ofstream(dir + "/Gone too.musicxml") << "<score-partwise>";
+  const string id = IdOf(song), other = IdOf(neighbour);
+  REQUIRE(id != other);
+
+  // Practiced in two profiles, with a session of its own and one with both
+  CHECK(Progress::Save(Tried(song, 1000000)) && Progress::Save(Tried(song, 2000000)) && Progress::Save(Tried(neighbour, 2000100)));
+  Section section;
+  section.active = section.remember = true;
+  SectionStore::Save(id, section);
+  SectionStore::Save(other, section);
+  const string first_dir = ProfileSettings::WritePath("");
+  WriteSetting("tracks.ini", "[defaults]\nleft=3;0;\n[" + id + "]\nmodes=1;2;\n[" + other + "]\nmodes=1;2;\n");
+  REQUIRE(Progress::Create("Second"));
+  CHECK(Progress::Save(Tried(song, 3000000)));
+  SectionStore::Save(id, section);
+  CHECK(Tries(id) == 3 && Tries(other) == 1);
+
+  // Its sheet music, and that of another
+  const Midi midi = Midi::ReadFromFile(song);
+  const string sheets = music + "/Sheet Music";
+  g_mkdir_with_parents(sheets.c_str(), 0755);
+  const Notation::Score score = Notation::FromMidi(midi, "Gone", SheetTracks::Choose(midi, TrackStore::Load(midi, true), false));
+  CHECK(SheetMusic::FileOf(score).empty());
+  ofstream(sheets + "/Gone.pdf") << "%PDF-1";
+  ofstream(sheets + "/Gone (2).pdf") << "%PDF-1";
+  const string all = Notation::ToMidi(score) + Notation::ToOptions(score) + Notation::ToStyle(score);
+  gchar *sum = g_compute_checksum_for_string(G_CHECKSUM_SHA256, all.c_str(), static_cast<gssize>(all.size()));
+  const string index = Read(sheets + "/.index.ini");
+  ofstream(sheets + "/.index.ini") << "[files]\n" << sum << "=Gone.pdf\n";
+  g_free(sum);
+  CHECK(SheetMusic::FileOf(score) == sheets + "/Gone.pdf");
+
+  // Only what belongs to it
+  SongRemoval::Plan plan = SongRemoval::Find({ song }, library);
+  CHECK(plan.files == vector<string>({ song, dir + "/Gone.mscz", dir + "/Gone.musicxml", sheets + "/Gone.pdf" }));
+  CHECK(plan.songs == vector<string>({ song }) && plan.ids == vector<string>({ id }));
+  CHECK(plan.attempts == 3 && plan.practice_us == 180000000 && plan.copies.empty());
+
+  // Never anything else than songs and folders of the user
+  for (const string &path : { music, sheets, sheets + "/Gone.pdf", music + "/Recordings", music + "/../x.mid", string("/etc/passwd"),
+                              Song(Clementi), dir + "/Gone.mp3", dir + "/Gone.musicxml", dir + "/not there.mid", string("") })
+    CHECK(SongRemoval::Find({ path }, library).Empty());
+
+  // Asked in Uploads, with all of it. Escape and Enter leave it.
+  Uploads::Clear();
+  Uploads::Add("Gone.mp3", Uploads::AlreadyThere, "", { song });
+  Uploads::Add("Several.mp3", Uploads::Added, "", { song, neighbour });
+  Uploads::Add("Gone.mp3", Uploads::Added, "", { song });
+  Uploads::Add("Bad.mp3", Uploads::Failed, "It couldn't be read");
+  SharedState state = NewState();
+  SongLibState::UseSong(state, new Midi(midi), song);
+  Start(new UploadsState(state));
+  UploadsState *uploads = Is<UploadsState>();
+  REQUIRE(uploads && uploads->m_rows.size() >= 4);
+  LeaveMouse();
+  Screenshot("uploads-delete");
+  Click(uploads->m_rows[1].remove);
+  REQUIRE(uploads->m_removing);
+  LeaveMouse();
+  Screenshot("uploads-delete-ask");
+  Press(KeyEnter);
+  CHECK(uploads->m_removing && Exists(song));
+  Press(KeyEscape);
+  CHECK(!uploads->m_removing && Is<UploadsState>() && Exists(song) && Tries(id) == 3);
+  Click(uploads->m_rows[1].remove);
+  Click(uploads->m_remove_no);
+  CHECK(!uploads->m_removing && Exists(song) && Exists(dir + "/Gone.musicxml"));
+
+  // An entry without songs is just taken off
+  Click(uploads->m_rows[0].remove);
+  CHECK(!uploads->m_removing && uploads->m_entries[0].source == "Gone.mp3");
+
+  // Deleted
+  Click(uploads->m_rows[0].remove);
+  REQUIRE(uploads->m_removing);
+  Click(uploads->m_remove_yes);
+  CHECK(uploads->m_message == "Gone was deleted.");
+  CHECK(!Exists(song) && !Exists(dir + "/Gone.musicxml") && !Exists(dir + "/Gone.mscz") && !Exists(sheets + "/Gone.pdf"));
+  CHECK(!uploads->m_state.midi && uploads->m_state.song_path.empty());
+
+  // What isn't of it stays: the recording, its neighbour, and another's sheet
+  CHECK(Exists(dir + "/Gone.mp3") && Exists(neighbour) && Exists(dir + "/Gone too.musicxml") && Exists(sheets + "/Gone (2).pdf"));
+  CHECK(Tries(id) == 0 && Tries(other) == 1);
+  CHECK(Read(first_dir + "sections.ini").find(id) == string::npos && Read(first_dir + "sections.ini").find(other) != string::npos);
+  CHECK(Read(first_dir + "tracks.ini").find(id) == string::npos && Read(first_dir + "tracks.ini").find(other) != string::npos);
+  CHECK(Read(first_dir + "tracks.ini").find("left=3;0;") != string::npos);
+  CHECK(Read(ProfileSettings::WritePath("sections.ini")).find(id) == string::npos);
+  CHECK(Progress::Sessions().empty());
+  Progress::Select(first);
+  CHECK(Progress::Sessions().size() == 1 && Progress::Sessions()[0].attempts == 1);
+
+  // In the trash, so it can be had back
+  const string trash = string(g_get_user_data_dir()) + "/Trash/files/";
+  CHECK(Exists(trash + "Gone.mid") && Exists(trash + "Gone.musicxml") && Exists(trash + "Gone.pdf"));
+
+  // The list: those only of it are gone, of several it's the rest
+  vector<Uploads::Entry> list = Uploads::List();
+  list.erase(remove_if(list.begin(), list.end(), [](const Uploads::Entry &e) { return e.Active(); }), list.end());
+  CHECK(list.size() == 1 && list[0].source == "Several.mp3" && list[0].songs == vector<string>({ "Removal/Gone too.mid" }));
+
+  // With the same notes elsewhere, practice and sheet music are still needed
+  const string copy = dir + "/A copy.mid";
+  ofstream(copy) << Read(neighbour);
+  plan = SongRemoval::Find({ neighbour }, library);
+  CHECK(plan.ids.empty() && plan.copies == vector<string>({ copy }) && plan.attempts == 0);
+  CHECK(SongRemoval::Apply(plan).empty() && !Exists(neighbour) && Exists(copy) && Tries(other) == 1);
+  // Also one of the library
+  const string fur = dir + "/Elise.mid";
+  ofstream(fur) << Read(Song("Keyboard_Classics/Fur_Elise-Beethoven.mid"));
+  plan = SongRemoval::Find({ fur }, library);
+  CHECK(plan.ids.empty() && plan.copies.size() == 1 && SongRemoval::Find({ fur }, "").ids.size() == 1);
+  // Both copies at once are all there is
+  const string twin = dir + "/Twin.mid";
+  ofstream(twin) << Read(copy);
+  CHECK(SongRemoval::Find({ copy, twin }, library).ids == vector<string>({ other }));
+
+  // If it can't go to the trash, nothing is forgotten
+  plan = SongRemoval::Find({ copy, twin }, library);
+  chmod(dir.c_str(), 0555);
+  const string error = SongRemoval::Apply(plan);
+  chmod(dir.c_str(), 0755);
+  if (getuid() != 0)
+    CHECK(error.find("couldn't be moved to the trash") != string::npos && Exists(copy) && Exists(twin) && Tries(other) == 1);
+
+  // A folder, with the songs in it. Not what a link in it leads to.
+  const string folder = dir + "/Album", outside = TestDir() + "/outside";
+  mkdir(folder.c_str(), 0755);
+  mkdir(outside.c_str(), 0755);
+  const string inside = Own(folder + "/One.mid", Clementi, 102), far = Own(outside + "/Far.mid", Clementi, 103);
+  CHECK(symlink(outside.c_str(), (folder + "/link").c_str()) == 0);
+  CHECK(Progress::Save(Tried(inside, 4000000)) && Progress::Save(Tried(far, 4000100)));
+  const string inside_id = IdOf(inside), far_id = IdOf(far);
+  plan = SongRemoval::Find({ folder }, library);
+  CHECK(plan.files == vector<string>({ folder }) && plan.songs == vector<string>({ inside }) &&
+        plan.ids == vector<string>({ inside_id }));
+  Uploads::Add("Album", Uploads::Added, "", { folder });
+  Start(new UploadsState(NewState()));
+  uploads = Is<UploadsState>();
+  Click(uploads->m_rows[0].remove);
+  REQUIRE(uploads->m_removing);
+  LeaveMouse();
+  Screenshot("uploads-delete-folder");
+  Click(uploads->m_remove_yes);
+  CHECK(!Exists(folder) && Exists(dir) && Exists(copy) && Exists(far) && Tries(inside_id) == 0 && Tries(far_id) == 1);
+
+  // Several songs of one upload never take the folder around them along
+  const string a = Own(dir + "/Page 1.mid", Clementi, 104), b = Own(dir + "/Page 2.mid", Clementi, 105);
+  Uploads::Add("pages.jpg", Uploads::Added, "", { a, b });
+  Start(new UploadsState(NewState()));
+  uploads = Is<UploadsState>();
+  Click(uploads->m_rows[0].remove);
+  REQUIRE(uploads->m_removing && uploads->m_plan.files == vector<string>({ a, b }));
+  Click(uploads->m_remove_yes);
+  CHECK(!Exists(a) && !Exists(b) && Exists(copy) && Exists(dir));
+
+  // One that's being read can't be deleted
+  Uploads::Add("Now.mp3", Uploads::Working);
+  Start(new UploadsState(NewState()));
+  Click(Is<UploadsState>()->m_rows[0].remove);
+  CHECK(!Is<UploadsState>()->m_removing && Uploads::List()[0].source == "Now.mp3");
+
+  ofstream(sheets + "/.index.ini") << index;
+  Progress::Close();
+}
+
 static void TestAudio() {
   const string dir = TestDir() + "/audio", program = TestDir() + "/listen", music = MyMusic::Path();
   mkdir(dir.c_str(), 0755);
@@ -2183,6 +2399,7 @@ int main(int argc, char **argv) {
   TestRename();
   TestMissingPanel();
   TestAudio();
+  TestRemove();
   TestPicker();
   TestFolders();
   TestMeasures();

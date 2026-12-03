@@ -111,6 +111,8 @@ static const vector<HelpTopic> &Topics() {
                   "in Uploads stay with it. Sheet music PDFs keep the old name." },
       { "Learn", "After opening a song: its hardest bars, and the parts that come back, to be practiced again and again. Back leads there again. "
                  "Only what stands out, so not every song has them." },
+      { "Delete", "In Uploads. The song, its score and its sheet music go to the trash. Its practice, section and tracks are forgotten for good, unless "
+                  "another song has the same notes. You see what it is first. The recording or photo that you added stays where it is." },
       { "How hard", "Below each song, from First steps to Harder as in Learning, then Very hard and Expert. It's estimated from the notes "
                     "of both hands, with what makes it so: wide chords (over a ninth), too many keys (over five), leaps, speed." },
       { "Your drills", "Songs in a folder called Drills count as drills. A folder inside of it names their type." },

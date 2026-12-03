@@ -12,6 +12,7 @@
 #include "HomeButton.h"
 #include "FullscreenButton.h"
 #include "MenuLayout.h"
+#include "SongRemoval.h"
 #include "Uploads.h"
 
 #include <string>
@@ -30,13 +31,16 @@ protected:
 
 private:
   struct Row {
-    ButtonState open, folder, cancel;
+    ButtonState open, folder, cancel, remove;
     bool there = false, can_cancel = false;
     std::string path;    // of the song, or the folder if there are several
     std::string info;    // the size of its MIDI file, and how hard it is
   };
 
   void Refresh();
+  void AskRemove(const Uploads::Entry &entry);
+  void UpdateRemoval(const MouseInfo &mouse);
+  void DrawRemoval(Renderer &renderer) const;
   static std::string Info(const std::vector<std::string> &songs);
   void PlaceRows();
   int RowsPerPage() const;
@@ -54,6 +58,12 @@ private:
   unsigned m_version = 0;
   int m_page = 0;
   bool m_sure = false;       // to clear it
+
+  // What is asked about, if it's open
+  bool m_removing = false;
+  SongRemoval::Plan m_plan;
+  std::string m_remove_id, m_remove_name, m_message;
+  ButtonState m_remove_yes, m_remove_no;
 };
 
 #endif // __UPLOADS_STATE_H

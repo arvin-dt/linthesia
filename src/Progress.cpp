@@ -337,6 +337,51 @@ namespace Progress {
     return false;
   }
 
+  void History(const string &song_id, int &attempts, long long &practice_us) {
+    if (!db)
+      return;
+    Statement s("SELECT COUNT(*), COALESCE(SUM(practice_us), 0) FROM attempts WHERE song_id = ?");
+    s << song_id;
+    if (s.Row()) {
+      attempts += static_cast<int>(s.Int(0));
+      practice_us += s.Int(1);
+    }
+  }
+
+  bool Forget(const string &song_id) {
+    // Without a database there's nothing to forget
+    if (!db)
+      return true;
+    if (!Exec("BEGIN IMMEDIATE"))
+      return false;
+
+    bool ok;
+    {
+      // Attempts refer to their sessions, so they go first. Only sessions of this song.
+      vector<long long> sessions;
+      {
+        Statement s("SELECT DISTINCT session_id FROM attempts WHERE song_id = ? AND session_id IS NOT NULL");
+        s << song_id;
+        while (s.Row())
+          sessions.push_back(s.Int(0));
+      }
+      Statement a("DELETE FROM attempts WHERE song_id = ?");
+      a << song_id;
+      ok = a.Done();
+      for (size_t i = 0; ok && i < sessions.size(); ++i) {
+        Statement s("DELETE FROM sessions WHERE id = ? AND NOT EXISTS (SELECT 1 FROM attempts WHERE session_id = ?)");
+        s << sessions[i] << sessions[i];
+        ok = s.Done();
+      }
+    }
+    if (ok && Exec("COMMIT"))
+      return true;
+
+    Fail("cannot forget a song");
+    sqlite3_exec(db, "ROLLBACK", 0, 0, 0);
+    return false;
+  }
+
   void RenameSong(const string &song_id, const string &from, const string &to) {
     if (!db)
       return;

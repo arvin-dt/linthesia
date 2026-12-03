@@ -170,7 +170,10 @@ void TitleState::Init() {
                                 GetTexture(EmptyBox));
 
    m_file_tile->SetString(m_state.song_title);
-   m_file_tile->SetDetail(FormatDuration(m_state.midi->GetSongLengthInMicroseconds()) + " at 100% speed");
+   // As long as it lasts at the speed it's going to be played at
+   const int speed = max(10, m_state.song_speed);
+   m_file_tile->SetDetail(FormatDuration(m_state.midi->GetSongLengthInMicroseconds() / speed * 100) +
+                          STRING(" at " << speed << "% speed"));
 
    const MidiCommDescriptionList output_devices = MidiCommOut::GetDeviceList();
    const MidiCommDescriptionList input_devices = MidiCommIn::GetDeviceList();

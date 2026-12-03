@@ -242,6 +242,30 @@ static void TestScreens(const Tracks &chosen) {
   Press(KeyHome);
 }
 
+// Set beside the volume, before playing
+static void TestSpeed() {
+  OpenClassics();
+  OpenSong("Clementi");
+  REQUIRE(Is<TitleState>());
+  Press(KeyEnter);
+  REQUIRE(Is<TrackSelectionState>());
+  Click(Is<TrackSelectionState>()->m_faster);
+  Click(Is<TrackSelectionState>()->m_faster);
+  Click(Is<TrackSelectionState>()->m_slower);
+  CHECK(Is<TrackSelectionState>()->m_state.song_speed == 110);
+  Screenshot("tracks-speed");
+  Press(KeyEnter);
+  REQUIRE(Is<PlayingState>());
+  CHECK(Is<PlayingState>()->m_state.song_speed == 110);
+  Press(KeyEscape);
+  REQUIRE(Is<TrackSelectionState>());
+  CHECK(Is<TrackSelectionState>()->m_state.song_speed == 110);
+  Click(Is<TrackSelectionState>()->m_speed_box);
+  CHECK(Is<TrackSelectionState>()->m_state.song_speed == 100);
+  LeaveMouse();
+  Press(KeyHome);
+}
+
 // The house at the bottom left, and the logo, lead to the top
 static void TestHome() {
   OpenClassics();
@@ -475,6 +499,7 @@ int main(int argc, char **argv) {
   TestScreens(chosen);
   TestHome();
   TestProgress();
+  TestSpeed();
   TestPianos();
   TestNoInput(a);
   TestBack(a);

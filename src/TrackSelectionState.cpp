@@ -35,6 +35,10 @@ const static int TracksRuleY = ApplyAllY + ApplyAllHeight + 46;
 const static int TracksY = TracksRuleY + 12;
 const static int SheetButtonWidth = 150;
 
+// How fast the song is played, as while playing (where it also goes down to 0)
+const static int SpeedArrow = 26, SpeedBoxWidth = 110, SpeedHeight = 28;
+const static int MinSpeed = 10, MaxSpeed = 400;
+
 // In the order of Track::Mode
 const static char* ModeLabels[Track::ModeCount] = {
   "Automatic",
@@ -277,6 +281,22 @@ void TrackSelectionState::Update() {
   m_volume.Place(GetStateWidth() - Layout::ScreenMarginX - VolumeSlider::Width, 16);
   m_volume.Update(Mouse(), m_state.base_volume);
 
+  // Left of the volume and its text, like while playing
+  const int speed_right = GetStateWidth() - Layout::ScreenMarginX - VolumeSlider::Width - 14 -
+                          TextWriter::Width("100% Volume", 14) - 24;
+  m_faster = ButtonState(speed_right - SpeedArrow, 10, SpeedArrow, SpeedHeight);
+  m_speed_box = ButtonState(m_faster.x - SpeedBoxWidth, 10, SpeedBoxWidth, SpeedHeight);
+  m_slower = ButtonState(m_speed_box.x - SpeedArrow, 10, SpeedArrow, SpeedHeight);
+  m_slower.Update(MouseInfo(Mouse()));
+  m_speed_box.Update(MouseInfo(Mouse()));
+  m_faster.Update(MouseInfo(Mouse()));
+  if (m_slower.hit)
+    m_state.song_speed = max(MinSpeed, m_state.song_speed - 10);
+  if (m_faster.hit)
+    m_state.song_speed = min(MaxSpeed, m_state.song_speed + 10);
+  if (m_speed_box.hit)
+    m_state.song_speed = 100;
+
   m_fullscreen.PlaceInHeader(GetStateWidth());
   m_fullscreen.Update(MouseInfo(Mouse()));
   m_home_button.Update(MouseInfo(Mouse()));
@@ -344,6 +364,11 @@ void TrackSelectionState::Update() {
 
   if (m_volume.Hovering())
     m_tooltip = "Drag to change how loud notes are played.";
+
+  if (m_slower.hovering || m_faster.hovering)
+    m_tooltip = "How fast the song is played. Left and Right change it while playing.";
+  if (m_speed_box.hovering)
+    m_tooltip = "Click for the song's own speed (100%).";
 
   if (m_fullscreen.Hovering())
     m_tooltip = m_fullscreen.Tooltip();
@@ -530,6 +555,10 @@ void TrackSelectionState::Draw(Renderer &renderer) const {
   m_fullscreen.Draw(renderer);
 
   m_volume.Draw(renderer, m_state.base_volume);
+
+  Layout::DrawArrowButton(renderer, m_slower, false);
+  Layout::DrawTextButton(renderer, m_speed_box, STRING(m_state.song_speed << "% Speed"));
+  Layout::DrawArrowButton(renderer, m_faster, true);
   const string volume_text = STRING(static_cast<int>(m_state.base_volume * 100 + 0.5) << "% Volume");
   TextWriter volume(GetStateWidth() - Layout::ScreenMarginX - VolumeSlider::Width - 14 -
                     TextWriter::Width(volume_text, 14), 17, renderer, false, 14);

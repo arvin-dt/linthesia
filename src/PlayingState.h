@@ -221,6 +221,9 @@ private:
   microseconds_t sectionLeadIn() const;
   std::string sectionText(size_t first, size_t last) const;
   void selectSection(size_t first, size_t last);
+
+  // Goes on from a little before the bar, leaving the section if it's outside
+  void playFromBar(size_t bar);
   void clearSection();
   void goToSectionStart();
   void updateSection();
@@ -236,8 +239,15 @@ private:
   ButtonState m_back_button;
   ButtonState m_section_bar, m_repeat_button, m_clear_button, m_remember_button;
   std::string m_song_id;
+  // Pressed on the bar below the keyboard. A click plays from there; dragging
+  // over it, holding it or a double click selects a section.
   bool m_section_dragging = false;
   size_t m_drag_from = 0, m_drag_to = 0;
+  bool m_drag_moved = false;
+  microseconds_t m_press_time = 0;
+  size_t m_clicked_bar = 0;
+  microseconds_t m_since_click = -1;  // none yet
+  bool dragShown() const;
 
   // The section was played once, and can be started again
   bool m_section_done = false;

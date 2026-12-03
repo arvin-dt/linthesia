@@ -66,8 +66,8 @@ static const vector<HelpTopic> &Topics() {
 
     { "Sections", {
       { "What for", "Practice a hard part, or chunk, of a song by itself. Works whoever plays the tracks." },
-      { "Select", "While playing, move the mouse and drag over the bar below the keyboard, or click on it for a single measure. "
-                  "The numbers on it are measures. F2 and F3 start or end the section at the current one." },
+      { "Select", "While playing, move the mouse and drag over the bar below the keyboard. Hold it, or double click (or tap) it, for a single "
+                  "measure. A click or tap plays from there. The numbers on it are measures. F2 and F3 start or end the section at the current one." },
       { "Lead-in", "About two silent seconds come first, to get your hands ready. Page Up and Down stay in the section." },
       { "Repeat", "On, the section plays over and over. Off, it plays once and pauses, and Space plays it again. Also F4." },
       { "Start again", "Enter goes back to the start of the section." },

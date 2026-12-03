@@ -81,6 +81,50 @@ static void TestSelect() {
   CHECK(highest < s_play->barEnd(7) + 200000);
 }
 
+static int BarX(size_t bar) { return s_play->timeToX(s_play->barStart(bar)) + 3; }
+
+// A click plays from the bar, and only holding it or a double click selects it
+static void TestClick() {
+  // Outside the section, it's the whole song from there
+  s_play->m_paused = true;
+  Move(300, 300);
+  Move(BarX(10), BarY());
+  Down();
+  CHECK(!s_play->dragShown());
+  Up();
+  CHECK(!Current().active && !s_play->m_paused);
+  CHECK(Position() < s_play->barStart(10) && Position() > s_play->barStart(10) - 2100000);
+
+  // Again, soon after
+  Step(100000);
+  Down();
+  Up();
+  CHECK(Current().active && Current().first == 10 && Current().last == 10);
+  s_play->clearSection();
+
+  // Held
+  Step(500000);
+  Move(BarX(6), BarY());
+  Down();
+  for (int i = 0; i < 20; ++i)
+    Step(16000);
+  CHECK(s_play->dragShown() && !Current().active);
+  for (int i = 0; i < 30 && !Current().active; ++i)
+    Step(16000);
+  CHECK(Current().active && Current().first == 6 && Current().last == 6 && !s_play->m_section_dragging);
+  Up();
+  CHECK(Current().first == 6 && Current().last == 6);
+
+  // Inside the section, it stays
+  s_play->selectSection(4, 7);
+  Step(500000);
+  Move(BarX(5), BarY());
+  Down();
+  Up();
+  CHECK(Current().active && Current().first == 4 && Current().last == 7);
+  CHECK(Position() < s_play->barStart(5) && Position() >= s_play->barStart(4) - 2100000);
+}
+
 static void TestOnce() {
   Key(KeySectionRepeat);
   CHECK(!Current().repeat);
@@ -490,6 +534,7 @@ int main(int argc, char **argv) {
   Open(state);
   REQUIRE(s_play->m_bars.size() > 10);
   TestSelect();
+  TestClick();
   TestOnce();
   TestKeys();
   TestLearning();

@@ -307,6 +307,10 @@ PlayingState::PlayingState(const SharedState &state) :
 
 const static microseconds_t NoPianoTime = 6000000;
 
+// On the bar below the keyboard: held this long, a press selects its bar, and so do two clicks this close
+const static microseconds_t LongPress = 600000;
+const static microseconds_t DoubleClick = 400000;
+
 bool PlayingState::canPlay() const { return TrackStore::HasPiano(m_state.midi_in); }
 
 void PlayingState::restartWithoutScore() {
@@ -2299,6 +2303,47 @@ void PlayingState::goToSectionStart()
   m_retry_start = start;
 }
 
+void PlayingState::playFromBar(size_t bar)
+{
+  if (m_state.section.active && (bar < m_state.section.first || bar > m_state.section.last))
+    clearSection();
+
+  const microseconds_t time = barStart(bar) - sectionLeadIn();
+  m_state.midi->GoTo(time);
+  if (m_state.midi_out)
+    m_state.midi_out->Reset();
+  sendProgramsUntil(m_state.midi->GetSongPositionInMicroseconds());
+
+  m_required_notes.clear();
+  m_chord_notes.clear();
+  m_backing_notes.clear();
+  m_wait_time = 0;
+  m_keyboard->ResetActiveKeys();
+
+  // What was skipped isn't missed
+  m_notes = m_state.midi->Notes();
+  m_notes_history.clear();
+  filterNotesBySection();
+  SetupNoteState();
+  eraseUntilTime(time);
+
+  m_should_retry = false;
+  m_should_wait_after_retry = false;
+  m_retry_start = time;
+  m_streak.Break();
+  m_streak.NewPass();
+
+  m_paused = false;
+  m_section_done = false;
+  m_state.dpms_thread->pauseScreensaver(!m_any_learning_track);
+}
+
+// Not for a click, until it's held for a while or moved
+bool PlayingState::dragShown() const
+{
+  return m_section_dragging && (m_drag_moved || m_press_time >= LongPress / 3);
+}
+
 void PlayingState::selectSection(size_t first, size_t last)
 {
   m_state.section.active = true;
@@ -2428,7 +2473,9 @@ void PlayingState::updateSection()
 
     if (m_section_bar.hovering && mouse.newPress.left) {
       m_section_dragging = true;
-      m_drag_from = barAtX(mouse.x);
+      m_drag_from = m_drag_to = barAtX(mouse.x);
+      m_drag_moved = false;
+      m_press_time = 0;
     }
 
     if (m_section_bar.hovering && mouse.newPress.right) {
@@ -2452,12 +2499,35 @@ void PlayingState::updateSection()
   if ((section.active || section.remember) && IsKeyPressed(KeyRemember))
     setRemember(!section.remember);
 
+  const microseconds_t delta = static_cast<microseconds_t>(GetDeltaMicroseconds());
+  if (m_since_click >= 0)
+    m_since_click += delta;
+
   // A drag may wander off the bar
   if (m_section_dragging) {
     m_drag_to = barAtX(mouse.x);
-    if (!mouse.held.left) {
+    m_drag_moved = m_drag_moved || m_drag_to != m_drag_from;
+    m_press_time += delta;
+
+    if (!m_drag_moved && m_press_time >= LongPress) {
+      // Held on one bar
       m_section_dragging = false;
-      selectSection(m_drag_from, m_drag_to);
+      m_since_click = -1;
+      selectSection(m_drag_from, m_drag_from);
+    }
+    else if (!mouse.held.left) {
+      m_section_dragging = false;
+      if (m_drag_moved)
+        selectSection(m_drag_from, m_drag_to);
+      else if (m_since_click >= 0 && m_since_click < DoubleClick && m_clicked_bar == m_drag_from) {
+        m_since_click = -1;
+        selectSection(m_drag_from, m_drag_from);
+      }
+      else {
+        m_clicked_bar = m_drag_from;
+        m_since_click = 0;
+        playFromBar(m_drag_from);
+      }
     }
   }
 
@@ -2504,7 +2574,7 @@ vector<PlayingState::ModeLabel> PlayingState::modeLabels() const
   vector<ModeLabel> labels;
 
   // Shown nowhere else, so it goes where it's never cut off
-  if (m_section_dragging)
+  if (dragShown())
     labels.push_back({ sectionText(min(m_drag_from, m_drag_to), max(m_drag_from, m_drag_to)), false, Track::FlatGray });
   else if (m_state.section.active)
     labels.push_back({ (m_state.section.measures > 0 ? STRING(m_state.section.measures << (m_state.section.measures == 1 ? " measure" : " measures")) :
@@ -2610,7 +2680,7 @@ void PlayingState::drawModes(Renderer &renderer) const
 // Including one that's being chosen
 bool PlayingState::shownSection(microseconds_t &from, microseconds_t &to) const
 {
-  if (m_section_dragging) {
+  if (dragShown()) {
     from = barStart(min(m_drag_from, m_drag_to));
     to = barEnd(max(m_drag_from, m_drag_to));
     return true;

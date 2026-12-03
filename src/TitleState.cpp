@@ -126,6 +126,7 @@ void TitleState::Init() {
    m_state.from_library = m_state.from_learn = false;
 
    m_back_button = Layout::BottomLeft(0, GetStateHeight());
+   m_home_button.PlaceAtBottom(GetStateHeight());
    m_exit_button = Layout::BottomLeft(1, GetStateHeight());
    m_continue_button = Layout::BottomRight(0, GetStateWidth(), GetStateHeight());
    m_learn_button = Layout::BottomRight(1, GetStateWidth(), GetStateHeight());
@@ -216,6 +217,7 @@ void TitleState::Resize() {
     m_keyboard_size_tile->SetY(initial_y + each_y*3);
 
    m_back_button = Layout::BottomLeft(0, GetStateHeight());
+   m_home_button.PlaceAtBottom(GetStateHeight());
    m_exit_button = Layout::BottomLeft(1, GetStateHeight());
    m_continue_button = Layout::BottomRight(0, GetStateWidth(), GetStateHeight());
    m_learn_button = Layout::BottomRight(1, GetStateWidth(), GetStateHeight());

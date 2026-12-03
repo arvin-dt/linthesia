@@ -14,6 +14,7 @@
 #include "MenuLayout.h"
 #include "Progress.h"
 
+#include <map>
 #include <string>
 #include <vector>
 
@@ -43,6 +44,10 @@ private:
   int PageCount() const;
   void Songs(bool drills);
 
+  // Where a song or drill is, to play it again. Empty if it can't be found.
+  std::string PathOf(const Progress::Entry &e);
+  bool Playable() const;
+
   void DrawOverview(Renderer &renderer) const;
   void DrawDays(Renderer &renderer, int x, int y, int w, int h) const;
   void DrawTable(Renderer &renderer) const;
@@ -66,6 +71,9 @@ private:
   Row m_heading;
   std::vector<Row> m_rows;
   std::vector<ButtonState> m_row_buttons;
+  std::vector<std::string> m_paths;           // of each row, if it's a song
+  std::vector<ButtonState> m_play_buttons;    // in the rows shown
+  std::map<std::string, std::string> m_found; // paths, by song id
   int m_page = 0;
   int m_session_page = 0;
 };

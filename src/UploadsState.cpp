@@ -107,6 +107,7 @@ void UploadsState::PlaceRows() {
 
 void UploadsState::Resize() {
   m_back = Layout::BottomLeft(0, GetStateHeight());
+  m_home_button.PlaceAtBottom(GetStateHeight());
   m_clear = Layout::BottomLeft(1, GetStateHeight());
   m_next = Layout::BottomRight(0, GetStateWidth(), GetStateHeight());
   m_prev = Layout::BottomRight(1, GetStateWidth(), GetStateHeight());

@@ -10,6 +10,7 @@
 #include "ScoreImport.h"
 #include "SheetTracks.h"
 #include "Uploads.h"
+#include "SongPaths.h"
 #include "UploadsState.h"
 #include "SheetMusic.h"
 #include "StringUtil.h"
@@ -63,8 +64,8 @@ void SongLibState::Init() {
 
     m_profile.SetCompact();
 
-    // Beside the progress, which is beside the profile
-    m_appearance.SetPosition(2);
+    // Beside the profile, as Progress is at the bottom
+    m_appearance.SetPosition(1);
     PlaceControls();
 }
 
@@ -235,13 +236,23 @@ void SongLibState::PlaceControls() {
     const int width = GetStateWidth(), height = GetStateHeight();
 
     m_path_up_button = Layout::BottomLeft(0, height);
+    m_home_button.PlaceAtBottom(height);
     m_exit_button = Layout::BottomLeft(1, height);
-    m_progress_button = ButtonState(Header::ControlX(1, width), 12, Header::ControlWidth, 26);
     m_help_button = Layout::BottomLeft(2, height);
-    m_song_button = Layout::BottomLeft(3, height);
+    m_progress_button = Layout::BottomLeft(3, height);
+    m_song_button = Layout::BottomLeft(4, height);
 
     m_next_page_button = Layout::BottomRight(0, width, height);
     m_prev_page_button = Layout::BottomRight(1, width, height);
+
+    // Only arrows, if the words don't fit beside the others
+    const ButtonState &last = m_state.midi ? m_song_button : m_progress_button;
+    m_page_arrows = last.x + last.w + 12 > m_prev_page_button.x;
+    if (m_page_arrows) {
+        m_next_page_button.w = m_prev_page_button.w = Layout::HomeButtonWidth;
+        m_next_page_button.x = width - Layout::ScreenMarginX - Layout::HomeButtonWidth;
+        m_prev_page_button.x = m_next_page_button.x - Layout::BottomButtonGap - Layout::HomeButtonWidth;
+    }
 
     m_appearance.Resize(GetStateWidth(), GetStateHeight());
     m_profile.Resize(GetStateWidth(), GetStateHeight());
@@ -794,8 +805,8 @@ Midi *SongLibState::ReadSong(const string &path) {
 
 void SongLibState::UseSong(SharedState &state, Midi *midi, const string &path) {
     // A section that wasn't left is still there when its song is opened again
-    const bool same_song = state.midi &&
-        Progress::SongId(state.midi->Notes()) == Progress::SongId(midi->Notes());
+    const string song_id = Progress::SongId(midi->Notes());
+    const bool same_song = state.midi && Progress::SongId(state.midi->Notes()) == song_id;
     if (!same_song || !state.section.active)
         state.section = Section();
 
@@ -807,6 +818,9 @@ void SongLibState::UseSong(SharedState &state, Midi *midi, const string &path) {
     state.song_path = path;
     state.from_learn = false;
     state.song_drill = Progress::DrillType(path);
+
+    // For Progress to play it again
+    SongPaths::Remember(song_id, path);
 }
 
 void SongLibState::MakeSheetMusic(const string &path) {
@@ -829,23 +843,27 @@ void SongLibState::OpenTitleState(string path) {
     }
 }
 
-void SongLibState::PlaySong(const string &path) {
-    m_message = "";
-
+bool SongLibState::StartSong(SharedState &state, const string &path) {
     Midi *midi = ReadSong(path);
     if (!midi)
-        return;
+        return false;
 
-    StopSample();
-    TitleState::UseLastDevices(m_state);
+    TitleState::UseLastDevices(state);
 
     TrackStore::LoadSplit(*midi);
-    const vector<Track::Properties> tracks = TrackStore::Load(*midi, TrackStore::HasPiano(m_state.midi_in));
+    const vector<Track::Properties> tracks = TrackStore::Load(*midi, TrackStore::HasPiano(state.midi_in));
 
-    UseSong(m_state, midi, path);
-    m_state.track_properties = tracks;
-    m_state.from_library = true;
-    ChangeState(new PlayingState(m_state));
+    UseSong(state, midi, path);
+    state.track_properties = tracks;
+    state.from_library = true;
+    return true;
+}
+
+void SongLibState::PlaySong(const string &path) {
+    m_message = "";
+    StopSample();
+    if (StartSong(m_state, path))
+        ChangeState(new PlayingState(m_state));
 }
 
 void SongLibState::Draw(Renderer &renderer) const {
@@ -889,13 +907,24 @@ void SongLibState::Draw(Renderer &renderer) const {
     if (m_state.midi)
         Layout::DrawTextButton(renderer, m_song_button, "Current Song");
 
-    if (m_page_count > 1) {
+    if (m_page_count > 1 && m_page_arrows) {
+        // Disabled ones are empty
+        if (m_current_page > 0)
+            Layout::DrawArrowButton(renderer, m_prev_page_button, false);
+        else
+            Layout::DrawButtonBox(renderer, m_prev_page_button, false, false);
+        if (m_current_page + 1 < m_page_count)
+            Layout::DrawArrowButton(renderer, m_next_page_button, true);
+        else
+            Layout::DrawButtonBox(renderer, m_next_page_button, false, false);
+    }
+    else if (m_page_count > 1) {
         Layout::DrawTextButton(renderer, m_prev_page_button, "Previous", false, m_current_page > 0);
         Layout::DrawTextButton(renderer, m_next_page_button, "Next", false, m_current_page + 1 < m_page_count);
     }
 
     // Between the buttons, however many there are
-    const int message_left = (m_state.midi ? m_song_button : m_help_button).x + Layout::BottomButtonWidth + 12;
+    const int message_left = (m_state.midi ? m_song_button : m_progress_button).x + Layout::BottomButtonWidth + 12;
     const int message_right = m_prev_page_button.x - 12;
     int message_size = 14;
     while (message_size > 9 && TextWriter::Width(m_message, message_size) > message_right - message_left)
@@ -939,7 +968,7 @@ void SongLibState::Draw(Renderer &renderer) const {
         TextWriter title(path_x, 17, renderer, false, 14);
 
         // Keep the end of a long path clear of the pickers
-        const int path_width = GetStateWidth() - Layout::ScreenMarginX - Header::ControlsWidth - 16 - path_x;
+        const int path_width = GetStateWidth() - Layout::ScreenMarginX - 2*Header::ControlWidth - Header::ControlGap - 16 - path_x;
         while (path_title.length() > 4 && TextWriter::Width(path_title, 14) > path_width)
             path_title = ".." + path_title.substr(3);
         title << path_title.c_str();

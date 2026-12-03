@@ -39,6 +39,10 @@ public:
     // Makes it the current song
     static void UseSong(SharedState &state, Midi *midi, const std::string &path);
 
+    // Ready to be played at once, with the last devices and tracks, like
+    // Play beside a song. False, after telling the user, if it can't be read.
+    static bool StartSong(SharedState &state, const std::string &path);
+
 protected:
     virtual void Init();
     virtual void Update();
@@ -107,6 +111,7 @@ private:
     ButtonState m_song_button;
     ButtonState m_path_up_button;
     ButtonState m_progress_button;
+    bool m_page_arrows = false;  // Previous and Next, if there's little room
     ButtonState m_help_button;
     ButtonState m_next_page_button;
     ButtonState m_prev_page_button;

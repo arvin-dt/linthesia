@@ -16,11 +16,12 @@ namespace Header {
   const static int LogoWidth = 160;
   const static int LogoHeight = 23;
 
-  // Where the buttons beside the logo go
-  const static int HomeX = LogoX + LogoWidth + 10;
+  // The logo leads home, like the button at the bottom left
   const static int ButtonY = 8;
   const static int ButtonHeight = 34;
-  const static int TextX = HomeX + 40 + 6;
+
+  // Where text beside the logo goes
+  const static int TextX = LogoX + LogoWidth + 16;
 
   // Buttons at the top right: theme, progress and profile
   const static int ControlWidth = 126;

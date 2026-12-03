@@ -542,6 +542,7 @@ namespace Progress {
     e.accuracy = s.Int(7);
     e.practice_us = s.Int(8);
     e.last_at = s.Int(9);
+    e.song_id = s.Str(10);
     return e;
   }
 
@@ -551,7 +552,7 @@ namespace Progress {
       return result;
 
     Statement s("SELECT song_title, drill, hand, mode, speed, 1, completed, " ACCURACY ","
-                " practice_us, started_at FROM attempts"
+                " practice_us, started_at, song_id FROM attempts"
                 " WHERE session_id = ? AND profile_id = ? ORDER BY started_at, id");
     s << session_id << Current().id;
     while (s.Row())
@@ -568,7 +569,7 @@ namespace Progress {
     // The latest attempt decides the title, and whether it's a drill. Until
     // one is completed, the best of the unfinished ones is shown.
     Statement s("SELECT l.song_title, l.drill, l.hand, l.mode, l.speed, t.attempts, t.completed,"
-                " t.accuracy, t.practice, l.started_at"
+                " t.accuracy, t.practice, l.started_at, l.song_id"
                 " FROM (SELECT song_id, MAX(id) AS last_id, COUNT(*) AS attempts, SUM(completed) AS completed,"
                 "   COALESCE(MAX(CASE WHEN completed THEN " ACCURACY " END), MAX(" ACCURACY ")) AS accuracy,"
                 "   SUM(practice_us) AS practice"

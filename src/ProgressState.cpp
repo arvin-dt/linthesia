@@ -6,6 +6,8 @@
 
 #include "ProgressState.h"
 #include "SongLibState.h"
+#include "PlayingState.h"
+#include "SongPaths.h"
 #include "Appearance.h"
 #include "Header.h"
 #include "MyMusic.h"
@@ -22,6 +24,9 @@ using namespace std;
 const static int RowHeight = 32;
 const static int TabsY = Layout::ScreenMarginY + 10;
 const static int TableY = TabsY + 34 + 12;
+
+// At the right of the rows of songs
+const static int PlayWidth = 60;
 
 static SDL_Color Shade(int v) {
   return Appearance::Map(Renderer::ToColor(v, v, v));
@@ -82,6 +87,7 @@ void ProgressState::Show(Tab tab) {
   m_page = 0;
   m_title = "";
   m_rows.clear();
+  m_paths.clear();
 
   if (tab == SessionList) {
     m_empty = "No sessions yet. They start when you play a song or a drill.";
@@ -112,7 +118,22 @@ void ProgressState::Songs(bool drills) {
       e.accuracy >= Progress::LearnedAccuracy ? "Learned" : "Completed";
     m_rows.push_back({ e.title, drills ? e.drill : status, STRING(e.attempts), STRING(e.accuracy << " %"),
                        Length(e.practice_us / 1000000), Time(e.last_at, "%d %b %Y") });
+    m_paths.push_back(PathOf(e));
   }
+}
+
+string ProgressState::PathOf(const Progress::Entry &e) {
+  map<string, string>::const_iterator i = m_found.find(e.song_id);
+  if (i != m_found.end())
+    return i->second;
+  return m_found[e.song_id] = SongPaths::Find(e.song_id, e.title);
+}
+
+bool ProgressState::Playable() const {
+  for (size_t i = 0; i < m_paths.size(); ++i)
+    if (!m_paths[i].empty())
+      return true;
+  return false;
 }
 
 void ProgressState::OpenSession(size_t index) {
@@ -127,6 +148,7 @@ void ProgressState::OpenSession(size_t index) {
   m_columns = { 0, 0.32, 0.45, 0.59, 0.70, 0.79, 0.89 };
   m_heading = { "What", "Type", "Hands", "Mode", "Speed", "Good", "Time" };
   m_rows.clear();
+  m_paths.clear();
 
   const vector<Progress::Entry> entries = Progress::SessionEntries(s.id);
   for (size_t i = 0; i < entries.size(); ++i) {
@@ -134,6 +156,7 @@ void ProgressState::OpenSession(size_t index) {
     m_rows.push_back({ e.title + (e.completed ? "" : " (unfinished)"), e.drill.empty() ? "Song" : e.drill,
                        HandName(e.hand), ModeName(e.mode), STRING(e.speed << " %"),
                        STRING(e.accuracy << " %"), Length(e.practice_us / 1000000) });
+    m_paths.push_back(PathOf(e));
   }
   Resize();
 }
@@ -169,12 +192,17 @@ void ProgressState::Resize() {
     m_tabs[i] = ButtonState(left + i * 128, TabsY, 120, 34);
 
   m_back = Layout::BottomLeft(0, GetStateHeight());
+  m_home_button.PlaceAtBottom(GetStateHeight());
   m_next = Layout::BottomRight(0, GetStateWidth(), GetStateHeight());
   m_prev = Layout::BottomRight(1, GetStateWidth(), GetStateHeight());
 
   m_row_buttons.clear();
-  for (int i = 0; i < RowsPerPage(); ++i)
-    m_row_buttons.push_back(ButtonState(left, TableY + (2 + i) * RowHeight, GetStateWidth() - 2 * left, RowHeight - 2));
+  m_play_buttons.clear();
+  for (int i = 0; i < RowsPerPage(); ++i) {
+    const ButtonState row(left, TableY + (2 + i) * RowHeight, GetStateWidth() - 2 * left, RowHeight - 2);
+    m_row_buttons.push_back(row);
+    m_play_buttons.push_back(ButtonState(row.x + row.w - PlayWidth - 3, row.y + 2, PlayWidth, row.h - 4));
+  }
 
   TurnPage(0);
 }
@@ -222,6 +250,14 @@ void ProgressState::Update() {
     const size_t index = m_page * m_row_buttons.size() + i;
     if (m_tab == SessionList && !m_in_session && m_row_buttons[i].hit && index < m_sessions.size()) {
       OpenSession(index);
+      return;
+    }
+
+    // Like Play beside a song in the library
+    m_play_buttons[i].Update(mouse);
+    if (m_play_buttons[i].hit && index < m_paths.size() && !m_paths[index].empty() &&
+        SongLibState::StartSong(m_state, m_paths[index])) {
+      ChangeState(new PlayingState(m_state));
       return;
     }
   }
@@ -310,7 +346,7 @@ void ProgressState::DrawOverview(Renderer &renderer) const {
 
 void ProgressState::DrawRow(Renderer &renderer, const Row &row, int y, bool heading) const {
   const int left = Layout::ScreenMarginX + 10;
-  const int width = GetStateWidth() - 2 * left;
+  const int width = GetStateWidth() - 2 * left - (Playable() ? PlayWidth + 10 : 0);
 
   for (size_t i = 0; i < row.size(); ++i) {
     const double end = (i + 1 < m_columns.size()) ? m_columns[i + 1] : 1.0;
@@ -350,6 +386,9 @@ void ProgressState::DrawTable(Renderer &renderer) const {
     renderer.DrawQuad(b.x, b.y, b.w, b.h);
     renderer.SetColor(White);
     DrawRow(renderer, m_rows[index], b.y, false);
+
+    if (index < m_paths.size() && !m_paths[index].empty())
+      Layout::DrawTextButton(renderer, m_play_buttons[i], "Play");
   }
 }
 

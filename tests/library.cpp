@@ -3,6 +3,9 @@
 #include "harness.h"
 #include "MyMusic.h"
 #include "Playability.h"
+#include "ProgressState.h"
+#include "SongPaths.h"
+#include "FileSelector.h"
 
 #include <dirent.h>
 
@@ -239,6 +242,65 @@ static void TestScreens(const Tracks &chosen) {
   Press(KeyHome);
 }
 
+// The house at the bottom left, and the logo, lead to the top
+static void TestHome() {
+  OpenClassics();
+  CHECK(!Is<SongLibState>()->IsHome());
+  Click(Is<SongLibState>()->m_home_button.m_button);
+  CHECK(Is<SongLibState>()->IsHome());
+
+  OpenClassics();
+  Click(Header::LogoX + Header::LogoWidth / 2, Header::ButtonY + Header::ButtonHeight / 2);
+  CHECK(Is<SongLibState>()->IsHome());
+  LeaveMouse();
+}
+
+// Progress, at the bottom of the library, plays what was played
+static void TestProgress() {
+  OpenClassics();
+  Click(Is<SongLibState>()->m_progress_button);
+  REQUIRE(Is<ProgressState>());
+  Press(KeyEscape);
+  REQUIRE(Is<SongLibState>());
+
+  // Opening a song keeps where it is
+  const string path = Song(Clementi);
+  const Midi midi = Midi::ReadFromFile(path);
+  const string id = Progress::SongId(midi.Notes());
+  SharedState state = Is<SongLibState>()->m_state;
+  SongLibState::UseSong(state, new Midi(midi), path);
+  CHECK(SongPaths::Find(id, "") == path);
+
+  // Moved, and back
+  SongPaths::Renamed(path.substr(0, path.rfind('/')), "/nowhere");
+  CHECK(SongPaths::Find(id, "") == "");
+  CHECK(SongPaths::Find(id, FileSelector::TrimFilename(path)) == path);
+
+  REQUIRE(Progress::Open(TestDir() + "/progress.db"));
+  Attempt a;
+  a.song_id = id;
+  a.song_title = FileSelector::TrimFilename(path);
+  a.started_at = a.ended_at = time(0);
+  a.notes_total = 10;
+  a.hand = "both";
+  a.mode = "you-play";
+  REQUIRE(Progress::Save(a));
+
+  Start(new ProgressState(Is<SongLibState>()->m_state));
+  Click(Is<ProgressState>()->m_tabs[ProgressState::SongList]);
+  ProgressState *progress = Is<ProgressState>();
+  REQUIRE(progress && !progress->m_paths.empty());
+  CHECK(progress->m_paths[0] == path);
+  Screenshot("progress-songs");
+  Click(progress->m_play_buttons[0]);
+  REQUIRE(Is<PlayingState>());
+  CHECK(Is<PlayingState>()->m_state.song_path == path);
+  Press(KeyEscape);
+  CHECK(Is<SongLibState>());
+  LeaveMouse();
+  Progress::Close();
+}
+
 static void TestPianos() {
   TrackStore::AssumePiano(false);
   alignas(MidiCommIn) static char memory[sizeof(MidiCommIn)];
@@ -411,6 +473,8 @@ int main(int argc, char **argv) {
   Start(new SongLibState(NewState()));
   TestPlay(chosen);
   TestScreens(chosen);
+  TestHome();
+  TestProgress();
   TestPianos();
   TestNoInput(a);
   TestBack(a);

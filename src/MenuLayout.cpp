@@ -37,7 +37,7 @@ namespace Layout {
   }
 
   ButtonState BottomLeft(int index, int state_height) {
-    return ButtonState(ScreenMarginX + index * (BottomButtonWidth + BottomButtonGap),
+    return ButtonState(ScreenMarginX + HomeButtonWidth + BottomButtonGap + index * (BottomButtonWidth + BottomButtonGap),
                        state_height - ScreenMarginY/2 - BottomButtonHeight/2,
                        BottomButtonWidth, BottomButtonHeight);
   }

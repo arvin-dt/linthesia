@@ -82,7 +82,7 @@ namespace ProfileSettings {
     }
     bool ok = true;
     for (const string &d : dirs)
-      for (const char *name : { "sections.ini", "tracks.ini" })
+      for (const char *name : { "sections.ini", "tracks.ini", "songs.ini" })
         ok = ForgetIn(d + "/" + name, song_id) && ok;
     return ok;
   }

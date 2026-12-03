@@ -66,7 +66,8 @@ namespace Layout {
   void DrawSubTitle(Renderer &renderer, const std::string &title);
 
   // Places in the row at the bottom, counted from either side. On the left,
-  // the first one is for going back and the second one for leaving the game.
+  // after the house (HomeButton), the first one is for going back and the
+  // second one for leaving the game.
   ButtonState BottomLeft(int index, int state_height);
   ButtonState BottomRight(int index, int state_width, int state_height);
 
@@ -109,6 +110,7 @@ namespace Layout {
   const static int BottomButtonWidth = 104;
   const static int BottomButtonHeight = 34;
   const static int BottomButtonGap = 6;
+  const static int HomeButtonWidth = 46;
 
   const static int ButtonWidth = 176;
   const static int ButtonHeight = 46;

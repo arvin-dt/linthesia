@@ -58,6 +58,7 @@ void LearnState::Init() {
 
 void LearnState::Resize() {
   m_back = Layout::BottomLeft(0, GetStateHeight());
+  m_home_button.PlaceAtBottom(GetStateHeight());
   m_next = Layout::BottomRight(0, GetStateWidth(), GetStateHeight());
   m_prev = Layout::BottomRight(1, GetStateWidth(), GetStateHeight());
   PlaceRows();

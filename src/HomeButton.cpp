@@ -29,8 +29,16 @@ void HomeButton::DrawFrame(Renderer &renderer, const ButtonState &b) {
   renderer.SetColor(White);
 }
 
+void HomeButton::PlaceAtBottom(int state_height) {
+  m_button = Layout::BottomLeft(0, state_height);
+  m_button.x = Layout::ScreenMarginX;
+  m_button.w = Layout::HomeButtonWidth;
+}
+
 void HomeButton::Draw(Renderer &renderer) const {
   const ButtonState &b = m_button;
+  if (b.w == 0)
+    return;
   DrawFrame(renderer, b);
 
   // Roof, walls and door

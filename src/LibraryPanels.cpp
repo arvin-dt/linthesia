@@ -11,6 +11,7 @@
 #include "PhotoScan.h"
 #include "ProfilePanel.h"
 #include "Progress.h"
+#include "SongPaths.h"
 #include "Renderer.h"
 #include "ScoreImport.h"
 #include "SheetMusic.h"
@@ -248,6 +249,7 @@ bool RenamePanel::Apply() {
     return true;
 
   Uploads::Renamed(m_from, m_to);
+  SongPaths::Renamed(m_from, m_to);
   FreePlayState::Renamed(m_from, m_to);
   if (song)
     try {

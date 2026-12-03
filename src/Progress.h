@@ -110,6 +110,7 @@ namespace Progress {
   // One try at a song, or everything done with it
   struct Entry {
     std::string title, drill, hand, mode;
+    std::string song_id;
     int speed, attempts, completed;
     int accuracy;            // in %.  The best completed one, if there are many attempts
     long long practice_us, last_at;

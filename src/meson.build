@@ -58,6 +58,7 @@ game_sources = files(
   'TitleState.cpp',
   'Tga.cpp',
   'SongRemoval.cpp',
+  'SongPaths.cpp',
   'SongTile.cpp',
   'TrackTile.cpp',
   'UserSettings.cpp',

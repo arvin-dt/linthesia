@@ -119,7 +119,7 @@ static const vector<HelpTopic> &Topics() {
       { "Sheet music", "The page beside a song's Sample makes a PDF of it. See Sheet. "
                        "Songs that were played freely may have the wrong rhythm or key." },
       { "On the disk", "The arrow on a folder shows it in the file manager of the desktop." },
-      { "Moving around", "Back, at the bottom left, leads to the folder above, and the house (or the Home key) to the top." } } },
+      { "Moving around", "Back leads to the folder above, and the house at the bottom left, the logo or the Home key to the top." } } },
 
     { "Sheet", {
       { "MuseScore", "" },
@@ -177,10 +177,10 @@ static const vector<HelpTopic> &Topics() {
     { "Progress", {
       { "Profiles", "The button with your name, at the top right. Each profile has its own progress, "
                     "colors, font, size and volume." },
-      { "Overview", "How long you have practiced, how accurately, and how many days in a row." },
+      { "Overview", "Progress, at the bottom of the library: how long you have practiced, how accurately, and how many days in a row." },
       { "Sessions", "A session starts when you play, and ends with a break of 30 minutes. "
                     "Click on one to see what songs and drills were done." },
-      { "Songs, drills", "Your tries, best result and practice time for each. "
+      { "Songs, drills", "Your tries, best result and practice time for each, and Play to play it again at once. "
                          "One is learned once it's completed with 90 % good notes." },
       { "Score", "While playing, the points of both hands together, and of each if you play both as tracks of their own." },
       { "Streaks", "Playing 5 notes or chords in a row without a mistake starts fireworks, then 7 more, 9 more and so on. "
@@ -249,6 +249,7 @@ void HelpState::Resize() {
     m_tabs[i] = ButtonState(Layout::ScreenMarginX + i * (width + Gap), Layout::ScreenMarginY + 10, width, 34);
 
   m_back = Layout::BottomLeft(0, GetStateHeight());
+  m_home_button.PlaceAtBottom(GetStateHeight());
 }
 
 void HelpState::Update() {

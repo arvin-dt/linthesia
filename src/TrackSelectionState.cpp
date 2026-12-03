@@ -112,6 +112,7 @@ void TrackSelectionState::Init() {
   }
 
   m_back_button = Layout::BottomLeft(0, GetStateHeight());
+  m_home_button.PlaceAtBottom(GetStateHeight());
   m_continue_button = Layout::BottomRight(0, GetStateWidth(), GetStateHeight());
 
   // Beside Back, and as wide as what it says

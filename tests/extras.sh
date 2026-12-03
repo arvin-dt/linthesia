@@ -38,7 +38,7 @@ echo "uv \$*" >> '$log'
 case "\$*" in *linthesia-audio*)
   case "\$2" in
     install) for last; do :; done
-      [ -s "\$last/linthesia_audio.py" ] && [ -s "\$last/versions.txt" ] || exit 1
+      [ -s "\$last/linthesia_audio.py" ] && [ -s "\$last/versions.txt" ] && [ -s "\$last/linthesia_cover.py" ] || exit 1
       mkdir -p '$dir/tools/linthesia-audio/bin'
       printf '#!/bin/sh\necho "audio \$*" >> "$log"\n[ ! -e "$dir/broken" ]\n' > '$dir/tools/linthesia-audio/bin/linthesia-audio'
       chmod +x '$dir/tools/linthesia-audio/bin/linthesia-audio'

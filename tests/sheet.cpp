@@ -1125,6 +1125,10 @@ static string Imported(const vector<string> &paths) {
   for (const string &p : paths)
     MyMusic::QueueDrop(p);
   Frame();
+  if (library->m_audio.IsOpen()) {
+    Frame();
+    Click(library->m_audio.m_piano);
+  }
   for (int i = 0; i < 500 && ScoreImport::IsBusy(); ++i) {
     SDL_Delay(20);
     Frame();
@@ -1849,6 +1853,9 @@ static void TestAudio() {
   const string works = "echo progress 50\ncp '" + Song(Clementi) + "' \"$2\"\n";
   Program(program, works);
   Click(library->m_missing.m_again);
+  Frame();
+  REQUIRE(library->m_audio.IsOpen() && !ScoreImport::IsBusy());
+  Click(library->m_audio.m_piano);
   for (int i = 0; i < 300 && (library->m_missing.IsOpen() || ScoreImport::IsBusy()); ++i) {
     SDL_Delay(20);
     Frame();
@@ -1894,6 +1901,8 @@ static void TestAudio() {
   MyMusic::QueueDrop(write("First.mp3"));
   MyMusic::QueueDrop(write("Second.mp3"));
   Frame();
+  Frame();
+  Click(Is<SongLibState>()->m_audio.m_piano);
   Start(new UploadsState(NewState()));
   UploadsState *uploads = Is<UploadsState>();
   for (int i = 0; i < 200 && (uploads->m_entries[1].note != "40 %" || Lines(pid) == 0); ++i) {
@@ -1916,6 +1925,54 @@ static void TestAudio() {
   CHECK(!Exists(music + "/First.mid") && !Exists(SheetMusic::Folder() + "/Working"));
   Start(new SongLibState(NewState()));
   CHECK(Imported({}) == "2 cancelled");
+
+  // Asked what it is. Another that's dropped meanwhile is asked about too.
+  const string heard = TestDir() + "/heard";
+  Program(program, "echo \"$@\" >> '" + heard + "'\n[ \"$1\" = --cover ] && shift\n" + works);
+  library = Is<SongLibState>();
+  MyMusic::QueueDrop(write("Band.mp3"));
+  Frame();
+  Frame();
+  REQUIRE(library->m_audio.IsOpen());
+  CHECK(!ScoreImport::IsBusy() && !Exists(heard));
+  MyMusic::QueueDrop(write("Choir.mp3"));
+  Frame();
+  Frame();
+  CHECK(library->m_audio.IsOpen() && library->m_audio.dropped.scores.size() == 2);
+  LeaveMouse();
+  Screenshot("audio-ask");
+  for (const ButtonState *b : { &library->m_audio.m_piano, &library->m_audio.m_cover, &library->m_audio.m_cancel })
+    CHECK(b->x > 0 && b->x + b->w < state_manager->GetStateWidth() && b->y + b->h < state_manager->GetStateHeight());
+  Click(library->m_audio.m_cover);
+  CHECK(Imported({}) == "Added 2 songs");
+  CHECK(Exists(music + "/Band (piano cover).mid") && Exists(music + "/Choir (piano cover).mid") && !Exists(music + "/Band.mid"));
+  CHECK(Lines(heard) == 2 && Read(heard).find("--cover " + dir + "/Band.mp3 ") == 0);
+
+  // As a piano, it's another song
+  CHECK(Imported({ dir + "/Band.mp3" }) == "Added 1 song" && Exists(music + "/Band.mid"));
+  CHECK(Read(heard).find("\n" + dir + "/Band.mp3 ") != string::npos);
+
+  // Not now: nothing of it, but what else was dropped
+  MyMusic::QueueDrop(write("Never.mp3"));
+  ofstream(dir + "/Beside.musicxml") << "<score-partwise>";
+  setenv("LINTHESIA_MUSESCORE", "", 1);
+  SheetMusic::Forget();
+  MyMusic::QueueDrop(dir + "/Beside.musicxml");
+  Frame();
+  Frame();
+  REQUIRE(library->m_audio.IsOpen());
+  Press(KeyEscape);
+  CHECK(!library->m_audio.IsOpen() && Is<SongLibState>());
+  CHECK(Imported({}).find("1 score needs MuseScore") == 0 && Lines(heard) == 3);
+
+  // An older program doesn't know covers
+  Program(program, "exit 2\n");
+  MyMusic::QueueDrop(dir + "/Band.mp3");
+  Frame();
+  Frame();
+  Click(library->m_audio.m_cover);
+  CHECK(Imported({}) == "1 recording couldn't be read");
+  CHECK(Uploads::List()[0].note.find("run make audio again") != string::npos);
 
   // Goes on with the next ones
   Program(program, works);

@@ -6,6 +6,7 @@
 #include "TileIcons.h"
 #include "FilePicker.h"
 #include "Playability.h"
+#include "AudioScan.h"
 #include "ScoreImport.h"
 #include "SheetTracks.h"
 #include "Uploads.h"
@@ -671,8 +672,22 @@ void SongLibState::ImportDrops() {
         m_missing.dropped.Join(result);
         m_missing.dropped.scores.insert(m_missing.dropped.scores.end(), result.scores.begin(), result.scores.end());
     }
+    else if (m_audio.IsOpen()) {
+        m_audio.dropped.Join(result);
+        m_audio.dropped.scores.insert(m_audio.dropped.scores.end(), result.scores.begin(), result.scores.end());
+    }
     else if (MissingPanel::IsNeeded(result.scores))
         m_missing.Open(result);
+    else
+        StartImport(result);
+}
+
+void SongLibState::StartImport(const MyMusic::Result &result) {
+    const bool audio = any_of(result.scores.begin(), result.scores.end(), [](const MyMusic::Score &s) { return s.audio; });
+    if (audio && !AudioScan::Program().empty()) {
+        StopSample();
+        m_audio.Open(result);
+    }
     else
         ScoreImport::Start(result);
 }
@@ -695,7 +710,7 @@ void SongLibState::ChooseFiles() {
 // Whether one of them covers the library
 bool SongLibState::UpdatePanels() {
     MouseInfo mouse = Mouse();
-    if (m_skip_next_mouse_up && (m_missing.IsOpen() || m_rename.IsOpen())) {
+    if (m_skip_next_mouse_up && (m_missing.IsOpen() || m_rename.IsOpen() || m_audio.IsOpen())) {
         mouse.released.left = false;
         m_skip_next_mouse_up = false;
     }
@@ -703,6 +718,22 @@ bool SongLibState::UpdatePanels() {
     if (m_rename.IsOpen()) {
         if (m_rename.Update(mouse, IsKeyPressed(KeyEnter), IsKeyPressed(KeyEscape), GetStateWidth(), GetStateHeight()))
             Renamed(m_rename.From(), m_rename.To());
+        return true;
+    }
+
+    if (m_audio.IsOpen()) {
+        m_home_button.Update(mouse);
+        AudioPanel::Answer answer = m_audio.Update(mouse, GetStateWidth(), GetStateHeight());
+        if (IsKeyPressed(KeyEscape) || IsKeyPressed(KeyHome) || m_home_button.Hit())
+            answer = AudioPanel::Cancel;
+        if (answer != AudioPanel::None) {
+            m_audio.Close();
+            const MyMusic::Result result = AudioPanel::Answered(m_audio.dropped, answer);
+            if (!result.scores.empty())
+                ScoreImport::Start(result);
+            else if (result.added + result.already_there + result.failed > 0)
+                m_message = result.Message();
+        }
         return true;
     }
 
@@ -719,7 +750,7 @@ bool SongLibState::UpdatePanels() {
     m_missing.Close();
     // What was dropped is kept in the uploads, whether or not it can be added
     if (m_missing.IsForDropped())
-        ScoreImport::Start(m_missing.dropped);
+        StartImport(m_missing.dropped);
     else if (answer == MissingPanel::Continue)
         ChooseFiles();
     return true;
@@ -813,11 +844,13 @@ void SongLibState::PlaySong(const string &path) {
 
 void SongLibState::Draw(Renderer &renderer) const {
 
-    if (m_missing.IsOpen() || m_rename.IsOpen()) {
+    if (m_missing.IsOpen() || m_rename.IsOpen() || m_audio.IsOpen()) {
         Header::DrawLogo(renderer, GetTexture(TitleLogo, true));
         m_home_button.Draw(renderer);
         if (m_rename.IsOpen())
             m_rename.Draw(renderer, GetStateWidth(), GetStateHeight());
+        else if (m_audio.IsOpen())
+            m_audio.Draw(renderer, GetStateWidth(), GetStateHeight());
         else
             m_missing.Draw(renderer, GetStateWidth(), GetStateHeight());
         return;

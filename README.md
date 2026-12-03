@@ -65,7 +65,9 @@ Set `LINTHESIA_HOMR` to the whole path of homr if it's elsewhere, or to nothing 
 
 ## Recordings of a piano (optional)
 
-Recordings (`.mp3`, `.wav`, `.flac`, `.ogg`) dropped onto the window become songs in My Music, with a track for each hand. The notes are read by [Transkun](https://github.com/Yujia-Yan/Transkun) and the beats by [beat_this](https://github.com/CPJKU/beat_this). It runs on this computer, takes one to three times as long as the recording and 1.5 GB of memory, and makes mistakes. It's for a piano by itself: of bands and singers, much is missing or wrong. MuseScore isn't needed.
+Recordings (`.mp3`, `.wav`, `.flac`, `.ogg`) dropped onto the window become songs in My Music, with a track for each hand. The notes are read by [Transkun](https://github.com/Yujia-Yan/Transkun) and the beats by [beat_this](https://github.com/CPJKU/beat_this). It runs on this computer, takes one to three times as long as the recording and 1.5 GB of memory, and makes mistakes. MuseScore isn't needed.
+
+Of songs with other instruments or voices, it makes a piano cover instead, with [AMT-APC](https://github.com/misya11p/amt-apc). You're asked which one it is. The code of AMT-APC is under the MIT license, but its weights, which `make audio` downloads from its authors, come from a model that's CC BY-NC-SA, so covers aren't for commercial use.
 
     $ make audio            # uv and linthesia-audio (1.2 GB): what's missing of them
     $ make audio-uninstall  # removes linthesia-audio and its models

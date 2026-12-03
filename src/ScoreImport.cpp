@@ -176,7 +176,7 @@ namespace ScoreImport {
     }
 
     int shown = -1;
-    AudioScan::Reading reading = AudioScan::Read(audio, score.source, working, [&](int percent) {
+    AudioScan::Reading reading = AudioScan::Read(audio, score.source, score.cover, working, [&](int percent) {
       {
         lock_guard<mutex> guard(State().lock);
         if (State().cancelled)
@@ -185,7 +185,7 @@ namespace ScoreImport {
         if (percent / 5 == shown)
           return true;
         shown = percent / 5;
-        Say(STRING("Reading recording " << State().done << " of " << State().total << ", " << shown * 5 <<
+        Say(STRING((score.cover ? "Making piano cover " : "Reading recording ") << State().done << " of " << State().total << ", " << shown * 5 <<
                    " %. See Uploads in My Music."));
       }
       Uploads::Update(score.upload, Uploads::Working, STRING(shown * 5 << " %"));
@@ -204,11 +204,13 @@ namespace ScoreImport {
 
     if (reading.midi.empty()) {
       result.unheard++;
+      if (score.cover && reading.reason.empty())
+        return "It couldn't be made. If linthesia-audio is an older one, run make audio again.";
       return "It couldn't be read" + (reading.reason.empty() ? string() : ": " + reading.reason) + ". See Audio in Help.";
     }
 
     const int before = result.added;
-    const string song = MyMusic::Add(reading.midi, score.name + ".mid", score.folder, result);
+    const string song = MyMusic::Add(reading.midi, score.name + (score.cover ? " (piano cover).mid" : ".mid"), score.folder, result);
     if (song.empty())
       return "It couldn't be written.";
     string note;

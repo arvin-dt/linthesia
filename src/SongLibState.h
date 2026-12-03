@@ -79,7 +79,11 @@ private:
     bool UpdatePanels();
     void Renamed(const std::string &from, const std::string &to);
 
+    // Asks first, if there are recordings that can be read
+    void StartImport(const MyMusic::Result &result);
+
     MissingPanel m_missing;
+    AudioPanel m_audio;
     RenamePanel m_rename;
     bool IsHome() const;
     int FolderColor() const;

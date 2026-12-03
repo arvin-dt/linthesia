@@ -164,12 +164,12 @@ audio_is_tool() {
 }
 
 # Of what's in the source, and what was installed
-audio_source() { cat "$dir/audio/linthesia_audio.py" "$dir/audio/pyproject.toml" "$dir/audio/versions.txt" "$dir/audio/overrides.txt" | cksum; }
+audio_source() { cat "$dir/audio/linthesia_audio.py" "$dir/audio/linthesia_cover.py" "$dir/audio/pyproject.toml" "$dir/audio/versions.txt" "$dir/audio/overrides.txt" | cksum; }
 audio_have() { tool=$(audio_tool) && cat "$tool/linthesia.version" 2>/dev/null; }
 
 audio_models() {
   say "Checking the models of linthesia-audio"
-  "$1" --init >/dev/null 2>&1 || fail "The model of the beats couldn't be downloaded. Run this again to retry."
+  "$1" --init >/dev/null 2>&1 || fail "A model couldn't be downloaded. Run this again to retry."
   "$1" --check >/dev/null 2>&1 || fail "linthesia-audio is there, but doesn't run: $1"
 }
 
@@ -196,11 +196,12 @@ audio() {
   install_uv linthesia-audio
   uv=$(find_uv)
   say "Installing linthesia-audio, about 1.2 GB with its models"
+  say "The one for piano covers isn't for commercial use (see extra/audio/linthesia_cover.py)"
   # A copy, as building leaves files. In the home folder, since uv may be a snap.
   copy=$(mktemp -d "$HOME/linthesia-audio.XXXXXX")
   trap 'rm -rf "${copy:?}"' EXIT
   trap 'exit 1' INT TERM
-  cp "$dir/audio/linthesia_audio.py" "$dir/audio/pyproject.toml" "$dir/audio/versions.txt" "$dir/audio/overrides.txt" "$copy/"
+  cp "$dir/audio/linthesia_audio.py" "$dir/audio/linthesia_cover.py" "$dir/audio/pyproject.toml" "$dir/audio/versions.txt" "$dir/audio/overrides.txt" "$copy/"
   # PyTorch without what's only for graphics cards, which is several GB
   "$uv" tool install --force --reinstall-package linthesia-audio --python 3.12 \
     --index https://download.pytorch.org/whl/cpu --index-strategy unsafe-best-match \

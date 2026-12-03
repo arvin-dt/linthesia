@@ -158,14 +158,15 @@ static const vector<HelpTopic> &Topics() {
 
     { "Audio", {
       { "linthesia-audio", "" },
-      { "Optional", "Recordings of a piano are read by two free models, Transkun (the notes) and beat_this (the beats), and become "
+      { "Optional", "Recordings are read by free models, Transkun or AMT-APC (the notes) and beat_this (the beats), and become "
                     "songs. Nothing else needs it. Everything stays on this computer." },
       { "Install it", "In the folder of the source: make audio (about 1.2 GB). MuseScore isn't needed." },
       { "Use it", "Drop recordings (mp3, wav, flac or ogg, up to 20 minutes) onto the window, by themselves and not in a folder. Each takes "
-                  "one to three times as long as it plays, and 1.5 GB of memory. You can play meanwhile. Closing the game stops it." },
+                  "one to four times as long as it plays, and 1.5 GB of memory. You can play meanwhile. Closing the game stops it." },
       { "Uploads", "In My Music, shows how far it is, and has a button to cancel it." },
-      { "Good ones", "Only a piano, recorded clearly. Of a whole band or with a singer, many notes are missing or wrong. "
-                     "It isn't an arrangement for the piano." },
+      { "A song", "With any instruments or voices, choose the piano cover when you're asked. It's arranged for the piano by another model, AMT-APC, "
+                  "which isn't for commercial use. It takes two to four times as long as the song." },
+      { "Only a piano", "Recorded clearly. It's written as it was played. Of a band, many notes would be missing or wrong." },
       { "Hands", "Each gets a track. They're guessed from the notes, so some are in the wrong hand, mostly where the hands meet or cross." },
       { "Beats", "The bars and the sheet music follow the beats that were heard. If they were played freely, these may be wrong, "
                  "though the notes fall as they were played. Uploads tells if something seems wrong." },

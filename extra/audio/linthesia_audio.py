@@ -2,10 +2,13 @@
 
   linthesia-audio AUDIO OUT.mid    says "progress N" (percent), and "check TEXT"
                                    for what may be wrong
+  linthesia-audio --cover AUDIO OUT.mid
+                                   a piano cover of a song with any instruments
   linthesia-audio --init           downloads what's missing
   linthesia-audio --check          whether all of it can be loaded
 
-The notes are by Transkun, and the beats by beat_this. The rest is in here:
+The notes are by Transkun, or by AMT-APC if it's a cover, and the beats by
+beat_this. The rest is in here:
 the bars, and which hand plays what.
 """
 
@@ -24,6 +27,10 @@ MAX_SECONDS = 20 * 60
 BEATS_URL = "https://cloud.cp.jku.at/public.php/dav/files/7ik4RrBKTS273gp/final0.ckpt"
 BEATS_SHA256 = "8c328b45f59d8dd3dff219253ff6a8d6482be57d0133a29140e2febbf8eb8331"
 BEATS_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "linthesia_audio_beats.ckpt")
+COVER_URL = "https://github.com/310hz/amt-apc/releases/download/beta/apc.pth"
+COVER_SHA256 = "78ebe9a28d65ec3849132adef6c38de599692abed0ae00191753a5032554fe7b"
+# Never .pth, which Python itself reads when it starts, if it's beside packages
+COVER_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "linthesia_audio_cover.ckpt")
 
 # Notes that had to be lengthened. Many of them are usual where other instruments play.
 MAX_SHORT = 0.2
@@ -273,24 +280,40 @@ def sha256(path):
     return h.hexdigest()
 
 
+def has_model(path, digest):
+    return os.path.exists(path) and sha256(path) == digest
+
+
 def has_beats():
-    return os.path.exists(BEATS_FILE) and sha256(BEATS_FILE) == BEATS_SHA256
+    return has_model(BEATS_FILE, BEATS_SHA256)
 
 
-def init():
-    if has_beats():
+def download(url, path, digest):
+    if has_model(path, digest):
         return
-    part = BEATS_FILE + ".part"
+    part = path + ".part"
     try:
-        with urllib.request.urlopen(BEATS_URL, timeout=60) as source, open(part, "wb") as out:
+        with urllib.request.urlopen(url, timeout=60) as source, open(part, "wb") as out:
             for data in iter(lambda: source.read(1 << 20), b""):
                 out.write(data)
-        if sha256(part) != BEATS_SHA256:
-            raise Unusable("the model of the beats isn't the one that was tested")
-        os.replace(part, BEATS_FILE)
+        if sha256(part) != digest:
+            raise Unusable("a model isn't the one that was tested")
+        os.replace(part, path)
     finally:
         if os.path.exists(part):
             os.remove(part)
+
+
+def init():
+    download(BEATS_URL, BEATS_FILE, BEATS_SHA256)
+    download(COVER_URL, COVER_FILE, COVER_SHA256)
+
+
+def load_cover():
+    if not has_model(COVER_FILE, COVER_SHA256):
+        raise Unusable("the model for covers is missing, run make audio again")
+    import linthesia_cover
+    return linthesia_cover
 
 
 def load_transkun():
@@ -358,7 +381,7 @@ def follow_parent():
     threading.Thread(target=watch, daemon=True).start()
 
 
-def transcribe(source, out):
+def transcribe(source, out, cover=False):
     import numpy as np
     import soundfile
     import torch
@@ -373,6 +396,7 @@ def transcribe(source, out):
     if len(audio) < rate or float(np.abs(audio).max()) < 1e-4:
         raise Unusable("too short, or silent")
 
+    maker = load_cover() if cover else None
     say("progress 1")
     beats, downbeats = [], []
     try:
@@ -381,7 +405,11 @@ def transcribe(source, out):
         # The notes are still worth it
         print("beats: %s" % e, file=sys.stderr)
     say("progress 10")
-    notes, pedals = read_notes(audio, rate, lambda part: 10 + 89 * part)
+    if cover:
+        found = maker.make_cover(audio, rate, COVER_FILE, lambda part: say("progress %d" % (10 + 89 * part)))
+        notes, pedals = [Note(*n) for n in found], []
+    else:
+        notes, pedals = read_notes(audio, rate, lambda part: 10 + 89 * part)
     data, checks = build(notes, pedals, [float(b) for b in beats], [float(d) for d in downbeats])
     with open(out, "wb") as f:
         f.write(data)
@@ -398,6 +426,10 @@ def main():
         elif args == ["--check"]:
             load_transkun()
             load_beats()
+            load_cover().Cover().load(COVER_FILE)
+        elif len(args) == 3 and args[0] == "--cover" and not args[1].startswith("-"):
+            follow_parent()
+            transcribe(args[1], args[2], cover=True)
         elif len(args) == 2 and not args[0].startswith("-"):
             follow_parent()
             transcribe(args[0], args[1])

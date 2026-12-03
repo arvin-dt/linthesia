@@ -65,6 +65,9 @@ def read(data):
     return tracks, seconds
 
 
+# Python reads all .pth files beside packages when it starts, and fails if they're something else
+check(not any(f.endswith(".pth") for f in (a.BEATS_FILE, a.COVER_FILE)), "models aren't called .pth")
+
 # Beats: one that's doubled, one that's missing, and slowing down
 b = [0.5 * i for i in range(40)]
 check(a.even_beats(b) == b, "even beats stay")
@@ -143,6 +146,38 @@ check(hands([([36 + i % 12, 43 + i % 12], [64 + i % 9, 72 + i % 5]) for i in ran
 check(hands([([60, 64], [76, 81]) for _ in range(40)]) == 1, "both high")
 check(hands([([31, 38], [50, 55]) for _ in range(40)]) == 1, "both low")
 check(hands([([48, 52, 55], []) if i % 2 else ([], [67, 72]) for i in range(40)]) == 1, "in turns")
+
+# The peaks of a cover, in steps of 16 ms: a flat one, one between frames, and one that's too short
+class Table(list):
+    def __getitem__(self, at):
+        return Column([row[at[1]] for row in self])
+
+
+class Column(list):
+    def tolist(self):
+        return list(self)
+
+
+def table(rows):
+    return Table([r + [0] * 87 for r in rows])
+
+
+try:
+    import torch  # noqa: F401
+    import linthesia_cover as cover
+except ImportError:
+    cover = None
+if cover:
+    on = [[0.0] for _ in range(60)]
+    on[10], on[11], on[30], on[31], on[50] = [0.9], [0.9], [0.8], [0.7], [0.6]
+    held = [[1.0 if 10 <= i < 25 or 30 <= i < 40 or 50 <= i < 53 else 0.0] for i in range(60)]
+    got = cover.find_notes(table(on), table(held), table([[64]] * 60))
+    check(all(n[2] == 21 and n[3] == 64 for n in got), "key and velocity")
+    check(any(abs(n[1] - 25 * 0.016) < 1e-9 for n in got), "ends with the frames")
+    check(any(30 * 0.016 < n[0] < 31 * 0.016 for n in got), "between frames")
+    check(not any(n[0] > 45 * 0.016 for n in got), "too short")
+    check(cover.find_notes(table([[0.4]] * 60), table(held), table([[64]] * 60)) == [], "no peaks")
+    check(cover.find_notes(table(on), table(held), table([[0]] * 60)) == [], "silent ones")
 
 for n, want in ((0, b"\x00"), (127, b"\x7f"), (128, b"\x81\x00"), (16384, b"\x81\x80\x00")):
     check(a.number(n) == want, "number %d" % n)

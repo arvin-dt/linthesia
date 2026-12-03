@@ -168,6 +168,52 @@ void MissingPanel::Draw(Renderer &renderer, int width, int height) const {
   Layout::DrawTextButton(renderer, m_cancel, "Not now");
 }
 
+AudioPanel::Answer AudioPanel::Update(const MouseInfo &mouse, int width, int height) {
+  m_piano = ButtonState(Left, 158, 190, 38);
+  m_cover = ButtonState(Left, 258, 190, 38);
+  m_cancel = ButtonState(width - Left - 110, height - 60, 110, 34);
+  for (ButtonState *b : { &m_piano, &m_cover, &m_cancel })
+    b->Update(mouse);
+  return m_piano.hit ? Piano : m_cover.hit ? Cover : m_cancel.hit ? Cancel : None;
+}
+
+MyMusic::Result AudioPanel::Answered(MyMusic::Result result, Answer answer) {
+  vector<MyMusic::Score> kept;
+  for (MyMusic::Score &s : result.scores)
+    if (!s.audio || answer != Cancel) {
+      s.cover = s.audio && answer == Cover;
+      kept.push_back(s);
+    }
+  result.scores = kept;
+  return result;
+}
+
+void AudioPanel::Draw(Renderer &renderer, int width, int) const {
+  const auto write = [&](const string &text, int x, int y, int size, bool gray) {
+    const string fitted = Layout::Fit(text, width - x - Left, size, 10);
+    TextWriter w(x, y, renderer, false, size);
+    if (gray) w << Text(fitted, Gray);
+    else w << fitted;
+  };
+
+  string names;
+  int count = 0;
+  for (const MyMusic::Score &s : dropped.scores)
+    if (s.audio && ++count <= 3)
+      names += (names.empty() ? "" : ", ") + s.name;
+  write(count == 1 ? "What is this recording of?" : STRING("What are these " << count << " recordings of?"), Left, 84, 22, false);
+  write(names + (count > 3 ? ", ..." : ""), Left, 118, 15, true);
+
+  const int x = Left + 210;
+  Layout::DrawTextButton(renderer, m_piano, "Only a piano");
+  write("Writes what is played, as exactly as it's heard.", x, 160, 16, false);
+  write("Takes one to three times as long as the recording.", x, 184, 15, true);
+  Layout::DrawTextButton(renderer, m_cover, "A song: piano cover");
+  write("Makes a piano version, of any instruments and voices.", x, 260, 16, false);
+  write("Takes two to four times as long. Not for commercial use.", x, 284, 15, true);
+  Layout::DrawTextButton(renderer, m_cancel, "Not now");
+}
+
 const static size_t MaxNameLength = 80;
 
 void RenamePanel::Open(const string &path) {

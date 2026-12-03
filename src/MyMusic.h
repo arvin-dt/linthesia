@@ -29,6 +29,7 @@ namespace MyMusic {
   struct Score {
     std::string source, folder;
     bool photo = false, audio = false;
+    bool cover = false;  // of a recording with any instruments, for the piano
 
     // Of photos: those of the other pages, and what it's called then
     std::vector<std::string> pages;

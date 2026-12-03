@@ -36,7 +36,8 @@ namespace AudioScan {
   Reading Understand(const std::string &said);
 
   // Asks go_on often, with how far it is. Ends early if that's false.
-  Reading Read(const std::string &program, const std::string &audio, const std::string &folder,
+  // A cover is made of songs with any instruments. Otherwise it's only a piano.
+  Reading Read(const std::string &program, const std::string &audio, bool cover, const std::string &folder,
                const std::function<bool(int percent)> &go_on);
 };
 

@@ -57,6 +57,27 @@ private:
   ButtonState m_again, m_continue, m_cancel;
 };
 
+// Asks what recordings are of
+class AudioPanel {
+public:
+  enum Answer { None, Piano, Cover, Cancel };
+
+  void Open(const MyMusic::Result &result) { dropped = result; m_open = true; }
+  bool IsOpen() const { return m_open; }
+  void Close() { m_open = false; }
+
+  Answer Update(const MouseInfo &mouse, int width, int height);
+  void Draw(Renderer &renderer, int width, int height) const;
+
+  // What is to be done with the answer. More can be dropped meanwhile.
+  static MyMusic::Result Answered(MyMusic::Result result, Answer answer);
+  MyMusic::Result dropped;
+
+private:
+  bool m_open = false;
+  ButtonState m_piano, m_cover, m_cancel;
+};
+
 // Asks for the new name of a song or folder
 class RenamePanel {
 public:

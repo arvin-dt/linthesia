@@ -17,10 +17,14 @@ namespace Uploads {
 
   enum Status { Waiting, Working, Added, AlreadyThere, Check, Failed, Missing, Interrupted, Cancelled };
 
+  // What it was made from. Only known of older entries by their name.
+  enum Origin { Unknown, Midi, Score, Photo, Piano, Cover };
+
   struct Entry {
     std::string id, source, note;
     time_t when = 0;
     Status status = Waiting;
+    Origin origin = Unknown;
     // In My Music, relative to it. Songs, or one folder.
     std::vector<std::string> songs;
 
@@ -29,9 +33,12 @@ namespace Uploads {
 
   const char *Name(Status status);
 
+  // Like "From audio: piano cover". Empty for songs, which were there as they are.
+  std::string OriginText(const Entry &entry);
+
   // Returns its id
   std::string Add(const std::string &source, Status status, const std::string &note = "",
-                  const std::vector<std::string> &paths = std::vector<std::string>());
+                  const std::vector<std::string> &paths = std::vector<std::string>(), Origin origin = Unknown);
 
   // Paths are whole ones
   void Update(const std::string &id, Status status, const std::string &note = "",

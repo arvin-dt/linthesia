@@ -15,6 +15,7 @@
 #include "SongRemoval.h"
 #include "Uploads.h"
 
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -27,17 +28,23 @@ protected:
   virtual void Init();
   virtual void Update();
   virtual void Resize();
+  virtual void Finish() { StopSample(); }
   virtual void Draw(Renderer &renderer) const;
 
 private:
   struct Row {
-    ButtonState open, folder, cancel, remove;
+    ButtonState sample, open, folder, cancel, remove;
     bool there = false, can_cancel = false;
+    bool song = false;   // one, that can be heard
     std::string path;    // of the song, or the folder if there are several
     std::string info;    // the size of its MIDI file, and how hard it is
   };
 
   void Refresh();
+  void StartSample(const std::string &path);
+  void BeginSample(const std::string &path);
+  void PlaySample(microseconds_t delta);
+  void StopSample();
   void AskRemove(const Uploads::Entry &entry);
   void UpdateRemoval(const MouseInfo &mouse);
   void DrawRemoval(Renderer &renderer) const;
@@ -58,6 +65,11 @@ private:
   unsigned m_version = 0;
   int m_page = 0;
   bool m_sure = false;       // to clear it
+
+  // What is heard, if anything is
+  std::unique_ptr<Midi> m_sample;
+  std::string m_sample_path;
+  microseconds_t m_sample_left = 0;
 
   // What is asked about, if it's open
   bool m_removing = false;

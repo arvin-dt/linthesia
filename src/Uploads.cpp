@@ -28,6 +28,8 @@ namespace Uploads {
   static const char *Names[] = { "Waiting", "Reading...", "Added", "Already there", "Added, to check",
                                  "Not added", "Not added", "Interrupted", "Cancelled" };
 
+  static const char *Origins[] = { "", "midi", "score", "photo", "piano", "cover" };
+
   static mutex &Lock() {
     static mutex *lock = new mutex;
     return *lock;
@@ -36,6 +38,19 @@ namespace Uploads {
 
   const char *Name(Status status) { return Names[status]; }
   unsigned Version() { return s_version; }
+
+  string OriginText(const Entry &e) {
+    switch (e.origin) {
+    case Score: return "From a score";
+    case Photo: return "From a photo";
+    case Piano: return "From audio: piano";
+    case Cover: return "From audio: piano cover";
+    case Midi: return "";
+    case Unknown: break;
+    }
+    return MyMusic::IsAudioName(e.source) ? "From audio" : MyMusic::IsPhotoName(e.source) ? "From a photo" :
+           MyMusic::IsScoreName(e.source) ? "From a score" : "";
+  }
 
   static string FilePath() {
     const string folder = string(g_get_user_data_dir()) + "/linthesia";
@@ -82,6 +97,11 @@ namespace Uploads {
           if (status == Keys[i])
             e.status = static_cast<Status>(i);
 
+        const string origin = Get(file, e.id, "origin");
+        for (int i = Unknown; i <= Cover; ++i)
+          if (origin == Origins[i])
+            e.origin = static_cast<Origin>(i);
+
         gsize count = 0;
         gchar **songs = g_key_file_get_string_list(file, *g, "songs", &count, 0);
         for (gsize i = 0; i < count; ++i)
@@ -109,6 +129,8 @@ namespace Uploads {
       g_key_file_set_string(file, id, "source", Valid(e.source).c_str());
       g_key_file_set_string(file, id, "note", Valid(e.note).c_str());
       g_key_file_set_string(file, id, "status", Keys[e.status]);
+      if (e.origin != Unknown)
+        g_key_file_set_string(file, id, "origin", Origins[e.origin]);
       g_key_file_set_int64(file, id, "when", static_cast<gint64>(e.when));
       g_key_file_set_int64(file, id, "pid", pids[i]);
       vector<const gchar *> songs;
@@ -132,7 +154,7 @@ namespace Uploads {
         e.songs.push_back(Relative(p));
   }
 
-  string Add(const string &source, Status status, const string &note, const vector<string> &paths) {
+  string Add(const string &source, Status status, const string &note, const vector<string> &paths, Origin origin) {
     static atomic<unsigned> count(0);
     lock_guard<mutex> guard(Lock());
     vector<long> pids;
@@ -141,6 +163,7 @@ namespace Uploads {
     e.id = STRING(time(0) << "-" << getpid() << "-" << ++count);
     e.when = time(0);
     e.source = source;
+    e.origin = origin;
     Set(e, status, note, paths);
     entries.push_back(e);
     pids.push_back(getpid());

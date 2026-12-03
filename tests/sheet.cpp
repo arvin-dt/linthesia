@@ -2190,6 +2190,53 @@ static void TestAudio() {
   CHECK(Imported({}) == "1 recording couldn't be read");
   CHECK(Uploads::List()[0].note.find("run make audio again") != string::npos);
 
+  // Where each is from, also of older entries, and after it's read again
+  typedef Uploads::Entry Entry;
+  Entry entry;
+  CHECK(Uploads::Of(music + "/Band (piano cover).mid", entry) && Uploads::OriginText(entry) == "From audio: piano cover");
+  CHECK(Uploads::Of(music + "/Band.mid", entry) && Uploads::OriginText(entry) == "From audio: piano");
+  CHECK(Read(string(getenv("XDG_DATA_HOME")) + "/linthesia/uploads.ini").find("origin=cover") != string::npos);
+  const auto origin = [](const string &source, Uploads::Origin o) {
+    Entry e;
+    e.source = source;
+    e.origin = o;
+    return Uploads::OriginText(e);
+  };
+  CHECK(origin("a.mp3", Uploads::Unknown) == "From audio" && origin("a.JPG", Uploads::Unknown) == "From a photo");
+  CHECK(origin("a.mxl", Uploads::Unknown) == "From a score" && origin("a.mid", Uploads::Unknown).empty());
+  CHECK(origin("Pages (2 pages)", Uploads::Photo) == "From a photo" && origin("a", Uploads::Score) == "From a score");
+
+  // 30 seconds of it. Without an output it's told.
+  Program(program, "[ \"$1\" = --cover ] && shift\n" + works);
+  Start(new UploadsState(NewState()));
+  UploadsState *heard_in = Is<UploadsState>();
+  size_t at = 0;
+  while (at < heard_in->m_rows.size() && !heard_in->m_rows[at].song)
+    ++at;
+  REQUIRE(at < heard_in->m_rows.size());
+  Click(heard_in->m_rows[at].sample);
+  CHECK(!heard_in->m_sample && !heard_in->m_message.empty());
+  heard_in->BeginSample(heard_in->m_rows[at].path);
+  REQUIRE(heard_in->m_sample.get());
+  Frame();
+  LeaveMouse();
+  Screenshot("uploads-sample");
+  microseconds_t played = 0;
+  for (; heard_in->m_sample && played < 60000000; played += 100000)
+    heard_in->PlaySample(100000);
+  CHECK(!heard_in->m_sample && heard_in->m_sample_path.empty() && played > 29000000 && played < 30600000);
+  // Again stops it, and so does leaving
+  heard_in->BeginSample(heard_in->m_rows[at].path);
+  Click(heard_in->m_rows[at].sample);
+  CHECK(!heard_in->m_sample);
+  heard_in->BeginSample("/not/there.mid");
+  CHECK(!heard_in->m_sample && !heard_in->m_message.empty());
+  heard_in->BeginSample(heard_in->m_rows[at].path);
+  heard_in->StopSample();
+  for (const auto &r : heard_in->m_rows)
+    CHECK(r.sample.x > 0 && r.sample.x + r.sample.w <= r.open.x && r.remove.x + r.remove.w <= state_manager->GetStateWidth());
+  Start(new SongLibState(NewState()));
+
   // Goes on with the next ones
   Program(program, works);
   CHECK(Imported({ dir + "/Second.mp3" }) == "Added 1 song");

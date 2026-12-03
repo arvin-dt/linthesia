@@ -302,7 +302,8 @@ namespace ScoreImport {
     MyMusic::JoinPages(scores);
     for (MyMusic::Score &s : scores) {
       s.upload = Uploads::Add(s.pages.empty() ? s.source.substr(s.source.find_last_of('/') + 1)
-                                              : STRING(s.name << " (" << s.pages.size() + 1 << " pages)"), Uploads::Waiting);
+                                              : STRING(s.name << " (" << s.pages.size() + 1 << " pages)"), Uploads::Waiting, "", vector<string>(),
+                              s.cover ? Uploads::Cover : s.audio ? Uploads::Piano : s.photo ? Uploads::Photo : Uploads::Score);
       State().waiting.push_back(s);
     }
     State().total += scores.size();

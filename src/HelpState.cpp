@@ -165,7 +165,7 @@ static const vector<HelpTopic> &Topics() {
       { "Install it", "In the folder of the source: make audio (about 1.2 GB). MuseScore isn't needed." },
       { "Use it", "Drop recordings (mp3, wav, flac or ogg, up to 20 minutes) onto the window, by themselves and not in a folder. Each takes "
                   "one to four times as long as it plays, and 1.5 GB of memory. You can play meanwhile. Closing the game stops it." },
-      { "Uploads", "In My Music, shows how far it is, and has a button to cancel it." },
+      { "Uploads", "In My Music, shows how far it is, and has a button to cancel it. Afterwards, Sample plays the first 30 seconds." },
       { "A song", "With any instruments or voices, choose the piano cover when you're asked. It's arranged for the piano by another model, AMT-APC, "
                   "which isn't for commercial use. It takes two to four times as long as the song." },
       { "Only a piano", "Recorded clearly. It's written as it was played. Of a band, many notes would be missing or wrong." },

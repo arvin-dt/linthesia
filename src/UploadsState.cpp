@@ -15,6 +15,7 @@
 #include "Textures.h"
 #include "TitleState.h"
 #include "UserSettings.h"
+#include "VolumeSlider.h"
 
 #include <algorithm>
 #include <sys/stat.h>
@@ -27,7 +28,10 @@ using namespace std;
 
 const static int Top = Layout::ScreenMarginY + 14;
 const static int RowHeight = 58;
-const static int ButtonsWidth = 226;
+const static int ButtonsWidth = 300;
+
+// More than in the library, to hear what became of a recording or photo
+const static microseconds_t UploadSampleLength = 30000000;
 
 void UploadsState::Init() {
   Refresh();
@@ -90,9 +94,11 @@ void UploadsState::PlaceRows() {
       row.info = Info(songs);
     const int y = Top + static_cast<int>(i - first) * RowHeight + 6;
     const int x = GetStateWidth() - Layout::ScreenMarginX - ButtonsWidth;
-    row.open = ButtonState(x + 8, y, 66, 28);
-    row.folder = ButtonState(x + 82, y, 66, 28);
-    row.remove = ButtonState(x + 156, y, 66, 28);
+    row.song = row.there && songs.size() == 1 && !MyMusic::IsDirectory(row.path);
+    row.sample = ButtonState(x + 8, y, 66, 28);
+    row.open = ButtonState(x + 82, y, 66, 28);
+    row.folder = ButtonState(x + 156, y, 66, 28);
+    row.remove = ButtonState(x + 230, y, 66, 28);
     row.cancel = row.remove;
     row.can_cancel = m_entries[i].Active() && ScoreImport::CanCancel(m_entries[i].id);
     m_rows.push_back(row);
@@ -139,6 +145,8 @@ void UploadsState::Update() {
     return;
   }
 
+  PlaySample(static_cast<microseconds_t>(GetDeltaMicroseconds()));
+
   if (m_version != Uploads::Version())
     Refresh();
 
@@ -158,6 +166,7 @@ void UploadsState::Update() {
 
   const int turn = (IsKeyPressed(KeyRight) || m_next.hit ? 1 : 0) - (IsKeyPressed(KeyLeft) || m_prev.hit ? 1 : 0);
   if (turn) {
+    StopSample();
     m_page += turn;
     PlaceRows();
   }
@@ -172,6 +181,7 @@ void UploadsState::Update() {
       Refresh();
       return;
     }
+    row.sample.Update(mouse);
     row.open.Update(mouse);
     row.folder.Update(mouse);
     row.remove.Update(mouse);
@@ -182,6 +192,16 @@ void UploadsState::Update() {
     }
     if (!row.there)
       continue;
+
+    if (row.song && row.sample.hit) {
+      // A copy, since the rows may be made again
+      const string path = row.path;
+      if (m_sample && m_sample_path == path)
+        StopSample();
+      else
+        StartSample(path);
+      return;
+    }
 
     const bool directory = MyMusic::IsDirectory(row.path);
     if (row.folder.hit || (row.open.hit && directory)) {
@@ -195,7 +215,69 @@ void UploadsState::Update() {
   }
 }
 
+void UploadsState::StartSample(const string &path) {
+  StopSample();
+  m_message = "";
+
+  // Nothing chose an output yet, if no song was opened
+  if (!m_state.midi_out) {
+    MidiCommOut::UpdateDeviceList();
+    m_state.midi_out = TitleState::OpenLastOutput();
+  }
+  if (!m_state.midi_out) {
+    m_message = "Open a song to choose a sound output";
+    return;
+  }
+  BeginSample(path);
+}
+
+// With or without an output
+void UploadsState::BeginSample(const string &path) {
+  try {
+    m_sample.reset(new Midi(Midi::ReadFromFile(path)));
+  }
+  catch (const MidiError &) {
+    m_message = "This song can't be read";
+    return;
+  }
+
+  const microseconds_t LeadIn = 250000;
+  m_sample->Reset(LeadIn, LeadIn);
+  m_sample_path = path;
+  m_sample_left = UploadSampleLength + LeadIn;
+}
+
+void UploadsState::PlaySample(microseconds_t delta) {
+  if (!m_sample)
+    return;
+
+  // Not beyond its end, also after a long frame
+  delta = min(delta, m_sample_left);
+  for (const auto &e : m_sample->Update(delta)) {
+    MidiEvent ev = e.second;
+    if (ev.Type() == MidiEventType_NoteOn)
+      ev.SetVelocity(VolumeSlider::Velocity(ev.NoteVelocity(), m_state.base_volume));
+    if (m_state.midi_out)
+      m_state.midi_out->Write(ev);
+  }
+
+  m_sample_left -= delta;
+  if (m_sample_left <= 0 || m_sample->IsSongOver())
+    StopSample();
+}
+
+void UploadsState::StopSample() {
+  if (!m_sample)
+    return;
+
+  m_sample.reset();
+  m_sample_path = "";
+  if (m_state.midi_out)
+    m_state.midi_out->Reset();
+}
+
 void UploadsState::AskRemove(const Uploads::Entry &entry) {
+  StopSample();
   m_message = "";
   // Exactly its songs, and never the folder around them
   vector<string> paths;
@@ -344,13 +426,21 @@ void UploadsState::Draw(Renderer &renderer) const {
       second = e.songs[0] + (row.info.empty() ? "" : " (" + row.info + ")") + (second.empty() ? "" : ".  " + second);
     else if (!row.info.empty())
       second = row.info + (second.empty() ? "" : ".  " + second);
-    write(second, name_x, y + 31, right - name_x - 4, 15, true);
+    const string origin = Uploads::OriginText(e);
+    if (!origin.empty())
+      second = origin + (second.empty() ? "" : ".  " + second);
+    // Below the buttons, so there's room up to the side
+    write(second, name_x, y + 35, GetStateWidth() - left - name_x, 15, true);
 
     if (!e.Active())
       Layout::DrawTextButton(renderer, row.remove, "Delete");
     if (row.can_cancel)
       Layout::DrawTextButton(renderer, row.cancel, "Cancel");
     else if (row.there) {
+      if (row.song) {
+        const bool playing = m_sample && m_sample_path == row.path;
+        Layout::DrawTextButton(renderer, row.sample, playing ? "Stop" : "Sample", playing);
+      }
       Layout::DrawTextButton(renderer, row.open, "Open");
       Layout::DrawTextButton(renderer, row.folder, "Folder");
     }

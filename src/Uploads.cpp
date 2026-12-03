@@ -168,6 +168,19 @@ namespace Uploads {
     return entries;
   }
 
+  bool Of(const string &path, Entry &entry) {
+    const string song = Relative(path);
+    if (song.empty())
+      return false;
+    for (const Entry &e : List())
+      // That it was there already says nothing new about it
+      if (e.status != AlreadyThere && find(e.songs.begin(), e.songs.end(), song) != e.songs.end()) {
+        entry = e;
+        return true;
+      }
+    return false;
+  }
+
   void Renamed(const string &from, const string &to) {
     const string old_path = Relative(from), new_path = Relative(to);
     if (old_path.empty() || new_path.empty())

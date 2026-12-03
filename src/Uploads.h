@@ -40,6 +40,9 @@ namespace Uploads {
   // The newest first. Those of a game that ended are interrupted.
   std::vector<Entry> List();
 
+  // Whether a song came of one, and the newest. Whole path.
+  bool Of(const std::string &path, Entry &entry);
+
   // Changes whenever something does
   unsigned Version();
 

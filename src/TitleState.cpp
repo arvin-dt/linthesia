@@ -7,6 +7,7 @@
 // See COPYING for license information
 
 #include "TitleState.h"
+#include "LearnState.h"
 #include "TrackSelectionState.h"
 
 #include "Version.h"
@@ -122,11 +123,12 @@ void TitleState::UseLastDevices(SharedState &state) {
 
 void TitleState::Init() {
 
-   m_state.from_library = false;
+   m_state.from_library = m_state.from_learn = false;
 
    m_back_button = Layout::BottomLeft(0, GetStateHeight());
    m_exit_button = Layout::BottomLeft(1, GetStateHeight());
    m_continue_button = Layout::BottomRight(0, GetStateWidth(), GetStateHeight());
+   m_learn_button = Layout::BottomRight(1, GetStateWidth(), GetStateHeight());
 
    m_profile.SetCompact();
    m_appearance.Resize(GetStateWidth(), GetStateHeight());
@@ -216,6 +218,7 @@ void TitleState::Resize() {
    m_back_button = Layout::BottomLeft(0, GetStateHeight());
    m_exit_button = Layout::BottomLeft(1, GetStateHeight());
    m_continue_button = Layout::BottomRight(0, GetStateWidth(), GetStateHeight());
+   m_learn_button = Layout::BottomRight(1, GetStateWidth(), GetStateHeight());
 }
 
 void TitleState::Update() {
@@ -300,6 +303,7 @@ void TitleState::Update() {
   }
 
   m_continue_button.Update(mouse);
+  m_learn_button.Update(mouse);
   m_back_button.Update(mouse);
   m_exit_button.Update(mouse);
 
@@ -451,6 +455,19 @@ void TitleState::Update() {
      return;
    }
 
+   if (m_learn_button.hit) {
+     if (m_state.midi_out)
+       m_state.midi_out->Reset();
+     if (m_state.midi_in)
+       m_state.midi_in->Reset();
+     m_state.midi->Reset(0, 0);
+
+     UserSetting::Set(KEYBOARD_SIZE_KEY, m_keyboard_size.GetValue());
+     m_state.keyboard = Keyboard::GetKeyboardDefaults(m_keyboard_size);
+     ChangeState(new LearnState(m_state));
+     return;
+   }
+
    if (IsKeyPressed(KeyEnter) || m_continue_button.hit) {
 
      if (m_state.midi_out)
@@ -480,6 +497,9 @@ void TitleState::Update() {
 
    if (m_exit_button.hovering)
      m_tooltip = "Click to exit Linthesia.";
+
+   if (m_learn_button.hovering)
+     m_tooltip = "The hardest parts, and those that come back.";
 
    if (m_continue_button.hovering)
      m_tooltip = "Click to continue on to the track selection screen.";
@@ -576,6 +596,7 @@ void TitleState::Draw(Renderer &renderer) const {
                              GetStateHeight() - Layout::ScreenMarginY);
 
   Layout::DrawTextButton(renderer, m_continue_button, "Choose Tracks");
+  Layout::DrawTextButton(renderer, m_learn_button, "Learn");
   Layout::DrawTextButton(renderer, m_back_button, "Back");
   Layout::DrawTextButton(renderer, m_exit_button, "Exit");
 
@@ -613,7 +634,7 @@ void TitleState::Draw(Renderer &renderer) const {
   }
 
   const int tooltip_font_size = (compress_width ? Layout::ButtonFontSize : Layout::TitleFontSize);
-  Layout::DrawFitted(renderer, m_tooltip, m_exit_button.x + m_exit_button.w + 12, m_continue_button.x - 12,
+  Layout::DrawFitted(renderer, m_tooltip, m_exit_button.x + m_exit_button.w + 12, m_learn_button.x - 12,
                      GetStateHeight() - Layout::ScreenMarginY/2, tooltip_font_size);
 
   m_appearance.DrawPanel(renderer);

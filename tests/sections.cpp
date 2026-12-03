@@ -1,6 +1,13 @@
 // Practicing a section of a song, and remembering it
 
 #include "harness.h"
+#include "Learn.h"
+#include "LearnState.h"
+#include "MyMusic.h"
+#include "Uploads.h"
+
+#include <algorithm>
+#include <dirent.h>
 
 static PlayingState *s_play;
 
@@ -262,6 +269,215 @@ static void TestRemember(const SharedState &state) {
   CHECK(!Current().remember && ReadSetting(file) == "garbage");
 }
 
+// A file with a track of notes: (beat, note). The meter is like 3 for 3/4.
+static string WriteSong(const string &name, int meter, const vector<pair<double, int> > &notes) {
+  typedef pair<int, string> Event;
+  vector<Event> events;
+  for (const auto &n : notes) {
+    const int on = static_cast<int>(n.first * 96);
+    events.push_back(Event(on * 2 + 1, string("\x90", 1) + static_cast<char>(n.second) + "\x50"));
+    events.push_back(Event((on + 12) * 2, string("\x80", 1) + static_cast<char>(n.second) + string("\0", 1)));
+  }
+  stable_sort(events.begin(), events.end(), [](const Event &a, const Event &b) { return a.first < b.first; });
+  string track = string("\0\xff\x58\x04", 4) + static_cast<char>(meter) + string("\x02\x18\x08", 3);
+  int at = 0;
+  for (const Event &e : events) {
+    const int delta = e.first / 2 - at;
+    at += delta;
+    if (delta >= 128)
+      track += static_cast<char>(delta >> 7 | 0x80);
+    track += static_cast<char>(delta & 0x7f);
+    track += e.second;
+  }
+  track += string("\0\xff\x2f\0", 4);
+  string file("MThd\0\0\0\x06\0\0\0\x01\0\x60MTrk\0\0", 20);
+  file += static_cast<char>(track.size() >> 8);
+  file += static_cast<char>(track.size() & 0xff);
+  const string path = TestDir() + "/" + name;
+  ofstream(path) << file << track;
+  return path;
+}
+
+static void TestLearn() {
+  // A waltz: A A B A, of two bars each. Bars of the game have 4 beats, these have 3.
+  const int a[] = { 60, 64, 67, 62, 65, 69 }, b[] = { 72, 71, 69, 67, 65, 64 };
+  vector<pair<double, int> > notes;
+  for (int part = 0; part < 4; ++part)
+    for (int i = 0; i < 6; ++i)
+      notes.push_back(make_pair(part * 6 + i, part == 2 ? b[i] : a[i]));
+  const Midi waltz = Midi::ReadFromFile(WriteSong("waltz.mid", 3, notes));
+  const vector<Learn::Bar> bars = Learn::Bars(waltz);
+  CHECK(bars.size() == 8 && bars[0].start == 0 && bars[1].start == waltz.TimeOfBeat(3));
+  Learn::Plan plan = Learn::Find(waltz);
+  REQUIRE(plan.repeated.size() == 1);
+  CHECK(plan.repeated[0].first == 0 && plan.repeated[0].last == 1);
+  CHECK(plan.repeated[0].places == vector<size_t>({ 0, 2, 6 }));
+  CHECK(plan.bars == 8 && plan.covered == 6 && plan.to_learn == 2 && plan.hard.empty());
+  CHECK(plan.repeated[0].Title() == "Bars 1 to 2" && plan.repeated[0].Detail() == "Played 3 times, also from bar 3 and 7");
+  CHECK(plan.Summary() == "Learn 2 bars that come back, and you know 6 of the 8.");
+
+  // A tiny bit early is still the same, a changed note isn't
+  vector<pair<double, int> > changed = notes;
+  changed[6].first -= 0.011;
+  CHECK(Learn::Find(Midi::ReadFromFile(WriteSong("early.mid", 3, changed))).repeated[0].places.size() == 3);
+  changed[6].second++;
+  CHECK(Learn::Find(Midi::ReadFromFile(WriteSong("changed.mid", 3, changed))).repeated[0].places == vector<size_t>({ 0, 6 }));
+
+  // Four bars with four times the notes, and only those. Nothing if it's the same everywhere.
+  notes.clear();
+  for (int bar = 0; bar < 20; ++bar)
+    for (int i = 0; i < (bar >= 8 && bar < 12 ? 16 : 4); ++i)
+      notes.push_back(make_pair(bar * 4 + i * (bar >= 8 && bar < 12 ? 0.25 : 1), 60 + (bar * 5 + i * 3) % 13));
+  plan = Learn::Find(Midi::ReadFromFile(WriteSong("hard.mid", 4, notes)));
+  REQUIRE(!plan.hard.empty());
+  CHECK(plan.hard[0].first == 8 && plan.hard[0].last == 11 && plan.hard[0].effort > 3);
+  CHECK(plan.hard[0].reasons == vector<string>({ "faster" }));
+  for (size_t i = 1; i < plan.hard.size(); ++i)
+    CHECK(plan.hard[i].first > 11 || plan.hard[i].last < 8);
+  notes.erase(remove_if(notes.begin(), notes.end(), [](const auto &n) { return n.first != floor(n.first); }), notes.end());
+  CHECK(Learn::Find(Midi::ReadFromFile(WriteSong("even.mid", 4, notes))).hard.empty());
+  plan = Learn::Find(Midi::ReadFromFile(WriteSong("short.mid", 4, { make_pair(0.0, 60) })));
+  CHECK(plan.hard.empty() && plan.repeated.empty() && plan.Summary().empty());
+
+  // A song that's known: the theme comes back three times
+  const Midi elise = Midi::ReadFromFile(Song("Keyboard_Classics/Fur_Elise-Beethoven.mid"));
+  plan = Learn::Find(elise);
+  REQUIRE(!plan.repeated.empty());
+  CHECK(plan.repeated[0].places == vector<size_t>({ 0, 8, 22, 36 }));
+
+  // Every song gives something sane
+  vector<string> folders(1, MUSICDIR);
+  int songs = 0;
+  while (!folders.empty()) {
+    const string folder = folders.back();
+    folders.pop_back();
+    if (DIR *dir = opendir(folder.c_str())) {
+      while (struct dirent *ent = readdir(dir)) {
+        const string path = folder + "/" + ent->d_name;
+        if (ent->d_name[0] == '.')
+          continue;
+        if (MyMusic::IsDirectory(path))
+          folders.push_back(path);
+        else if (MyMusic::IsMidiName(path)) {
+          const Midi m = Midi::ReadFromFile(path);
+          const Learn::Plan p = Learn::Find(m);
+          const size_t count = Learn::Bars(m).size();
+          bool ok = p.covered <= p.bars && p.to_learn <= p.covered && p.bars <= static_cast<int>(count);
+          for (const auto *list : { &p.hard, &p.repeated })
+            for (const Learn::Part &part : *list) {
+              const Section s = Learn::SectionOf(part, m);
+              ok &= part.first <= part.last && part.last < count && s.start < s.end && s.first <= s.last &&
+                    s.last < m.GetBarLines().size();
+            }
+          CHECK(ok);
+          ++songs;
+        }
+      }
+      closedir(dir);
+    }
+  }
+  CHECK(songs > 300);
+}
+
+static void ClickPractice(size_t row) {
+  LearnState *learn = Is<LearnState>();
+  REQUIRE(learn && row < learn->m_rows.size());
+  Click(learn->m_rows[row].practice);
+}
+
+static void TestLearnPage() {
+  const string path = TestDir() + "/waltz.mid";
+  SharedState state = NewState();
+  SongLibState::UseSong(state, new Midi(Midi::ReadFromFile(path)), path);
+  Start(new TitleState(state));
+  REQUIRE(Is<TitleState>());
+  LeaveMouse();
+  Screenshot("title-learn");
+  Is<TitleState>()->m_keyboard_size = KeyboardSize(KeyboardSize::Size61);
+  Click(Is<TitleState>()->m_learn_button);
+  REQUIRE(Is<LearnState>());
+  CHECK(Is<LearnState>()->m_rows.size() == 1 && Is<LearnState>()->m_warning.empty());
+  CHECK(UserSetting::Get(KEYBOARD_SIZE_KEY, "") == KeyboardSize(KeyboardSize::Size61).GetValue());
+  UserSetting::Set(KEYBOARD_SIZE_KEY, KeyboardSize(KeyboardSize::Size88).GetValue());
+
+  // Exactly those bars, which aren't those of the game
+  ClickPractice(0);
+  REQUIRE(Is<PlayingState>());
+  s_play = Is<PlayingState>();
+  CHECK(Current().active && Current().repeat && Current().measures == 2);
+  CHECK(s_play->sectionStart() == 0 && s_play->sectionEnd() == s_play->m_state.midi->TimeOfBeat(6));
+  bool inside = !s_play->m_notes.empty();
+  for (const auto &n : s_play->m_notes)
+    inside &= n.start < s_play->sectionEnd();
+  CHECK(inside);
+
+  // Back, and nothing is left of it. Not even if Escape only ends the section first.
+  for (int i = 0; i < 3 && Is<PlayingState>(); ++i)
+    Press(KeyEscape);
+  REQUIRE(Is<LearnState>());
+  CHECK(!Is<LearnState>()->m_state.section.active && !Is<LearnState>()->m_state.from_learn);
+  Press(KeyEscape);
+  REQUIRE(Is<TitleState>());
+
+  // From the title, the rest of the song is as it always was
+  CHECK(!Is<TitleState>()->m_state.from_learn && !Is<TitleState>()->m_state.section.active);
+
+  // Nothing stands out
+  SongLibState::UseSong(state, new Midi(Midi::ReadFromFile(TestDir() + "/short.mid")), TestDir() + "/short.mid");
+  Start(new LearnState(state));
+  CHECK(Is<LearnState>()->m_rows.empty());
+  LeaveMouse();
+  Screenshot("learn-empty");
+
+  // Several, on as many pages as they need, and all inside of the window
+  const string elise = Song("Keyboard_Classics/Clementi_Opus_36_no_1_First_Movement.mid");
+  SongLibState::UseSong(state, new Midi(Midi::ReadFromFile(elise)), elise);
+  Start(new LearnState(state));
+  REQUIRE(Is<LearnState>());
+  LeaveMouse();
+  Screenshot("learn");
+  CHECK(Is<LearnState>()->m_rows.size() >= 3);
+  for (const auto &r : Is<LearnState>()->m_rows)
+    CHECK(r.practice.y + r.practice.h < state_manager->GetStateHeight() - Layout::ScreenMarginY);
+
+  // Read from a recording with doubts: told, and what is hard isn't known
+  const string mine = MyMusic::Path() + "/doubtful.mid";
+  ofstream(mine) << ifstream(TestDir() + "/hard.mid").rdbuf();
+  SongLibState::UseSong(state, new Midi(Midi::ReadFromFile(mine)), mine);
+  Start(new LearnState(state));
+  CHECK(!Is<LearnState>()->m_plan.hard.empty() && Is<LearnState>()->m_warning.empty());
+  Uploads::Add("doubtful.mp3", Uploads::Check, "Many notes are very short", { mine });
+  Uploads::Add("doubtful.mp3", Uploads::AlreadyThere, "", { mine });
+  Start(new LearnState(state));
+  CHECK(Is<LearnState>()->m_plan.hard.empty());
+  CHECK(Is<LearnState>()->m_warning == "Read from doubtful.mp3, to check: Many notes are very short");
+  LeaveMouse();
+  Screenshot("learn-doubt");
+
+  // As an earlier test damaged it
+  RemoveSetting("sections.ini");
+
+  // A remembered section is back, once it's played from elsewhere
+  const string song = Song(Clementi);
+  SongLibState::UseSong(state, new Midi(Midi::ReadFromFile(song)), song);
+  Section kept;
+  kept.active = kept.remember = true;
+  kept.first = 2;
+  kept.last = 3;
+  SectionStore::Save(Progress::SongId(state.midi->Notes()), kept);
+  Start(new LearnState(state));
+  ClickPractice(0);
+  REQUIRE(Is<PlayingState>());
+  CHECK(Is<PlayingState>()->m_state.section.measures > 0);
+  for (int i = 0; i < 3 && Is<PlayingState>(); ++i)
+    Press(KeyEscape);
+  REQUIRE(Is<LearnState>());
+  SharedState after = Is<LearnState>()->m_state;
+  Start(new PlayingState(after));
+  CHECK(Is<PlayingState>()->m_state.section.active && Is<PlayingState>()->m_state.section.first == 2 &&
+        Is<PlayingState>()->m_state.section.measures == 0);
+}
+
 int main(int argc, char **argv) {
   StartGame(argc, argv);
 
@@ -280,5 +496,7 @@ int main(int argc, char **argv) {
   TestEscape();
   TestKept(state);
   TestRemember(state);
+  TestLearn();
+  TestLearnPage();
   Finish();
 }

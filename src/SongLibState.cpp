@@ -728,6 +728,8 @@ void SongLibState::Renamed(const string &from, const string &to) {
     const string before = FileSelector::TrimFilename(from), after = FileSelector::TrimFilename(to);
     if (m_state.midi && m_state.song_title == before && !MyMusic::IsDirectory(to))
         m_state.song_title = after;
+    if (m_state.song_path == from)
+        m_state.song_path = to;
     UpdateSongTiles();
     m_message = from == to ? "" : "Renamed to " + MyMusic::NameOf(to);
 }
@@ -764,6 +766,8 @@ void SongLibState::UseSong(SharedState &state, Midi *midi, const string &path) {
     // The modes chosen for another song's tracks don't apply
     state.track_properties.clear();
     state.song_title = FileSelector::TrimFilename(path.c_str());
+    state.song_path = path;
+    state.from_learn = false;
     state.song_drill = Progress::DrillType(path);
 }
 

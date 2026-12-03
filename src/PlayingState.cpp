@@ -7,6 +7,7 @@
 // See COPYING for license information
 
 #include "PlayingState.h"
+#include "LearnState.h"
 #include "SongLibState.h"
 #include "SectionStore.h"
 #include "SheetMusic.h"
@@ -1742,7 +1743,9 @@ void PlayingState::Update() {
     if (m_state.midi_in)
       m_state.midi_in->Reset();
 
-    if (m_state.from_library)
+    if (m_state.from_learn)
+      ChangeState(new LearnState(m_state));
+    else if (m_state.from_library)
       ChangeState(new SongLibState(m_state));
     else
       leaveToTracks();

@@ -109,11 +109,14 @@ struct SharedState {
 
   std::vector<Track::Properties> track_properties;
   std::string song_title;
+  std::string song_path;
   std::string song_drill;  // see Progress::DrillType
   Section section;
 
   // Started by Play in the library, so that's where it goes back to
   bool from_library = false;
+  // Or a part of it, by the Learn page
+  bool from_learn = false;
   Keyboard keyboard;
 };
 

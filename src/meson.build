@@ -40,6 +40,8 @@ game_sources = files(
   'Tape.cpp',
   'Notation.cpp',
   'Playability.cpp',
+  'Learn.cpp',
+  'LearnState.cpp',
   'AudioScan.cpp',
   'PhotoScan.cpp',
   'Uploads.cpp',

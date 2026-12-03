@@ -220,7 +220,7 @@ namespace Playability {
     return program >= 0 && program < 8;
   }
 
-  Grade Find(const Midi &midi) {
+  vector<vector<Key> > Hands(const Midi &midi, bool *guessed) {
     // The hands if they're told apart, otherwise all that a piano plays
     bool known[2] = { false, false };
     vector<bool> piano;
@@ -260,8 +260,15 @@ namespace Playability {
         played[left[i]].push_back(single[i]);
     }
 
-    Grade g = Find(played);
-    g.guessed = !hands;
+    if (guessed)
+      *guessed = !hands;
+    return played;
+  }
+
+  Grade Find(const Midi &midi) {
+    bool guessed = false;
+    Grade g = Find(Hands(midi, &guessed));
+    g.guessed = guessed;
     return g;
   }
 

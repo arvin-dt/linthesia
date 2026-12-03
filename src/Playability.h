@@ -55,6 +55,8 @@ namespace Playability {
   std::string Text(const Grade &grade);
 
   Grade Find(const std::vector<std::vector<Key> > &hands);
+  // Right and left, of what a piano plays. Guessed is whether the file doesn't tell them.
+  std::vector<std::vector<Key> > Hands(const Midi &midi, bool *guessed = 0);
   Grade Find(const Midi &midi);
 
   // Of a song file. Read again only if it changed. Any thread can use it.

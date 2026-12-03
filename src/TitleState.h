@@ -64,6 +64,7 @@ private:
   KeyboardSize m_keyboard_size;
 
   ButtonState m_continue_button;
+  ButtonState m_learn_button;
   ButtonState m_back_button;
   ButtonState m_exit_button;
 

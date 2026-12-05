@@ -508,6 +508,70 @@ static void TestModes() {
   }
 }
 
+static void Key(int note, bool down) {
+  s_play->HandleNote(MidiEvent::Build(MidiEventSimple(down ? 0x90 : 0x80, note, down ? 80 : 0)));
+}
+
+// In Learn, the next note can be played early: the song doesn't stop for it,
+// also not while its key is held. But not while the song waits for another.
+static void TestLearnAhead() {
+  OpenModes(Clementi, Track::ModeLearning, Track::ModeLearning);
+  s_play->clearSection();
+  for (int i = 0; i < 3000 && s_play->areAllRequiredKeysPressed(); ++i)
+    Step();
+  REQUIRE(!s_play->areAllRequiredKeysPressed());
+  const set<int> due = s_play->m_required_notes;
+  const microseconds_t now = s_play->m_state.midi->GetSongPositionInMicroseconds();
+
+  // The next note to learn after those, of another pitch, too early for its window
+  const TranslatedNote *next = nullptr;
+  for (const auto &n : s_play->m_notes)
+    if (n.state == UserPlayable && n.start > now + KeyboardDisplay::NoteWindowLength / 2) {
+      next = &n;
+      break;
+    }
+  REQUIRE(next && !due.count(next->note_id));
+  const TranslatedNote ahead = *next;
+
+  // Played ahead while the song waits, it's wrong
+  const int stray = s_play->m_state.stats.stray_notes;
+  Key(ahead.note_id, true);
+  Key(ahead.note_id, false);
+  CHECK(s_play->m_state.stats.stray_notes == stray + 1);
+  CHECK(s_play->m_notes.find(ahead)->state == UserPlayable);
+
+  // Right after what's due, it's hit, and held through its time
+  Play(vector<int>(due.begin(), due.end()));
+  CHECK(s_play->areAllRequiredKeysPressed());
+  Key(ahead.note_id, true);
+  CHECK(s_play->m_state.stats.stray_notes == stray + 1);
+  CHECK(s_play->m_notes.find(ahead)->state == UserHit);
+  for (int i = 0; i < 3000 && s_play->m_state.midi->GetSongPositionInMicroseconds() <= ahead.start; ++i)
+    Step();
+  CHECK(s_play->m_state.midi->GetSongPositionInMicroseconds() > ahead.start);
+  CHECK(!s_play->m_required_notes.count(ahead.note_id));
+  Key(ahead.note_id, false);
+
+  // Skipping a note to learn isn't allowed
+  const microseconds_t later = s_play->m_state.midi->GetSongPositionInMicroseconds();
+  vector<const TranslatedNote *> coming;
+  for (const auto &n : s_play->m_notes)
+    if (n.state == UserPlayable && n.start > later + KeyboardDisplay::NoteWindowLength / 2)
+      coming.push_back(&n);
+  REQUIRE(coming.size() > 4);
+  const TranslatedNote *skipped_to = nullptr;
+  for (const TranslatedNote *n : coming)
+    if (n->start > coming[0]->start && n->note_id != coming[0]->note_id) {
+      skipped_to = n;
+      break;
+    }
+  REQUIRE(skipped_to);
+  const TranslatedNote skip = *skipped_to;
+  Key(skip.note_id, true);
+  Key(skip.note_id, false);
+  CHECK(s_play->m_notes.find(skip)->state == UserPlayable);
+}
+
 int main(int argc, char **argv) {
   StartGame(argc, argv);
   TestRewards();
@@ -515,5 +579,6 @@ int main(int argc, char **argv) {
   TestPlaying();
   TestModes();
   TestPianoKeys();
+  TestLearnAhead();
   Finish();
 }

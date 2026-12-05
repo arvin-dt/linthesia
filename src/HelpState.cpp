@@ -62,7 +62,9 @@ static const vector<HelpTopic> &Topics() {
       { "While playing", "The buttons at the bottom right change it at once: Learn, You Play or Auto, and which hand is yours. So do some keys: press ? to see them. "
                          "The score starts again, and what you played until then counts by itself. Auto isn't kept for the next time." },
       { "Retry", "When it's on for a track, a bar with missed notes is repeated." },
-      { "All tracks", "The buttons at the top set every track at once." } } },
+      { "All tracks", "The buttons at the top set every track at once." },
+      { "Missed keys?", "Start the game with LINTHESIA_INPUT_LOG set to a file, or to nothing for the terminal. Each key you press "
+                        "is written there, with the note it played or why it didn't count." } } },
 
     { "Sections", {
       { "What for", "Practice a hard part, or chunk, of a song by itself. Works whoever plays the tracks." },

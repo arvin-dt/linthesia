@@ -40,6 +40,105 @@
 
 using namespace std;
 
+// The input log, for telling a key that wasn't played from one the game
+// mishandled. Turned on by LINTHESIA_INPUT_LOG: set to a file to append to,
+// or to nothing (or "-") for the terminal.
+static FILE *inputLog() {
+  static bool opened = false;
+  static FILE *log = nullptr;
+  if (opened)
+    return log;
+  opened = true;
+
+  const char *where = getenv("LINTHESIA_INPUT_LOG");
+  if (!where)
+    return nullptr;
+  if (!*where || string(where) == "-")
+    log = stderr;
+  else if (!(log = fopen(where, "a"))) {
+    fprintf(stderr, "linthesia: can't open input log %s\n", where);
+    return nullptr;
+  }
+  setvbuf(log, nullptr, _IOLBF, 0);
+  fprintf(log, "--- input log, times are song positions in ms ---\n");
+  return log;
+}
+
+static string noteLabel(int note_number) {
+  return MidiEvent::NoteName(note_number) + "(" + to_string(note_number) + ")";
+}
+
+static string noteSet(const set<int> &notes) {
+  string text;
+  for (int n : notes)
+    text += (text.empty() ? "" : " ") + noteLabel(n);
+  return text.empty() ? "-" : text;
+}
+
+static const char *stateName(NoteState state) {
+  switch (state) {
+  case AutoPlayed:   return "auto-played";
+  case UserPlayable: return "playable";
+  case UserHit:      return "already hit";
+  case UserMissed:   return "missed";
+  }
+  return "?";
+}
+
+void PlayingState::logRequired(const char *what) const {
+  FILE *log = inputLog();
+  if (!log)
+    return;
+  fprintf(log, "%10.1f  %s  waiting for: %s  held: %s  chord: %s\n",
+          m_state.midi->GetSongPositionInMicroseconds() / 1000.0, what,
+          noteSet(m_required_notes).c_str(), noteSet(m_pressed_notes).c_str(),
+          noteSet(m_chord_notes).c_str());
+}
+
+// hit: the song note the press was matched to; again: a re-press of a chord
+// note already hit. Otherwise it's a wrong note, and why is told.
+void PlayingState::logPress(int note_number, const TranslatedNote *hit, bool again) const {
+  FILE *log = inputLog();
+  if (!log)
+    return;
+  const microseconds_t now = m_state.midi->GetSongPositionInMicroseconds();
+  fprintf(log, "%10.1f  press   %-9s", now / 1000.0, noteLabel(note_number).c_str());
+  if (m_note_offset)
+    fprintf(log, " (octave slide %+d)", m_note_offset);
+
+  if (hit) {
+    fprintf(log, "  HIT track %zu note at %.1f (%+.1f ms)\n", hit->track_id,
+            hit->start / 1000.0, (now - hit->start) / 1000.0);
+    return;
+  }
+  if (again) {
+    fprintf(log, "  AGAIN  pressed again while its chord is waited for\n");
+    return;
+  }
+
+  // The nearest note of that pitch still known, to tell why it wasn't it
+  const microseconds_t half = KeyboardDisplay::NoteWindowLength / 2;
+  const TranslatedNote *nearest = nullptr;
+  for (const TranslatedNote &n : m_notes) {
+    if (static_cast<int>(n.note_id) != note_number)
+      continue;
+    if (!nearest || llabs(n.start - now) < llabs(nearest->start - now))
+      nearest = &n;
+  }
+  if (!nearest) {
+    fprintf(log, "  WRONG  no such note left in the song\n");
+    return;
+  }
+  const microseconds_t off = now - nearest->start;
+  const char *why = nearest->state != UserPlayable ? stateName(nearest->state)
+                  : off < -half ? "too early"
+                  : off >= half ? "too late"
+                  : "in window but not matched";
+  fprintf(log, "  WRONG  nearest %s at %.1f (%+.1f ms, window +-%.0f ms, track %zu): %s\n",
+          MidiEvent::NoteName(note_number).c_str(), nearest->start / 1000.0, off / 1000.0,
+          half / 1000.0, nearest->track_id, why);
+}
+
 
 void PlayingState::SetupNoteState() {
 
@@ -825,13 +924,25 @@ void PlayingState::Listen() {
     }
 
 
+    const bool is_note = ev.Type() == MidiEventType_NoteOn || ev.Type() == MidiEventType_NoteOff;
+    FILE *log = is_note ? inputLog() : nullptr;
+
     // Also while paused, to go on
-    if (canPlay() && pianoCommand(ev))
+    if (canPlay() && pianoCommand(ev)) {
+      if (log)
+        fprintf(log, "%10.1f  key     %-9s  used for a piano command, not played\n",
+                m_state.midi->GetSongPositionInMicroseconds() / 1000.0, noteLabel(ev.NoteNumber()).c_str());
       continue;
+    }
 
     // Just eat input if we're paused, or if it isn't a piano
-    if (m_paused || !canPlay())
+    if (m_paused || !canPlay()) {
+      if (log)
+        fprintf(log, "%10.1f  key     %-9s  ignored: %s\n",
+                m_state.midi->GetSongPositionInMicroseconds() / 1000.0, noteLabel(ev.NoteNumber()).c_str(),
+                m_paused ? "paused" : "not playing");
       continue;
+    }
 
     // We're only interested in NoteOn and NoteOff
     if (ev.Type() != MidiEventType_NoteOn && ev.Type() != MidiEventType_NoteOff)
@@ -925,6 +1036,9 @@ void PlayingState::HandleNote(MidiEvent ev) {
     // it is unpressed automatically
     m_keyboard->SetKeyActive(note_name, false, Track::FlatGray);
     userPressedKey(note_number, false);
+    if (FILE *log = inputLog())
+      fprintf(log, "%10.1f  release %-9s%s\n", cur_time / 1000.0, noteLabel(note_number).c_str(),
+              m_required_notes.count(note_number) ? "  waited for again: its chord isn't complete" : "");
     return;
   }
 
@@ -962,6 +1076,9 @@ void PlayingState::HandleNote(MidiEvent ev) {
     }
   }
 
+  if (closest_match == m_notes.end())
+    closest_match = findLearnAhead(note_number);
+
   Track::TrackColor note_color = Track::FlatGray;
 
   if (closest_match != m_notes.end()) {
@@ -984,6 +1101,8 @@ void PlayingState::HandleNote(MidiEvent ev) {
         m_state.track_properties[closest_match->track_id].mode == Track::ModeLearningSilently;
     if (m_state.midi_out && !silently)
       m_state.midi_out->Write(ev);
+
+    logPress(note_number, &*closest_match, false);
 
     // Adjust our statistics
     recordHit(*closest_match);
@@ -1035,8 +1154,10 @@ void PlayingState::HandleNote(MidiEvent ev) {
       const Track::Mode mode = m_state.track_properties[again->track_id].mode;
       if (m_state.midi_out && mode != Track::ModeYouPlaySilently && mode != Track::ModeLearningSilently)
         m_state.midi_out->Write(ev);
+      logPress(note_number, nullptr, true);
     }
     else {
+      logPress(note_number, nullptr, false);
       m_state.stats.stray_notes++;
       m_streak.Break();
       recordWrong();
@@ -1554,6 +1675,11 @@ void PlayingState::Update() {
   // long because we just reset the MIDI.  By skipping the "Play" that
   // update, we don't have an artificially fast-forwarded start.
   if (!m_first_update) {
+    if (areAllRequiredKeysPressed() == m_log_waiting) {
+      m_log_waiting = !m_log_waiting;
+      logRequired(m_log_waiting ? "WAIT   " : "go on  ");
+    }
+
     if (areAllRequiredKeysPressed())
     {
       m_wait_time = 0;
@@ -2097,6 +2223,33 @@ bool PlayingState::areAllRequiredKeysPressed()
 // Was the note that is coming due in this update already hit by the user?
 // Only looks at notes starting in this update, so that holding a key (or having
 // hit an earlier note) doesn't count for a later repeat of the same pitch.
+// In Learn, the song waits for each note, so it isn't about timing: a press
+// that is too early for the note window still counts when it's for the very
+// next note to learn. Otherwise the song would stop for that note, even with
+// its key held down. Playing ahead while the song waits for another note, or
+// skipping a note, is still a wrong note.
+TranslatedNoteSet::iterator PlayingState::findLearnAhead(int note_number)
+{
+  const microseconds_t cur_time = m_state.midi->GetSongPositionInMicroseconds();
+  const microseconds_t window_start = cur_time - KeyboardDisplay::NoteWindowLength / 2;
+
+  // The next note of this pitch to learn
+  TranslatedNoteSet::iterator next = m_notes.begin();
+  for (; next != m_notes.end(); ++next)
+    if (next->state == UserPlayable && isLearningTrack(next->track_id) &&
+        next->note_id == static_cast<NoteId>(note_number) && next->start >= window_start)
+      break;
+  if (next == m_notes.end())
+    return next;
+
+  // No other note to learn may come before it, unhit. Those of its chord may.
+  for (TranslatedNoteSet::iterator i = m_notes.begin(); i != m_notes.end() && i->start < next->start; ++i)
+    if (i->state == UserPlayable && isLearningTrack(i->track_id))
+      return m_notes.end();
+
+  return next;
+}
+
 bool PlayingState::wasNoteHitEarly(int note_number) const
 {
   return findHitNoteDueNow(note_number) != m_notes.end();
@@ -2429,6 +2582,7 @@ void PlayingState::advance(microseconds_t delta_microseconds)
       if (to_edge <= 0 || delta_microseconds <= to_edge)
         continue;
 
+      m_chord_notes.clear();
       Play(to_edge);
       delta_microseconds -= to_edge;
 
@@ -2438,6 +2592,10 @@ void PlayingState::advance(microseconds_t delta_microseconds)
     }
   }
 
+  // The chord that was waited for is complete: only the notes coming due now
+  // make up the next one. A key of an earlier chord, still sounding in the
+  // song, can then be released without the song waiting for it again.
+  m_chord_notes.clear();
   Play(delta_microseconds);
 }
 

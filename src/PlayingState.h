@@ -89,6 +89,12 @@ private:
   std::set<std::pair<int, int> > m_backing_notes;
   microseconds_t m_wait_time = 0;
 
+  // For the input log: whether the song was waiting for keys last update
+  bool m_log_waiting = false;
+  TranslatedNoteSet::iterator findLearnAhead(int note_number);
+  void logPress(int note_number, const TranslatedNote *hit, bool again) const;
+  void logRequired(const char *what) const;
+
   void userPressedKey(int note_number, bool active);
   void filePressedKey(int note_number, bool active, size_t track_id);
   bool areAllRequiredKeysPressed();

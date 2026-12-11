@@ -80,6 +80,8 @@ A song from sheet music can be matched to a recording of it, a file, one that's 
 
 Any song can get a simpler version, with only the melody in the right hand and a bass note on the beats in the left: *Simpler* below hard songs, *Cover and simpler one* when a recording is read, or drop a song of My Music onto the window again. Others get *Fuller* instead: all of the song, with notes of its chords under the melody and above the bass, and if that isn't a level harder yet, long bass notes broken into eighths. (Not "easier" and "harder", which are how hard songs are.) The recording a song was made of is kept beside it, so a piano cover can be read again as a piano.
 
+Hands that were guessed wrong can be fixed in the song: pause it, press *Hands*, and right click or double click a falling note to give it to the other hand. That's for your songs with a track for each hand. The song as it was is kept hidden beside it, and *Undo all* puts it back.
+
 Run `make audio` again after updating the source. Set `LINTHESIA_AUDIO` to the whole path of linthesia-audio if it's elsewhere, or to nothing to never use it. Help (the Audio tab) tells whether it was found.
 
 ## Credits

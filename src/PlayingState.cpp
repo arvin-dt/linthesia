@@ -7,6 +7,7 @@
 // See COPYING for license information
 
 #include "PlayingState.h"
+#include "HandEdit.h"
 #include "LearnState.h"
 #include "SongLibState.h"
 #include "SectionStore.h"
@@ -738,6 +739,118 @@ static const vector<Binding> &Bindings() {
   return bindings;
 }
 
+const static microseconds_t HandDoubleClick = 400000, HandMessageTime = 4000000;
+
+bool PlayingState::updateHands() {
+  const microseconds_t frame = static_cast<microseconds_t>(GetDeltaMicroseconds());
+  m_since_hand_click = min(m_since_hand_click + frame, HandDoubleClick);
+  m_hand_message_left = max<microseconds_t>(0, m_hand_message_left - frame);
+  // Not hovered when they're not there
+  m_hands_button.hovering = m_hands_undo.hovering = false;
+  if (!m_paused || isSheetFull()) {
+    m_hand_editing = false;
+    return false;
+  }
+
+  // Asked once, as it reads the file
+  if (m_hands_editable < 0)
+    m_hands_editable = HandEdit::Why(*m_state.midi, m_state.song_path).empty() ? 1 : 0;
+  if (m_hands_editable != 1)
+    return false;
+
+  // Beside Sheet, while paused. The buttons of a section move over.
+  m_hands_button = ButtonState(handsLeft(), 8, 70, 34);
+  if (m_cursor_visible)
+    m_hands_button.Update(Mouse());
+  if (m_hands_button.hit) {
+    m_hand_editing = !m_hand_editing;
+    m_hand_message_left = 0;
+    return true;
+  }
+  if (!m_hand_editing)
+    return false;
+
+  // All of it back as it was before the first change
+  m_hands_undo = ButtonState(m_hands_button.x + m_hands_button.w + 6, 8, 80, 34);
+  if (HandEdit::HasBackup(m_state.song_path)) {
+    m_hands_undo.Update(Mouse());
+    if (m_hands_undo.hit) {
+      m_hand_message = HandEdit::Restore(m_state.song_path);
+      if (m_hand_message.empty()) {
+        m_hand_message = "The hands are as they were before they were changed.";
+        readSongAgain();
+      }
+      m_hand_message_left = HandMessageTime;
+      return true;
+    }
+  }
+
+  const MouseInfo &mouse = Mouse();
+  if (!mouse.newPress.left && !mouse.newPress.right)
+    return false;
+  if (mouse.y <= m_notes_top || mouse.y >= m_keyboard->KeysTop(m_notes_top))
+    return false;
+  const TranslatedNote *note = m_keyboard->FallingNoteAt(Layout::ScreenMarginX, m_notes_top, m_notes, m_show_duration,
+                                                         m_state.midi->GetSongPositionInMicroseconds(), mouse.x, mouse.y);
+  if (!note)
+    return false;
+
+  // A double click is two on the same note
+  const bool twice = mouse.newPress.left && m_since_hand_click < HandDoubleClick && m_hand_clicked.start == note->start &&
+                     m_hand_clicked.note_id == note->note_id && m_hand_clicked.track_id == note->track_id;
+  if (mouse.newPress.left && !twice) {
+    m_hand_clicked = *note;
+    m_since_hand_click = 0;
+    return false;
+  }
+  m_since_hand_click = HandDoubleClick;
+
+  m_hand_message_left = HandMessageTime;
+  string why = HandEdit::Why(*m_state.midi, m_state.song_path);
+  const int to = why.empty() ? HandEdit::OtherHand(*m_state.midi, note->track_id) : -1;
+  if (why.empty() && to < 0)
+    why = "That note's track isn't one of the hands.";
+  if (why.empty())
+    why = HandEdit::Move(m_state.song_path, *m_state.midi, *note, static_cast<size_t>(to));
+  if (!why.empty()) {
+    m_hand_message = why;
+    return false;
+  }
+
+  const bool to_left = m_state.midi->Tracks()[to].Hand() == HandLeft;
+  m_hand_message = MidiEvent::NoteName(note->note_id) + " is the " + (to_left ? "left" : "right") +
+                   " hand's now. Right click it again to move it back.";
+  readSongAgain();
+  return true;
+}
+
+// Of its file, which changed. It goes on from where it was, as it was chosen to be played.
+void PlayingState::readSongAgain() {
+  Midi *again = 0;
+  try {
+    again = new Midi(Midi::ReadFromFile(m_state.song_path));
+  }
+  catch (...) {
+    m_hand_message = "The song couldn't be read again.";
+    return;
+  }
+  if (again->Tracks().size() != m_state.midi->Tracks().size()) {
+    delete again;
+    m_hand_message = "The song changed too much to go on with it.";
+    return;
+  }
+
+  const microseconds_t position = m_state.midi->GetSongPositionInMicroseconds();
+  const static microseconds_t LeadIn = 5500000, LeadOut = 1000000;
+  again->Reset(LeadIn, LeadOut);
+  again->GoTo(position);
+
+  m_sheet.Forget();
+  delete m_state.midi;
+  m_state.midi = again;
+  applyTracks(m_state.track_properties);
+}
+
 // Whether it's shown, and everything else has to wait
 bool PlayingState::updateBindings() {
   m_bindings_button = ButtonState(Layout::ScreenMarginX, GetStateHeight() - 20, 56, 18);
@@ -1404,6 +1517,23 @@ void PlayingState::drawSheet(Renderer &renderer) const {
     Layout::DrawTextButton(renderer, m_sheet_button, m_sheet.IsFull() ? "Full sheet" : "Sheet", m_sheet.IsOn());
 }
 
+int PlayingState::handsLeft() const {
+  return Layout::ScreenMarginX + (SheetMusic::Available() ? 252 : 176);
+}
+
+bool PlayingState::handsShown() const {
+  return m_paused && m_hands_editable == 1 && !isSheetFull();
+}
+
+// Over the pause, which hides what's under it
+void PlayingState::drawHands(Renderer &renderer) const {
+  if (!handsShown() || (!m_cursor_visible && !m_hand_editing))
+    return;
+  Layout::DrawTextButton(renderer, m_hands_button, "Hands", m_hand_editing);
+  if (m_hand_editing && HandEdit::HasBackup(m_state.song_path))
+    Layout::DrawTextButton(renderer, m_hands_undo, "Undo all");
+}
+
 void PlayingState::drawMessage(Renderer &renderer, const string &message, int y) const {
   int size = 14;
   const string text = Layout::Fit(message, GetStateWidth() - 4*Layout::ScreenMarginX, size);
@@ -1429,7 +1559,8 @@ void PlayingState::updateCursor() {
 
   // Don't take the button away from under the cursor
   const bool visible = moved || (m_cursor_visible && (m_cursor_idle < HideAfter || m_home_button.Hovering() || m_fullscreen.Hovering() || m_volume.Hovering() ||
-                        m_section_dragging || m_back_button.hovering || m_section_bar.hovering || m_repeat_button.hovering || m_clear_button.hovering || m_remember_button.hovering || m_sheet_button.hovering || isOverControls()));
+                        m_section_dragging || m_back_button.hovering || m_section_bar.hovering || m_repeat_button.hovering || m_clear_button.hovering || m_remember_button.hovering || m_sheet_button.hovering ||
+                        m_hands_button.hovering || m_hands_undo.hovering || isOverControls()));
   if (visible != m_cursor_visible) {
     m_cursor_visible = visible;
 
@@ -1634,6 +1765,9 @@ void PlayingState::Update() {
   updateControls();
 
   if (updateBindings())
+    return;
+
+  if (updateHands())
     return;
 
   const microseconds_t frame_time = static_cast<microseconds_t>(GetDeltaMicroseconds());
@@ -2033,7 +2167,10 @@ void PlayingState::Draw(Renderer &renderer) const {
       drawMessage(renderer, title_text + ". Scroll to read, click or drag over measures, Space plays.", sheetBottom() - MessageHeight + 2);
   }
   else {
-    if (m_paused) {
+    // The notes are to be seen while their hands are changed
+    if (m_hand_editing)
+      alpha = 0;
+    else if (m_paused) {
       renderer.ForceTexture(0);
       renderer.SetColor(0, 0, 0, 0xF0);
       renderer.DrawQuad(0, top, GetStateWidth(), bottom - top);
@@ -2113,6 +2250,11 @@ void PlayingState::Draw(Renderer &renderer) const {
   if (m_no_piano_left > 0 && !isSheetFull())
     drawMessage(renderer, "No piano connected: playing automatically", bottom - 34);
 
+  if (m_hand_editing && !isSheetFull())
+    drawMessage(renderer, m_hand_message_left > 0 ? m_hand_message
+                          : "Right click or double click a note to give it to the other hand. Hands or Space ends it.",
+                bottom - 30);
+
   // Draw a song progress bar along the top of the screen
   const int time_pb_width = static_cast<int>(m_state.midi->GetSongPercentageComplete() * (GetStateWidth() -
                                                                                           Layout::ScreenMarginX*2));
@@ -2158,6 +2300,7 @@ void PlayingState::Draw(Renderer &renderer) const {
     Layout::DrawTextButton(renderer, m_back_button, "Back");
     m_fullscreen.Draw(renderer);
   }
+  drawHands(renderer);
 }
 
 
@@ -2620,8 +2763,8 @@ void PlayingState::updateSection()
 
   m_section_bar = ButtonState(Layout::ScreenMarginX, CalcKeyboardHeight() + 22,
                               GetStateWidth() - Layout::ScreenMarginX*2, 22);
-  // After the one of the sheet music, if there is one
-  const int left = Layout::ScreenMarginX + (SheetMusic::Available() ? 252 : 176);
+  // After the one of the sheet music, if there is one, and Hands while it's there
+  const int left = handsLeft() + (!handsShown() ? 0 : m_hand_editing && HandEdit::HasBackup(m_state.song_path) ? 162 : 76);
   m_repeat_button = ButtonState(left, 8, 80, 34);
   m_clear_button = ButtonState(left + 86, 8, 100, 34);
   m_remember_button = ButtonState(left + 192, 8, 120, 34);

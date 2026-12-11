@@ -209,6 +209,21 @@ private:
   void updatePlayed();
   // What the keys do, over everything. The song is paused meanwhile.
   bool updateBindings();
+
+  // While paused, a right click or a double click on a falling note gives it to the
+  // other hand, in the song's file. True if it did, as the song was read again.
+  bool updateHands();
+  void readSongAgain();
+  int handsLeft() const;
+  bool handsShown() const;
+  void drawHands(Renderer &renderer) const;
+  TranslatedNote m_hand_clicked = TranslatedNote();
+  microseconds_t m_since_hand_click = 0;
+  std::string m_hand_message;
+  microseconds_t m_hand_message_left = 0;
+  int m_hands_editable = -1;  // not known yet
+  bool m_hand_editing = false;  // the notes are shown instead of the pause, to be clicked
+  ButtonState m_hands_button, m_hands_undo;
   void drawBindings(Renderer &renderer) const;
   ButtonState m_bindings_button;
   bool m_bindings_shown = false, m_paused_before = false;

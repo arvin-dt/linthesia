@@ -59,6 +59,17 @@ void SheetView::Toggle(const Midi &midi, const vector<Track::Properties> &tracks
   Open(midi, tracks);
 }
 
+void SheetView::Forget() {
+  for (const auto &t : m_textures)
+    glDeleteTextures(1, &t.second);
+  m_textures.clear();
+  m_job.reset();
+  m_ready = false;
+  m_starts.clear();
+  m_midi = 0;
+  m_measure = 0;
+}
+
 void SheetView::Open(const Midi &midi, const vector<Track::Properties> &tracks) {
   if (!IsOn() || m_job)
     return;

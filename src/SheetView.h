@@ -33,6 +33,9 @@ public:
   // If it's on and wasn't made yet
   void Open(const Midi &midi, const std::vector<Track::Properties> &tracks);
 
+  // Of a song that changed, or was read again: made again by the next Open
+  void Forget();
+
   // What there is, before anything that depends on it
   void SetSpace(int w, int h) { m_w = w; m_h = h; }
 

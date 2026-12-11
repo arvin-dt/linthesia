@@ -8,6 +8,7 @@
 #include "harness.h"
 #include "AudioSources.h"
 #include "Versions.h"
+#include "HandEdit.h"
 #include "Notation.h"
 #include "FilePicker.h"
 #include "PhotoScan.h"
@@ -2690,6 +2691,133 @@ static void TestEasyAndSources() {
   setenv("LINTHESIA_AUDIO", "", 1);
 }
 
+// While paused, a right click or a double click on a falling note gives it to the other hand, in the file
+static void TestHands() {
+  const string music = MyMusic::Path(), path = music + "/Hands.mid";
+  string data;
+  REQUIRE(MyMusic::ReadMidi(Song(Clementi), data));
+  const string two = Versions::Make(data);
+  REQUIRE(g_file_set_contents(path.c_str(), two.data(), two.size(), 0));
+  const string before = Read(path), id = Progress::SongId(Midi::ReadFromFile(path).Notes());
+
+  SharedState state = NewState();
+  state.midi = new Midi(Midi::ReadFromFile(path));
+  state.song_path = path;
+  state.track_properties = TrackStore::Load(*state.midi, true);
+  // Played by itself, so nothing is kept of the choice for the next songs
+  for (Track::Properties &t : state.track_properties)
+    t.mode = Track::ModePlayedAutomatically;
+  s_play = new PlayingState(state);
+  s_play->m_manager = state_manager;
+  s_play->Init();
+  state_manager->m_current_state = s_play;
+  Step();
+  Step();
+  s_play->m_state.midi->GoTo(s_play->m_state.midi->TimeOfBeat(8));
+  s_play->applyTracks(s_play->m_state.track_properties);
+  s_play->m_paused = true;
+  Step();
+  CHECK(s_play->m_hands_editable == 1 && !s_play->m_hand_editing);
+  MoveMouse(10, 10);
+  Step();
+  // Over the pause
+  Screenshot("hands-button");
+  Click(s_play->m_hands_button);
+  CHECK(s_play->m_hand_editing && s_play->m_paused);
+  // Beside Sheet, and those of a section move over
+  CHECK(s_play->m_hands_button.x >= s_play->m_sheet_button.x + s_play->m_sheet_button.w || !SheetMusic::Available());
+  CHECK(s_play->m_repeat_button.x >= s_play->m_hands_button.x + s_play->m_hands_button.w);
+
+  // A falling note, somewhere on the screen
+  const auto find = [&](int &x, int &y) -> const TranslatedNote * {
+    for (y = s_play->m_notes_top + 5; y < s_play->m_keyboard->KeysTop(s_play->m_notes_top); y += 4)
+      for (x = Layout::ScreenMarginX; x < state_manager->GetStateWidth() - Layout::ScreenMarginX; x += 3)
+        if (const TranslatedNote *n = s_play->m_keyboard->FallingNoteAt(Layout::ScreenMarginX, s_play->m_notes_top, s_play->m_notes,
+                                                                         s_play->m_show_duration, s_play->m_state.midi->GetSongPositionInMicroseconds(), x, y))
+          return n;
+    return nullptr;
+  };
+  int x = 0, y = 0;
+  const TranslatedNote *found = find(x, y);
+  REQUIRE(found);
+  const TranslatedNote note = *found;
+  const size_t was = note.track_id;
+  const microseconds_t position = s_play->m_state.midi->GetSongPositionInMicroseconds();
+  LeaveMouse();
+  Screenshot("hands-paused");
+
+  MoveMouse(x, y);
+  state_manager->MousePress(MouseRight); Step();
+  state_manager->MouseRelease(MouseRight); Step();
+  CHECK(s_play->m_hand_message.find("hand's now") != string::npos);
+  CHECK(HandEdit::HasBackup(path) && Read(HandEdit::Backup(path)) == before && Read(path) != before);
+  CHECK(s_play->m_paused && llabs(s_play->m_state.midi->GetSongPositionInMicroseconds() - position) < 1000);
+  LeaveMouse();
+  Screenshot("hands-moved");
+
+  // In the file: the same notes at the same times, so all that's known of the song stays with it
+  {
+    const Midi midi = Midi::ReadFromFile(path);
+    CHECK(Progress::SongId(midi.Notes()) == id);
+    int moved = 0;
+    for (const TranslatedNote &n : midi.Notes())
+      if (n.start == note.start && n.note_id == note.note_id)
+        moved += n.track_id != was;
+    CHECK(moved == 1);
+  }
+
+  // And back, with a double click
+  int x2 = 0, y2 = 0;
+  const TranslatedNote *again = nullptr;
+  for (y2 = s_play->m_notes_top + 5; !again && y2 < s_play->m_keyboard->KeysTop(s_play->m_notes_top); y2 += 4)
+    for (x2 = Layout::ScreenMarginX; !again && x2 < state_manager->GetStateWidth() - Layout::ScreenMarginX; x2 += 3) {
+      const TranslatedNote *n = s_play->m_keyboard->FallingNoteAt(Layout::ScreenMarginX, s_play->m_notes_top, s_play->m_notes,
+                                                                   s_play->m_show_duration, s_play->m_state.midi->GetSongPositionInMicroseconds(), x2, y2);
+      if (n && n->start == note.start && n->note_id == note.note_id)
+        again = n;
+    }
+  REQUIRE(again);
+  MoveMouse(x2 - 3, y2 - 4);
+  state_manager->MousePress(MouseLeft); Step();
+  state_manager->MouseRelease(MouseLeft); Step();
+  state_manager->MousePress(MouseLeft); Step();
+  state_manager->MouseRelease(MouseLeft); Step();
+  CHECK(Read(path) == before);
+
+  // Not while it plays, and not of the game's own songs
+  s_play->m_paused = false;
+  MoveMouse(x2 - 3, y2 - 4);
+  state_manager->MousePress(MouseRight); Step();
+  state_manager->MouseRelease(MouseRight); Step();
+  CHECK(Read(path) == before && !s_play->m_hand_editing);
+  // Nor while paused, until Hands is chosen again
+  s_play->m_paused = true;
+  Step();
+  state_manager->MousePress(MouseRight); Step();
+  state_manager->MouseRelease(MouseRight); Step();
+  CHECK(Read(path) == before);
+  CHECK(!HandEdit::Why(Midi::ReadFromFile(Song(Clementi)), Song(Clementi)).empty());
+
+  // Back as it was read at first, all of it at once
+  s_play->m_paused = true;
+  Step();
+  Click(s_play->m_hands_button);
+  MoveMouse(x, y);
+  state_manager->MousePress(MouseRight); Step();
+  state_manager->MouseRelease(MouseRight); Step();
+  CHECK(Read(path) != before && HandEdit::HasBackup(path));
+  LeaveMouse();
+  Screenshot("hands-undo");
+  Click(s_play->m_hands_undo);
+  CHECK(!HandEdit::HasBackup(path) && Read(path) == before && s_play->m_hand_message.find("as they were") != string::npos);
+
+  // Deleted with its song
+  g_file_set_contents(HandEdit::Backup(path).c_str(), "x", 1, 0);
+  const SongRemoval::Plan plan = SongRemoval::Find({ path }, "");
+  CHECK(std::find(plan.files.begin(), plan.files.end(), HandEdit::Backup(path)) != plan.files.end());
+  unlink(HandEdit::Backup(path).c_str());
+}
+
 static void TestPicker() {
   const string dir = TestDir() + "/picked", picker = TestDir() + "/picker", music = MyMusic::Path();
   mkdir(dir.c_str(), 0755);
@@ -2892,6 +3020,7 @@ int main(int argc, char **argv) {
   TestPicker();
   TestFolders();
   TestEasyAndSources();
+  TestHands();
   TestMeasures();
   TestTimes();
   TestView();

@@ -59,6 +59,9 @@ static const vector<HelpTopic> &Topics() {
       { "One hand", "Set the hand to practice to Learning, and leave the other one automatic." },
       { "Split hands", "On a piano track with both hands, makes a track for each. The arrows move the lowest note of the "
                        "right hand, and Join undoes it. Kept for the song once you play it. A note beyond the split goes to the other hand." },
+      { "Fix hands", "In your songs with a track for each hand, such as those read from recordings: pause, press Hands at the top, "
+                     "and right click or double click a falling note to give it to the other hand. It's saved in the song right away, and "
+                     "its practice stays with it. Undo all puts every note back where it was before the first change." },
       { "While playing", "The buttons at the bottom right change it at once: Learn, You Play or Auto, and which hand is yours. So do some keys: press ? to see them. "
                          "The score starts again, and what you played until then counts by itself. Auto isn't kept for the next time." },
       { "Retry", "When it's on for a track, a bar with missed notes is repeated." },

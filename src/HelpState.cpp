@@ -229,7 +229,7 @@ static const vector<HelpTopic> &Topics() {
       { "Space", "Pause, while playing. In Free Play, pause or resume the recording, or play the tape." },
       { "Shift+Space", "While playing, starts the section again or, without one, the song. That's a new attempt." },
       { "Left, Right", "Slower or faster, while playing. In Free Play, the metronome. In lists, they turn the page." },
-      { "Up, Down", "Zoom, also beside the octave while playing: show less or more of the song at once. Paused, they scroll the sheet music if it's shown." },
+      { "Up, Down", "Zoom, also beside the octave while playing: show less or more of the song at once. Paused, they scroll the sheet music if it's shown. A click on Zoom puts it back as it was." },
       { "Page Up, Down", "Go back or forward 5 seconds." },
       { "F2, F3", "Start or end a section at the bar being played. In Free Play, move the split a key down or up." },
       { "F4, F5", "Repeat the section or play it once, and go back to the whole song." },
@@ -239,7 +239,7 @@ static const vector<HelpTopic> &Topics() {
       { "Z, X, C", "The left hand, both or the right one is yours, while playing. F9 goes through them." },
       { "M", "Remember the section, or not." },
       { "Enter", "Start the section again. In Free Play, start or end recording." },
-      { ", and .", "Move what you play an octave down or up." },
+      { ", and .", "Move what you play an octave down or up. A click on Octave, while playing, puts it back." },
       { "- and +", "Quieter or louder. If you play on the computer's keyboard they're notes, so use Ctrl or the keypad." },
       { "Esc", "Same as Back, but while playing it first goes from a section that isn't remembered to the whole song. "
                "In Free Play it first stops, then deselects. Only the Exit button leaves the game." },

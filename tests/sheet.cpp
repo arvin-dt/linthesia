@@ -2859,6 +2859,19 @@ static void TestHands() {
   const SongRemoval::Plan plan = SongRemoval::Find({ path }, "");
   CHECK(std::find(plan.files.begin(), plan.files.end(), HandEdit::Backup(path)) != plan.files.end());
   unlink(HandEdit::Backup(path).c_str());
+
+  // A click on Zoom or Octave puts it back as it was at first
+  const microseconds_t shown = s_play->m_show_duration;
+  s_play->m_paused = false;
+  MoveMouse(10, 10);
+  Step();
+  Click(s_play->m_zoom_in);
+  Click(s_play->m_octave_up);
+  CHECK(s_play->m_show_duration < shown && s_play->m_note_offset == 12);
+  Click(s_play->m_zoom_box);
+  Click(s_play->m_octave_box);
+  CHECK(s_play->m_show_duration == shown && s_play->m_note_offset == 0);
+  s_play->m_paused = true;
 }
 
 static void TestPicker() {

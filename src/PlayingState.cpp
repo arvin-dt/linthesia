@@ -405,6 +405,8 @@ PlayingState::PlayingState(const SharedState &state) :
   m_retry_start(0) {
 }
 
+// This many microseconds of the song are shown on the screen at once, at first
+const static microseconds_t DefaultShowDurationMicroseconds = 3250000;
 const static microseconds_t NoPianoTime = 6000000;
 
 // On the bar below the keyboard: held this long, a press selects its bar, and so do two clicks this close
@@ -481,9 +483,6 @@ void PlayingState::Init() {
     printf("Set maximal key to %d\n", MaxPlayableNote);
   }
 
-  // This many microseconds of the song will
-  // be shown on the screen at once
-  const static microseconds_t DefaultShowDurationMicroseconds = 3250000;
   m_show_duration = DefaultShowDurationMicroseconds;
 
   m_sheet.Load();
@@ -1512,9 +1511,6 @@ void PlayingState::drawSheet(Renderer &renderer) const {
     message = "That measure isn't in the section being practiced";
   if (!message.empty())
     drawMessage(renderer, message, SheetTop);
-
-  if (m_cursor_visible && SheetMusic::Available())
-    Layout::DrawTextButton(renderer, m_sheet_button, m_sheet.IsFull() ? "Full sheet" : "Sheet", m_sheet.IsOn());
 }
 
 int PlayingState::handsLeft() const {
@@ -1527,6 +1523,8 @@ bool PlayingState::handsShown() const {
 
 // Over the pause, which hides what's under it
 void PlayingState::drawHands(Renderer &renderer) const {
+  if (m_cursor_visible && SheetMusic::Available())
+    Layout::DrawTextButton(renderer, m_sheet_button, m_sheet.IsFull() ? "Full sheet" : "Sheet", m_sheet.IsOn());
   if (!handsShown() || (!m_cursor_visible && !m_hand_editing))
     return;
   Layout::DrawTextButton(renderer, m_hands_button, "Hands", m_hand_editing);
@@ -1579,9 +1577,10 @@ void PlayingState::updateCursor() {
   }
 }
 
+// Zoom and Octave themselves put it back as it was at first
 vector<ButtonState *> PlayingState::controls() {
-  return { &m_pause, &m_backward, &m_forward, &m_slower, &m_faster, &m_zoom_out, &m_zoom_in,
-           &m_octave_down, &m_octave_up, &m_quieter, &m_louder };
+  return { &m_pause, &m_backward, &m_forward, &m_slower, &m_faster, &m_zoom_out, &m_zoom_box, &m_zoom_in,
+           &m_octave_down, &m_octave_box, &m_octave_up, &m_quieter, &m_louder };
 }
 
 bool PlayingState::isOverControls() {
@@ -1908,6 +1907,9 @@ void PlayingState::Update() {
   if (IsKeyPressed(KeyLess) || m_octave_down.hit)
     m_note_offset = max(-MaxOffset, m_note_offset - 12);
 
+  if (m_octave_box.hit)
+    m_note_offset = 0;
+
   const microseconds_t MinShowDuration = 250000, MaxShowDuration = 10000000;
   // These scroll the sheet music while it can be read
   const bool zoom_keys = !(m_paused && m_sheet.IsShown());
@@ -1916,6 +1918,9 @@ void PlayingState::Update() {
 
   if ((zoom_keys && IsKeyPressed(KeyDown)) || m_zoom_out.hit)
     m_show_duration = min(MaxShowDuration, m_show_duration + 250000);
+
+  if (m_zoom_box.hit)
+    m_show_duration = DefaultShowDurationMicroseconds;
 
   if (IsKeyPressed(KeyLeft) || m_slower.hit)
     m_state.song_speed = max(0, m_state.song_speed - 10);

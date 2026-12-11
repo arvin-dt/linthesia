@@ -216,6 +216,7 @@ private:
   void readSongAgain();
   int handsLeft() const;
   bool handsShown() const;
+  // Sheet and Hands
   void drawHands(Renderer &renderer) const;
   TranslatedNote m_hand_clicked = TranslatedNote();
   microseconds_t m_since_hand_click = 0;

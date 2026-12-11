@@ -335,9 +335,15 @@ void GameStateManager::Draw(Renderer &renderer) {
   m_current_state->Draw(renderer);
 
   if (m_show_fps) {
+    // On its own dark box, as it's over whatever is there
+    const string fps = STRING("FPS: " << setprecision(1) << fixed << m_fps.GetFramesPerSecond());
+    const int size = 14;
+    renderer.ForceTexture(0);
+    renderer.SetColor(0, 0, 0, 0xD0);
+    renderer.DrawQuad(0, 0, TextWriter::Width(fps, size) + 12, size + 12);
     renderer.SetColor(White);
-    TextWriter fps_writer(0, 0, renderer);
-    fps_writer << "FPS: " << STRING(setprecision(2) << fixed << m_fps.GetFramesPerSecond());
+    TextWriter fps_writer(6, 4, renderer, false, size);
+    fps_writer << fps;
   }
 
   glFlush ();

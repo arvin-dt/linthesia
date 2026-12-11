@@ -53,8 +53,13 @@ namespace Uploads {
   // Changes whenever something does
   unsigned Version();
 
-  // A song, or a folder and what is in it. Whole paths.
+  // A song, or a folder and what is in it. Whole paths. What other entries listed
+  // by the new name is forgotten, as that was gone already.
   void Renamed(const std::string &from, const std::string &to);
+
+  // Whether a newer entry made a song of this one's since, by the same name, so
+  // this one's is gone already. Its own song isn't for this one to delete.
+  bool Replaced(const Entry &entry);
 
   // Songs or folders that are gone, whole paths. Entries without any other go with them.
   void Removed(const std::vector<std::string> &paths);

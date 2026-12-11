@@ -280,6 +280,13 @@ void UploadsState::StopSample() {
 void UploadsState::AskRemove(const Uploads::Entry &entry) {
   StopSample();
   m_message = "";
+  // Its song is another one now: only the entry goes
+  if (Uploads::Replaced(entry)) {
+    Uploads::Remove(entry.id);
+    m_message = "Forgot it. Its song was replaced by a newer one, which stays.";
+    Refresh();
+    return;
+  }
   // Exactly its songs, and never the folder around them
   vector<string> paths;
   for (const string &song : entry.songs)

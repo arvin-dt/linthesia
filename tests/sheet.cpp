@@ -2687,6 +2687,49 @@ static void TestEasyAndSources() {
   CHECK(ReadAll(library).find("Added 1 song") == 0 && Exists(music + "/Lone (piano cover) (as played).mid"));
   CHECK(Lines(follows) == 2);
 
+  // Read again and named as the song of before: that entry lets go of it, and deleting it keeps the song
+  {
+    const string song = music + "/Again [rec].mid";
+    ofstream(song) << Read(Song(Clementi));
+    const string old_id = Uploads::Add("Again.flac", Uploads::Check, "", { song }, Uploads::Piano);
+    remove(song.c_str());  // gone outside of the game
+    const string fresh = music + "/Again read.mid";
+    ofstream(fresh) << Read(Song("Learning/2_-_Easy/America,_the_Beautiful.mid"));
+    SDL_Delay(1100);  // a newer entry
+    const string new_id = Uploads::Add("Again.flac", Uploads::Added, "", { fresh }, Uploads::Piano);
+    CHECK(rename(fresh.c_str(), song.c_str()) == 0);
+    Uploads::Renamed(fresh, song);
+    Uploads::Entry old_entry, new_entry;
+    for (const Uploads::Entry &e : Uploads::List()) {
+      if (e.id == old_id) old_entry = e;
+      if (e.id == new_id) new_entry = e;
+    }
+    CHECK(old_entry.songs.empty() && new_entry.songs == vector<string>{ "Again [rec].mid" });
+
+    // Even if an older entry still lists it, as entries kept from before do
+    const string stale_id = Uploads::Add("Again.flac", Uploads::Check, "", {}, Uploads::Piano);
+    {
+      // As it would be read from the file
+      Uploads::Entry stale;
+      for (const Uploads::Entry &e : Uploads::List())
+        if (e.id == stale_id) stale = e;
+      stale.songs = { "Again [rec].mid" };
+      stale.when = old_entry.when;
+      CHECK(Uploads::Replaced(stale) && !Uploads::Replaced(new_entry));
+      Start(new UploadsState(NewState()));
+      Is<UploadsState>()->AskRemove(stale);
+      CHECK(!Is<UploadsState>()->m_removing && Exists(song));
+      CHECK(Is<UploadsState>()->m_message.find("Forgot it") == 0);
+    }
+    bool kept = false;
+    for (const Uploads::Entry &e : Uploads::List())
+      kept = kept || (e.id == new_id && e.songs == vector<string>{ "Again [rec].mid" });
+    CHECK(kept);
+    Start(new SongLibState(NewState()));
+    library = Is<SongLibState>();
+    library->OpenFolder(music);
+  }
+
   setenv("PATH", path.c_str(), 1);
   setenv("LINTHESIA_AUDIO", "", 1);
 }

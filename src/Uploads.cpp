@@ -148,6 +148,24 @@ namespace Uploads {
     ++s_version;
   }
 
+  // A song that was just written there, or moved there, is no other entry's: what
+  // those had there before was gone already. Those that found it there already keep it.
+  static void Claim(vector<Entry> &entries, const string &id, const vector<string> &songs) {
+    for (Entry &e : entries) {
+      if (e.id == id || e.status == AlreadyThere)
+        continue;
+      e.songs.erase(remove_if(e.songs.begin(), e.songs.end(), [&](const string &s) {
+        return any_of(songs.begin(), songs.end(), [&](const string &mine) {
+          return s == mine || s.compare(0, mine.size() + 1, mine + "/") == 0;
+        });
+      }), e.songs.end());
+    }
+  }
+
+  static bool Writes(Status status) {
+    return status == Added || status == Check;
+  }
+
   static void Set(Entry &e, Status status, const string &note, const vector<string> &paths) {
     e.status = status;
     e.note = note;
@@ -168,6 +186,8 @@ namespace Uploads {
     e.source = source;
     e.origin = origin;
     Set(e, status, note, paths);
+    if (Writes(status))
+      Claim(entries, e.id, e.songs);
     entries.push_back(e);
     pids.push_back(getpid());
     Write(entries, pids);
@@ -181,6 +201,8 @@ namespace Uploads {
     for (Entry &e : entries)
       if (e.id == id) {
         Set(e, status, note, paths);
+        if (Writes(status))
+          Claim(entries, e.id, e.songs);
         Write(entries, pids);
         return;
       }
@@ -215,7 +237,12 @@ namespace Uploads {
     lock_guard<mutex> guard(Lock());
     vector<long> pids;
     vector<Entry> entries = Read(pids);
-    bool changed = false;
+    // Whatever was listed by the new name was gone already, or it couldn't have been renamed so
+    for (Entry &e : entries)
+      e.songs.erase(remove_if(e.songs.begin(), e.songs.end(), [&](const string &s) {
+        return s == new_path || s.compare(0, new_path.size() + 1, new_path + "/") == 0;
+      }), e.songs.end());
+    bool changed = true;
     for (Entry &e : entries)
       for (string &s : e.songs)
         if (s == old_path || s.compare(0, old_path.size() + 1, old_path + "/") == 0) {
@@ -224,6 +251,15 @@ namespace Uploads {
         }
     if (changed)
       Write(entries, pids);
+  }
+
+  bool Replaced(const Entry &entry) {
+    for (const Entry &e : List())
+      if (e.id != entry.id && e.when >= entry.when && e.status != AlreadyThere && !(e.when == entry.when && e.id < entry.id))
+        for (const string &s : e.songs)
+          if (find(entry.songs.begin(), entry.songs.end(), s) != entry.songs.end())
+            return true;
+    return false;
   }
 
   void Removed(const vector<string> &paths) {

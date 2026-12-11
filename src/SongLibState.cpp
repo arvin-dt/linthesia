@@ -17,6 +17,7 @@
 #include "StringUtil.h"
 #include "MyMusic.h"
 #include "VolumeSlider.h"
+#include "LibrarySearch.h"
 
 #include <algorithm>
 #include <map>
@@ -361,6 +362,15 @@ void SongLibState::LoadNextDuration() {
     }
 }
 
+// Folders are counted in, one per frame, as there may be many songs in them
+void SongLibState::LoadNextCount() {
+    for (SongTile &tile : m_song_tiles)
+        if (tile.NeedsCount()) {
+            tile.SetCount(LibrarySearch::CountText(LibrarySearch::CountSongs(tile.GetPath(), m_my_music + "/Sheet Music")));
+            return;
+        }
+}
+
 void SongLibState::StartSample(const string &path) {
     StopSample();
     m_message = "";
@@ -437,6 +447,7 @@ void SongLibState::Update() {
 
     PlaySample(static_cast<microseconds_t>(GetDeltaMicroseconds()));
     LoadNextDuration();
+    LoadNextCount();
 
     SheetMusic::TakeMessage(m_message);
     bool scores_added = false;

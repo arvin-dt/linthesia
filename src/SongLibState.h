@@ -59,6 +59,7 @@ private:
 
     void UpdateSongTilesPage();
     void LoadNextDuration();
+    void LoadNextCount();
     void PlaceControls();
 
     void StartSample(const std::string &path);

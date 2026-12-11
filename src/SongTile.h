@@ -87,6 +87,15 @@ public:
     return m_visible && !m_dir && !m_duration_known;
   }
 
+  // Of a folder: how many songs there are in it and those in it, in gray below its name
+  bool NeedsCount() const {
+    return m_visible && m_dir && !m_path.empty() && !m_count_known;
+  }
+  void SetCount(const string &count) {
+    m_grade = count;
+    m_count_known = true;
+  }
+
   // Plays the first few seconds. Only songs have it.
   const ButtonState ButtonSample() const {
     return button_sample;
@@ -138,6 +147,7 @@ private:
   string m_duration;
   string m_grade;
   bool m_duration_known = false;
+  bool m_count_known = false;
   string m_current_path;
 
   Tga *m_frame_graphics;

@@ -6,6 +6,7 @@
 
 #include "ScoreImport.h"
 #include "AudioScan.h"
+#include "Versions.h"
 #include "PhotoScan.h"
 #include "SheetMusic.h"
 #include "StringUtil.h"
@@ -185,12 +186,12 @@ namespace ScoreImport {
         if (percent / 5 == shown)
           return true;
         shown = percent / 5;
-        Say(STRING((score.cover ? "Making piano cover " : "Reading recording ") << State().done << " of " << State().total << ", " << shown * 5 <<
+        Say(STRING((!score.follow.empty() ? "Matching to recording " : score.cover ? "Making piano cover " : "Reading recording ") << State().done << " of " << State().total << ", " << shown * 5 <<
                    " %. See Uploads in My Music."));
       }
       Uploads::Update(score.upload, Uploads::Working, STRING(shown * 5 << " %"));
       return true;
-    });
+    }, score.follow);
     rmdir(working.c_str());
 
     {
@@ -204,15 +205,21 @@ namespace ScoreImport {
 
     if (reading.midi.empty()) {
       result.unheard++;
-      if (score.cover && reading.reason.empty())
+      if ((score.cover || !score.follow.empty()) && reading.reason.empty())
         return "It couldn't be made, and linthesia-audio didn't say why. If it's an older one, run make audio again.";
       return "It couldn't be read" + (reading.reason.empty() ? string() : ": " + reading.reason) + ". See Audio in Help.";
     }
 
     const int before = result.added;
-    const string song = MyMusic::Add(reading.midi, score.name + (score.cover ? " (piano cover).mid" : ".mid"), score.folder, result);
+    const string song = MyMusic::Add(reading.midi, score.name + (score.follow.empty() && score.cover ? " (piano cover).mid" : ".mid"),
+                                     score.folder, result);
     if (song.empty())
       return "It couldn't be written.";
+    if (result.added > before)
+      MyMusic::KeepRecording(score, song);
+    string easy_failed;
+    if (score.easy)
+      easy_failed = Versions::AddData(reading.midi, MyMusic::NameOf(song), score.folder, result);
     string note;
     for (const string &c : reading.checks)
       note += (note.empty() ? "" : ", ") + c;
@@ -222,6 +229,8 @@ namespace ScoreImport {
       return "";
     if (!note.empty())
       note[0] = g_ascii_toupper(note[0]);
+    if (!easy_failed.empty())
+      note += (note.empty() ? "" : ". ") + string("No simpler version: ") + easy_failed;
     return note;
   }
 
@@ -303,7 +312,8 @@ namespace ScoreImport {
     for (MyMusic::Score &s : scores) {
       s.upload = Uploads::Add(s.pages.empty() ? s.source.substr(s.source.find_last_of('/') + 1)
                                               : STRING(s.name << " (" << s.pages.size() + 1 << " pages)"), Uploads::Waiting, "", vector<string>(),
-                              s.cover ? Uploads::Cover : s.audio ? Uploads::Piano : s.photo ? Uploads::Photo : Uploads::Score);
+                              !s.follow.empty() ? Uploads::Matched : s.cover ? Uploads::Cover : s.audio ? Uploads::Piano :
+                              s.photo ? Uploads::Photo : Uploads::Score);
       State().waiting.push_back(s);
     }
     State().total += scores.size();

@@ -154,6 +154,25 @@ namespace SongRemoval {
           ListSheets(song, files);
       }
 
+    // The recording songs were made of, once no song of it is left
+    for (const string &song : removed) {
+      const string recording = MyMusic::RecordingPath(song);
+      if (recording.empty() || files.count(recording))
+        continue;
+      const string parent = song.substr(0, song.find_last_of('/'));
+      bool used = false;
+      if (DIR *dir = opendir(parent.c_str())) {
+        while (struct dirent *ent = readdir(dir)) {
+          const string other = parent + "/" + ent->d_name;
+          if (MyMusic::IsMidiName(ent->d_name) && !removed.count(other) && MyMusic::RecordingPath(other) == recording)
+            used = true;
+        }
+        closedir(dir);
+      }
+      if (!used)
+        files.insert(recording);
+    }
+
     // The songs first, as nothing is done if that fails
     for (const string &f : files)
       if (MyMusic::IsDirectory(f) || MyMusic::IsMidiName(f))

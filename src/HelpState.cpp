@@ -110,14 +110,21 @@ static const vector<HelpTopic> &Topics() {
       { "My Music", "Add music, its first tile, opens a window to choose files. Or drop files or folders onto the game. With MuseScore 4 "
                    "also scores: MusicXML (musicxml, mxl, xml) and its own (mscz, mscx). They become songs, with a track for each staff. And photos of sheet music: see Photos. "
                    "Record audio and Add from a link make recordings, which become songs: see Audio." },
+      { "Again", "A song of My Music dropped onto the game again is asked about: a simpler or fuller version of it, its recording read as a piano, "
+                 "or matched to a recording: see Match in Audio." },
       { "Uploads", "In My Music: what was added and when, how it went, and what to check. Open goes to the song, and Folder to "
                    "where it is. It's kept, and goes on while you play. Clear list forgets it, but not the songs." },
       { "Rename", "Below Play, in My Music, for your songs and folders. The score of a song, its sections, progress and place "
                   "in Uploads stay with it. Sheet music PDFs keep the old name." },
+      { "Simpler", "Below Sample, beside hard songs: adds a simpler version beside it, with the melody in the right hand and a bass note "
+                   "on the beats in the left. Songs of the game get theirs in My Music." },
+      { "Fuller", "In its place, beside other songs: adds a fuller version, with all of it and notes of its chords under the melody and above the bass. "
+                  "If that isn't enough to be a level harder, long bass notes become eighths. A melody alone gets a bass." },
       { "Learn", "After opening a song: its hardest bars, and the parts that come back, to be practiced again and again. Back leads there again. "
                  "Only what stands out, so not every song has them." },
       { "Delete", "In Uploads. The song, its score and its sheet music go to the trash. Its practice, section and tracks are forgotten for good, unless "
-                  "another song has the same notes. You see what it is first. The recording or photo that you added stays where it is." },
+                  "another song has the same notes. You see what it is first. The recording or photo that you added stays where it is, but the copy of a recording "
+                  "kept beside its songs goes too, with the last of them." },
       { "How hard", "Below each song, from First steps to Harder as in Learning, then Very hard and Expert. It's estimated from the notes "
                     "of both hands, with what makes it so: wide chords (over a ninth), too many keys (over five), leaps, speed." },
       { "Your drills", "Songs in a folder called Drills count as drills. A folder inside of it names their type." },
@@ -174,6 +181,13 @@ static const vector<HelpTopic> &Topics() {
       { "A song", "With any instruments or voices, choose the piano cover when you're asked. It's arranged for the piano by another model, AMT-APC, "
                   "which isn't for commercial use. It takes two to four times as long as the song." },
       { "Only a piano", "Recorded clearly. It's written as it was played. Of a band, many notes would be missing or wrong." },
+      { "Simpler", "Cover and simpler one also makes a version with only the melody in the right hand and a bass note on the beats in the left. "
+                   "Any song can get one later: Simpler, below hard songs, or drop the song from My Music onto the window again." },
+      { "Kept", "The recording stays beside its songs in My Music, by their name, so it can be read again: drop a piano cover onto the window, "
+                "and choose Read as a piano. Removing the last song of it removes the recording too." },
+      { "Match", "A song from sheet music or a photo, as someone plays it: Match, below your songs in My Music (or drop one onto the window again "
+                 "and choose Match a recording). Then drop a recording of it, choose one, record it or give a link. Its notes, hands and bars stay. The timing and how loud each note "
+                 "is come from the recording, and notes a semitone or an octave from what's heard are corrected. It's added beside it, as played." },
       { "Record", "Record audio, in My Music: what the computer plays (such as a song in a web browser), or a microphone. It uses pw-record, "
                   "or parecord, ffmpeg or arecord when that can't, whichever is there. Take your time to start the song: it stops by itself 8 seconds "
                   "after it ends, or when you stop it, and the silence before and after it is cut. Then it's read like a dropped recording." },

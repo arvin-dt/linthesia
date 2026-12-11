@@ -164,7 +164,7 @@ audio_is_tool() {
 }
 
 # Of what's in the source, and what was installed
-audio_source() { cat "$dir/audio/linthesia_audio.py" "$dir/audio/linthesia_cover.py" "$dir/audio/pyproject.toml" "$dir/audio/versions.txt" "$dir/audio/overrides.txt" | cksum; }
+audio_source() { cat "$dir/audio/linthesia_audio.py" "$dir/audio/linthesia_cover.py" "$dir/audio/linthesia_follow.py" "$dir/audio/pyproject.toml" "$dir/audio/versions.txt" "$dir/audio/overrides.txt" | cksum; }
 audio_have() { tool=$(audio_tool) && cat "$tool/linthesia.version" 2>/dev/null; }
 
 audio_models() {
@@ -201,7 +201,7 @@ audio() {
   copy=$(mktemp -d "$HOME/linthesia-audio.XXXXXX")
   trap 'rm -rf "${copy:?}"' EXIT
   trap 'exit 1' INT TERM
-  cp "$dir/audio/linthesia_audio.py" "$dir/audio/linthesia_cover.py" "$dir/audio/pyproject.toml" "$dir/audio/versions.txt" "$dir/audio/overrides.txt" "$copy/"
+  cp "$dir/audio/linthesia_audio.py" "$dir/audio/linthesia_cover.py" "$dir/audio/linthesia_follow.py" "$dir/audio/pyproject.toml" "$dir/audio/versions.txt" "$dir/audio/overrides.txt" "$copy/"
   # PyTorch without what's only for graphics cards, which is several GB
   "$uv" tool install --force --reinstall-package linthesia-audio --python 3.12 \
     --index https://download.pytorch.org/whl/cpu --index-strategy unsafe-best-match \

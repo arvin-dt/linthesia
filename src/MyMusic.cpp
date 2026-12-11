@@ -378,6 +378,16 @@ namespace MyMusic {
       return;
     }
 
+    // A song that's there already, to make something else of
+    if (IsInside(from, to) && !IsDirectory(from) && IsMidiName(from)) {
+      string data;
+      if (ReadMidi(from, data))
+        result.again.push_back(from);
+      else
+        result.failed++;
+      return;
+    }
+
     if (IsInside(from, to)) {
       result.already_there++;
       return;
@@ -411,6 +421,77 @@ namespace MyMusic {
     }
     else
       result.failed++;
+  }
+
+  static string Extension(const string &path) {
+    const string name = BaseName(path);
+    const size_t dot = name.find_last_of('.');
+    return dot == string::npos || dot == 0 ? "" : StringLower(name.substr(dot));
+  }
+
+  string RecordingName(const string &song) {
+    string name = song;
+    // Without what's said of the song, from the end: "Song (piano cover, easy) (2)"
+    while (name.size() > 3 && name[name.size() - 1] == ')') {
+      const size_t open = name.rfind(" (");
+      if (open == string::npos || open == 0)
+        break;
+      const string inside = name.substr(open + 2, name.size() - open - 3);
+      const bool number = !inside.empty() && all_of(inside.begin(), inside.end(), [](char c) { return isdigit(static_cast<unsigned char>(c)); });
+      const bool said = inside == "piano cover" || inside == "as played" || inside == "easy" || inside == "simpler" || inside == "fuller" ||
+                        inside == "piano cover, easy" || inside == "piano cover, simpler" || inside == "piano cover, fuller";
+      if (!number && !said)
+        break;
+      name.erase(open);
+    }
+    return name;
+  }
+
+  static string Folder(const string &path) {
+    return path.substr(0, path.find_last_of('/'));
+  }
+
+  void KeepRecording(const Score &recording, const string &song) {
+    const string music = Path();
+    const string from = RealPath(recording.source);
+    if (music.empty() || song.empty() || (!from.empty() && IsInside(from, RealPath(music))))
+      return;
+
+    // Another song of it may have kept it already
+    const string to = Folder(song) + "/" + RecordingName(NameOf(song)) + Extension(recording.source);
+    const int in = open(recording.Readable().c_str(), O_RDONLY | O_CLOEXEC);
+    const int out = in < 0 ? -1 : open(to.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0644);
+    bool ok = out >= 0;
+    char buffer[65536];
+    ssize_t n = 0;
+    off_t total = 0;
+    while (ok && (n = read(in, buffer, sizeof(buffer))) > 0) {
+      total += n;
+      ok = total <= MaxAudioSize && write(out, buffer, n) == n;
+    }
+    ok = ok && n == 0;
+    if (out >= 0 && (close(out) != 0 || !ok))
+      unlink(to.c_str());
+    if (in >= 0)
+      close(in);
+  }
+
+  string RecordingPath(const string &song) {
+    const string base = Folder(song) + "/" + RecordingName(NameOf(song));
+    for (const char *extension : { ".mp3", ".flac", ".ogg", ".wav", ".MP3", ".FLAC", ".OGG", ".WAV" })
+      if (IsAudio(base + extension))
+        return base + extension;
+    return "";
+  }
+
+  bool RecordingOf(const string &song, Score &recording) {
+    const string path = RecordingPath(song);
+    if (path.empty())
+      return false;
+    recording = MakeScore(path, Folder(path), false);
+    recording.audio = true;
+    recording.open = KeepOpen(path);
+    return recording.open != nullptr;
   }
 
   string NameOf(const string &path) {

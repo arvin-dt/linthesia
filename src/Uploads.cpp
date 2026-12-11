@@ -28,7 +28,7 @@ namespace Uploads {
   static const char *Names[] = { "Waiting", "Reading...", "Added", "Already there", "Added, to check",
                                  "Not added", "Not added", "Interrupted", "Cancelled" };
 
-  static const char *Origins[] = { "", "midi", "score", "photo", "piano", "cover" };
+  static const char *Origins[] = { "", "midi", "score", "photo", "piano", "cover", "easy", "matched", "fuller" };
 
   static mutex &Lock() {
     static mutex *lock = new mutex;
@@ -45,6 +45,9 @@ namespace Uploads {
     case Photo: return "From a photo";
     case Piano: return "From audio: piano";
     case Cover: return "From audio: piano cover";
+    case Simpler: return "Simpler version of a song";
+    case Fuller: return "Fuller version of a song";
+    case Matched: return "A song as it's played in a recording";
     case Midi: return "";
     case Unknown: break;
     }
@@ -98,7 +101,7 @@ namespace Uploads {
             e.status = static_cast<Status>(i);
 
         const string origin = Get(file, e.id, "origin");
-        for (int i = Unknown; i <= Cover; ++i)
+        for (int i = Unknown; i <= Fuller; ++i)
           if (origin == Origins[i])
             e.origin = static_cast<Origin>(i);
 

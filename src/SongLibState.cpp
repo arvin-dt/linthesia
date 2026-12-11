@@ -7,6 +7,7 @@
 #include "FilePicker.h"
 #include "Playability.h"
 #include "AudioScan.h"
+#include "Versions.h"
 #include "ScoreImport.h"
 #include "SheetTracks.h"
 #include "Uploads.h"
@@ -183,6 +184,9 @@ void SongLibState::UpdateSongTiles() {
 
             m_song_tiles.push_back(SongTile(0, 0, path, FileSelector::TrimFilename(name), is_dir, graphics));
             m_song_tiles.back().SetRename(MyMusic::CanRename(path));
+            // Not of what was made so already
+            m_song_tiles.back().SetMatch(!is_dir && MyMusic::CanRename(path) && !Versions::IsVersion(path) &&
+                                         name.find("(as played") == string::npos && !AudioScan::Program().empty());
         }
         closedir(dir);
     }
@@ -341,8 +345,14 @@ void SongLibState::LoadNextDuration() {
 
         m_song_tiles[i].SetDuration(entry.second);
         if (!entry.second.empty()) {
-            const string grade = Playability::Text(Playability::OfFile(path));
+            const Playability::Grade g = Playability::OfFile(path);
+            const string grade = Playability::Text(g);
             m_song_tiles[i].SetGrade(grade.empty() ? "No piano part" : grade);
+            // Simpler of hard songs, fuller of others. Not of what's made so.
+            const int kind = g.level >= Playability::Grade::Hard ? Versions::Simpler
+                           : g.level != Playability::Grade::None ? Versions::Fuller : -1;
+            m_song_tiles[i].SetVersion(kind >= 0 && !Versions::IsVersion(path) && !m_my_music.empty() &&
+                                       !Versions::Exists(path, static_cast<Versions::Kind>(kind)) ? kind : -1);
         }
 
         if (read)
@@ -587,6 +597,21 @@ void SongLibState::Update() {
                 return;
             }
 
+            if (m_song_tiles[i].ButtonMatch().hit) {
+                StopSample();
+                m_skip_next_mouse_up = true;
+                m_match = m_song_tiles[i].GetPath();
+                m_songs.Open(vector<string>(1, m_match));
+                m_songs.BeginMatching();
+                return;
+            }
+
+            if (m_song_tiles[i].ButtonVersion().hit) {
+                const string path = m_song_tiles[i].GetPath();
+                MakeVersion(path, m_song_tiles[i].VersionKind());
+                return;
+            }
+
             if (m_song_tiles[i].GetAction() == SongTile::ShowUploads) {
                 ChangeState(new UploadsState(m_state));
                 return;
@@ -656,7 +681,7 @@ void SongLibState::GoUpDirectory() {
 static void TellUploads(const string &path, const MyMusic::Result &r, const string &music) {
     const string name = path.substr(path.find_last_of('/') + 1);
     const int count = r.added + r.already_there + r.failed;
-    if (count == 0 && !r.scores.empty())
+    if (count == 0 && (!r.scores.empty() || !r.again.empty()))
         return;
 
     MyMusic::Result counts;
@@ -686,6 +711,31 @@ void SongLibState::ImportDrops() {
         TellUploads(drops[i], one, m_my_music);
         result.Join(one);
         result.scores.insert(result.scores.end(), one.scores.begin(), one.scores.end());
+        result.again.insert(result.again.end(), one.again.begin(), one.again.end());
+    }
+
+    // Songs of My Music, to make something else of
+    if (!result.again.empty()) {
+        if (m_songs.IsOpen()) {
+            vector<string> songs = m_songs.songs;
+            songs.insert(songs.end(), result.again.begin(), result.again.end());
+            m_songs.Open(songs);
+        }
+        else if (AnyPanelOpen())
+            m_message = "Drop those songs again once this is answered";
+        else {
+            StopSample();
+            m_skip_next_mouse_up = true;
+            m_songs.Open(result.again);
+        }
+        if (result.scores.empty() && result.added + result.already_there + result.failed == 0)
+            return;
+    }
+
+    // The recording a song is matched to
+    if (!m_match.empty() && any_of(result.scores.begin(), result.scores.end(), [](const MyMusic::Score &s) { return s.audio; })) {
+        StartMatching(result);
+        return;
     }
 
     // Show what was added
@@ -761,6 +811,51 @@ bool SongLibState::UpdatePanels() {
         const bool away = IsKeyPressed(KeyHome) || m_home_button.Hit();
         if (m_link.Update(mouse, IsKeyPressed(KeyEnter), IsKeyPressed(KeyEscape) || away, GetStateWidth(), GetStateHeight()) == LinkPanel::Taken)
             MyMusic::QueueDrop(m_link.Path());
+        return true;
+    }
+
+    // Recordings are asked about first
+    if (m_songs.IsOpen() && !m_audio.IsOpen() && !m_missing.IsOpen()) {
+        m_home_button.Update(mouse);
+        SongPanel::Answer answer = m_songs.Update(mouse, GetStateWidth(), GetStateHeight());
+        if (IsKeyPressed(KeyEscape) || IsKeyPressed(KeyHome) || m_home_button.Hit())
+            answer = SongPanel::Cancel;
+        if (answer == SongPanel::Simpler || answer == SongPanel::Fuller) {
+            const vector<string> songs = m_songs.songs;
+            m_songs.Close();
+            const Versions::Kind kind = answer == SongPanel::Fuller ? Versions::Fuller : Versions::Simpler;
+            for (const string &song : songs)
+                MakeVersion(song, kind);
+            if (songs.size() > 1)
+                m_message = STRING("Made " << (kind == Versions::Fuller ? "fuller" : "simpler") << " versions of " << songs.size() << " songs. See Uploads.");
+        }
+        else if (answer == SongPanel::Piano) {
+            const MyMusic::Result result = m_songs.Recordings();
+            m_songs.Close();
+            if (!result.scores.empty())
+                ScoreImport::Start(result);
+        }
+        else if (answer == SongPanel::Match) {
+            m_match = m_songs.songs[0];
+            m_songs.BeginMatching();
+        }
+        else if (answer == SongPanel::MatchFile)
+            ChooseFiles();
+        else if (answer == SongPanel::MatchRecord)
+            m_record.Open();
+        else if (answer == SongPanel::MatchLink)
+            m_link.Open();
+        else if (answer == SongPanel::MatchKept) {
+            MyMusic::Result result;
+            MyMusic::Score recording;
+            if (MyMusic::RecordingOf(m_match, recording))
+                result.scores.push_back(recording);
+            StartMatching(result);
+        }
+        else if (answer == SongPanel::Cancel) {
+            m_songs.Close();
+            m_match = "";
+        }
         return true;
     }
 
@@ -898,8 +993,49 @@ void SongLibState::PlaySong(const string &path) {
         ChangeState(new PlayingState(m_state));
 }
 
+void SongLibState::StartMatching(MyMusic::Result result) {
+    const string song = m_match;
+    m_match = "";
+    m_songs.Close();
+    // Beside the song, by its name
+    bool first = true;
+    for (MyMusic::Score &s : result.scores)
+        if (s.audio) {
+            s.follow = song;
+            s.name = MyMusic::NameOf(song) + (first ? " (as played)" : STRING(" (as played, " << MyMusic::NameOf(s.source) << ")"));
+            s.folder = song.substr(0, song.find_last_of('/'));
+            first = false;
+        }
+    if (result.scores.empty()) {
+        m_message = "Its recording can't be read";
+        return;
+    }
+    ScoreImport::Start(result);
+}
+
 bool SongLibState::AnyPanelOpen() const {
-    return m_missing.IsOpen() || m_rename.IsOpen() || m_audio.IsOpen() || m_record.IsOpen() || m_link.IsOpen();
+    return m_missing.IsOpen() || m_rename.IsOpen() || m_audio.IsOpen() || m_songs.IsOpen() ||
+           m_record.IsOpen() || m_link.IsOpen();
+}
+
+void SongLibState::MakeVersion(const string &path, int kind) {
+    StopSample();
+    MyMusic::Result result;
+    const string why = Versions::Add(path, result, static_cast<Versions::Kind>(kind));
+    const string name = MyMusic::NameOf(path);
+    if (!why.empty()) {
+        m_message = name + ": " + why;
+        return;
+    }
+
+    // Made once, and only that is kept
+    if (result.added > 0)
+        Uploads::Add(name + ".mid", Uploads::Added, "", result.songs, kind == Versions::Fuller ? Uploads::Fuller : Uploads::Simpler);
+    const string easy = result.songs.empty() ? "" : result.songs[0];
+    const bool here = easy.substr(0, easy.find_last_of('/')) == m_current_path;
+    m_message = (result.added > 0 ? "Added " : "Already there: ") + MyMusic::NameOf(easy) + (here ? "" : ", in My Music");
+    if (here)
+        UpdateSongTiles();
 }
 
 void SongLibState::Draw(Renderer &renderer) const {
@@ -913,6 +1049,8 @@ void SongLibState::Draw(Renderer &renderer) const {
             m_record.Draw(renderer, GetStateWidth(), GetStateHeight());
         else if (m_link.IsOpen())
             m_link.Draw(renderer, GetStateWidth(), GetStateHeight());
+        else if (m_songs.IsOpen() && !m_audio.IsOpen() && !m_missing.IsOpen())
+            m_songs.Draw(renderer, GetStateWidth(), GetStateHeight());
         else if (m_audio.IsOpen())
             m_audio.Draw(renderer, GetStateWidth(), GetStateHeight());
         else

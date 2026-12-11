@@ -86,10 +86,17 @@ private:
     // Asks first, if there are recordings that can be read
     void StartImport(const MyMusic::Result &result);
 
+    // Adds another version of a song (see Versions)
+    void MakeVersion(const std::string &path, int kind);
+
+    // Makes a song as it's played in recordings, which become songs no other way meanwhile
+    void StartMatching(MyMusic::Result result);
+    std::string m_match;  // the song
     bool AnyPanelOpen() const;
 
     MissingPanel m_missing;
     AudioPanel m_audio;
+    SongPanel m_songs;
     RecordPanel m_record;
     LinkPanel m_link;
     RenamePanel m_rename;

@@ -78,12 +78,14 @@ namespace AudioScan {
   }
 
   Reading Read(const string &program, const string &audio, bool cover, const string &folder,
-               const function<bool(int)> &go_on) {
+               const function<bool(int)> &go_on, const string &follow) {
     static atomic<int> count(0);
     const string out = STRING(folder << "/audio" << getpid() << "-" << ++count << ".mid");
     string said;
     vector<string> command = { "nice", "-n", "15", program, audio, out };
-    if (cover)
+    if (!follow.empty())
+      command.insert(command.begin() + 4, { "--follow", follow });
+    else if (cover)
       command.insert(command.begin() + 4, "--cover");
     const bool ok = SheetMusic::Run(command, Timeout, &said, [&] { return go_on(Percent(said)); });
     Reading r = Understand(said);

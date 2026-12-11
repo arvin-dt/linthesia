@@ -73,6 +73,15 @@ public:
   // How hard it is, or that there's no piano in it
   void SetGrade(const string &grade) { m_grade = grade; }
 
+  // Makes another version: simpler of hard songs, fuller of others (see Versions). Below 0 for none.
+  void SetVersion(int kind) { m_version = kind; }
+  int VersionKind() const { return m_version; }
+  const ButtonState ButtonVersion() const { return button_version; }
+
+  // Matches the user's song to a recording of it
+  void SetMatch(bool match) { m_match = match; }
+  const ButtonState ButtonMatch() const { return button_match; }
+
   bool NeedsDuration() const {
     return m_visible && !m_dir && !m_duration_known;
   }
@@ -139,6 +148,10 @@ private:
   ButtonState button_play;
   ButtonState button_rename;
   bool m_rename = false;
+  ButtonState button_version;
+  int m_version = -1;
+  ButtonState button_match;
+  bool m_match = false;
   ButtonState button_outside;
   int m_color = TileIcons::NoColor;
   bool m_my_music = false;

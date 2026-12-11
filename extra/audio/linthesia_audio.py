@@ -4,6 +4,8 @@
                                    for what may be wrong
   linthesia-audio --cover AUDIO OUT.mid
                                    a piano cover of a song with any instruments
+  linthesia-audio --follow SONG.mid AUDIO OUT.mid
+                                   the song as it's played in a recording of it
   linthesia-audio --init           downloads what's missing
   linthesia-audio --check          whether all of it can be loaded
 
@@ -418,6 +420,48 @@ def transcribe(source, out, cover=False):
     say("progress 100")
 
 
+def load_audio(source):
+    import numpy as np
+    import soundfile
+
+    with soundfile.SoundFile(source) as f:
+        if f.frames > MAX_SECONDS * f.samplerate:
+            raise Unusable("longer than %d minutes" % (MAX_SECONDS // 60))
+        rate = f.samplerate
+        audio = f.read((MAX_SECONDS + 1) * rate, dtype="float32", always_2d=True)
+    if len(audio) < rate or float(np.abs(audio).max()) < 1e-4:
+        raise Unusable("too short, or silent")
+    return audio, rate
+
+
+def follow_recording(song, source, out):
+    """The song with the timing and loudness of the recording, and corrected notes"""
+    import torch
+
+    import linthesia_follow
+
+    with open(song, "rb") as f:
+        data = f.read()
+    try:
+        written = linthesia_follow.Song(data)
+    except (linthesia_follow.Unfit, IndexError, struct.error) as e:
+        raise Unusable("the song can't be read: %s" % e)
+    torch.set_num_threads(max(1, (os.cpu_count() or 2) - 1))
+    audio, rate = load_audio(source)
+    say("progress 1")
+    notes, _ = read_notes(audio, rate, lambda part: 1 + 97 * part)
+    heard = [linthesia_follow.Heard(n.start, n.end, n.pitch, n.velocity) for n in tidy(notes)]
+    try:
+        result, checks = linthesia_follow.follow(written, heard)
+    except linthesia_follow.Unfit as e:
+        raise Unusable(str(e))
+    with open(out, "wb") as f:
+        f.write(result)
+    for c in checks:
+        say("check " + c)
+    say("progress 100")
+
+
 def main():
     args = sys.argv[1:]
     try:
@@ -430,6 +474,9 @@ def main():
         elif len(args) == 3 and args[0] == "--cover" and not args[1].startswith("-"):
             follow_parent()
             transcribe(args[1], args[2], cover=True)
+        elif len(args) == 4 and args[0] == "--follow" and not args[1].startswith("-") and not args[2].startswith("-"):
+            follow_parent()
+            follow_recording(args[1], args[2], args[3])
         elif len(args) == 2 and not args[0].startswith("-"):
             follow_parent()
             transcribe(args[0], args[1])

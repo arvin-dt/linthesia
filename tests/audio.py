@@ -182,5 +182,91 @@ if cover:
 for n, want in ((0, b"\x00"), (127, b"\x7f"), (128, b"\x81\x00"), (16384, b"\x81\x80\x00")):
     check(a.number(n) == want, "number %d" % n)
 
+# ---- Following a recording ----
+
+import linthesia_follow as fo  # noqa: E402
+
+
+def score(chords, signatures=((0, 4, 2),), division=480):
+    """A song of chords of (beats, pitches, hand), a track for each hand, as sheet music makes it"""
+    first = [(0, 0, b"\xff\x51\x03" + (500000).to_bytes(3, "big"))]
+    for beat, top, bottom in signatures:
+        first.append((round(beat * division), 0, bytes([0xFF, 0x58, 4, top, bottom, 24, 8])))
+    tracks = [first, [(0, 0, b"\xff\x03\x0aRight Hand")], [(0, 0, b"\xff\x03\x09Left Hand")]]
+    for beat, pitches, left in chords:
+        on = round(beat * division)
+        for p in pitches:
+            tracks[2 if left else 1].append((on, 2, bytes([0x90, p, 64])))
+            tracks[2 if left else 1].append((on + division // 2 - 10, 1, bytes([0x80, p, 0])))
+    out = b""
+    for t in tracks:
+        data, at = b"", 0
+        for pulse, _, body in sorted(t):
+            data += a.number(pulse - at) + body
+            at = pulse
+        data += b"\x00\xff\x2f\x00"
+        out += b"MTrk" + struct.pack(">I", len(data)) + data
+    return b"MThd" + struct.pack(">IHHH", 6, 1, len(tracks), division) + out
+
+
+# Chords that come again and again, in the left hand, under a melody
+random.seed(5)
+written = []
+for i in range(64):
+    beat = 0.5 * i
+    written.append((beat, [52 + (i // 8) % 3, 55, 59], True))
+    if i % 2 == 0:
+        written.append((beat, [71 + (i // 2) % 5], False))
+song = fo.Song(score(written))
+check(len(song.notes) == 64 * 3 + 32 and song.division == 480, "the song is read")
+
+
+def played(beat):
+    # Slower than written, slowing down, with 3 seconds of nothing before it
+    return 3 + beat * 0.8 + 0.004 * beat * beat
+
+
+heard = []
+for beat, pitches, _ in written:
+    for p in pitches:
+        if random.random() < 0.03:
+            continue
+        t = played(beat) + random.gauss(0, 0.015)
+        heard.append(fo.Heard(t, t + 0.3, p, 30 + int(beat * 2)))
+# A misread: the song has a semitone too high where it's heard lower
+wrong = next(n for n in song.notes if n[3] == 480 * 10 and n[5] >= 71)
+wrong_track, wrong_on = wrong[0], wrong[1]
+song.tracks[wrong_track][wrong_on][2] = bytes([wrong[5] + 1, 64])
+song.tracks[wrong_track][wrong[2]][2] = bytes([wrong[5] + 1, 0])
+original_pitch = wrong[5]
+wrong[5] += 1
+
+data, said = fo.follow(song, heard)
+back = fo.Song(data)
+check(len(back.notes) == len(song.notes), "every note stays")
+check([len(t) for t in back.tracks] == [len(t) for t in song.tracks], "every track and event stays")
+check(any(e[1] == 0xFF and e[2][:1] == b"\x03" and b"Left Hand" in e[2] for e in back.tracks[2]), "names stay")
+check(all(n[3] == m[3] for n, m in zip(back.notes, sorted(song.notes, key=lambda n: (n[3], n[5])))), "bars and beats stay")
+start = back.seconds(back.notes[0][3])
+errors = [abs(back.seconds(n[3]) - start - (played(n[3] / 480) - played(0))) for n in back.notes]
+check(max(errors) < 0.1, "the timing is the recording's: %.3f" % max(errors))
+fixed = [n for n in back.notes if n[3] == 480 * 10 and n[5] >= 71]
+check([n[5] for n in fixed] == [original_pitch] and any("1 note was changed" in c for c in said), "a misread note is corrected")
+loud = {n[3]: n for n in back.notes}
+check(back.tracks[loud[480 * 30][0]][loud[480 * 30][1]][2][1] > back.tracks[loud[0][0]][loud[0][1]][2][1] + 40,
+      "the loudness is the recording's")
+
+# Not one of another song
+other = [fo.Heard(3 + 0.3 * i, 3.2 + 0.3 * i, 40 + (i * 7) % 30, 60) for i in range(150)]
+try:
+    fo.follow(song, other)
+    check(False, "another song is refused")
+except fo.Unfit:
+    pass
+
+# A bar of 9/8 among those of 4/4 is told
+odd = fo.Song(score(written, ((0, 4, 2), (8, 9, 3), (12.5, 4, 2))))
+check(any("9/8" in c for c in fo.follow(odd, heard)[1]), "an odd bar is told")
+
 print("All passed" if not fails else "%d failed" % fails)
 sys.exit(1 if fails else 0)

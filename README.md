@@ -76,6 +76,10 @@ Recordings can also be made in the game: *Record audio* in My Music records what
 
     $ make links            # yt-dlp (with uv) and ffmpeg (uses sudo): what's missing of them
 
+A song from sheet music can be matched to a recording of it, a file, one that's recorded, or a link: *Match*, below your songs in My Music, or drop one onto the window again and choose *Match a recording*. Its notes, hands and bars stay, the timing and how loud each note is come from the recording, and notes misread by a semitone or an octave are corrected to what's heard. Run `make audio` again for it.
+
+Any song can get a simpler version, with only the melody in the right hand and a bass note on the beats in the left: *Simpler* below hard songs, *Cover and simpler one* when a recording is read, or drop a song of My Music onto the window again. Others get *Fuller* instead: all of the song, with notes of its chords under the melody and above the bass, and if that isn't a level harder yet, long bass notes broken into eighths. (Not "easier" and "harder", which are how hard songs are.) The recording a song was made of is kept beside it, so a piano cover can be read again as a piano.
+
 Run `make audio` again after updating the source. Set `LINTHESIA_AUDIO` to the whole path of linthesia-audio if it's elsewhere, or to nothing to never use it. Help (the Audio tab) tells whether it was found.
 
 ## Credits

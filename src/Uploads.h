@@ -18,7 +18,7 @@ namespace Uploads {
   enum Status { Waiting, Working, Added, AlreadyThere, Check, Failed, Missing, Interrupted, Cancelled };
 
   // What it was made from. Only known of older entries by their name.
-  enum Origin { Unknown, Midi, Score, Photo, Piano, Cover };
+  enum Origin { Unknown, Midi, Score, Photo, Piano, Cover, Simpler, Matched, Fuller };
 
   struct Entry {
     std::string id, source, note;

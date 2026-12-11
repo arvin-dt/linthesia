@@ -173,17 +173,19 @@ void MissingPanel::Draw(Renderer &renderer, int width, int height) const {
 AudioPanel::Answer AudioPanel::Update(const MouseInfo &mouse, int width, int height) {
   m_piano = ButtonState(Left, 158, 190, 38);
   m_cover = ButtonState(Left, 258, 190, 38);
+  m_cover_easy = ButtonState(Left, 358, 190, 38);
   m_cancel = ButtonState(width - Left - 110, height - 60, 110, 34);
-  for (ButtonState *b : { &m_piano, &m_cover, &m_cancel })
+  for (ButtonState *b : { &m_piano, &m_cover, &m_cover_easy, &m_cancel })
     b->Update(mouse);
-  return m_piano.hit ? Piano : m_cover.hit ? Cover : m_cancel.hit ? Cancel : None;
+  return m_piano.hit ? Piano : m_cover.hit ? Cover : m_cover_easy.hit ? CoverEasy : m_cancel.hit ? Cancel : None;
 }
 
 MyMusic::Result AudioPanel::Answered(MyMusic::Result result, Answer answer) {
   vector<MyMusic::Score> kept;
   for (MyMusic::Score &s : result.scores)
     if (!s.audio || answer != Cancel) {
-      s.cover = s.audio && answer == Cover;
+      s.cover = s.audio && (answer == Cover || answer == CoverEasy);
+      s.easy = s.audio && answer == CoverEasy;
       kept.push_back(s);
     }
   result.scores = kept;
@@ -213,7 +215,67 @@ void AudioPanel::Draw(Renderer &renderer, int width, int) const {
   Layout::DrawTextButton(renderer, m_cover, "A song: piano cover");
   write("Makes a piano version, of any instruments and voices.", x, 260, 16, false);
   write("Takes two to four times as long. Not for commercial use.", x, 284, 15, true);
+  Layout::DrawTextButton(renderer, m_cover_easy, "Cover and simpler one");
+  write("Also a version with only the melody and a bass note on the beats.", x, 360, 16, false);
+  write("Any song can get a simpler version later too: Simpler, below hard ones.", x, 384, 15, true);
   Layout::DrawTextButton(renderer, m_cancel, "Not now");
+}
+
+// ---- Songs dropped again ----
+
+void SongPanel::Open(const vector<string> &dropped) {
+  songs = dropped;
+  m_recordings = 0;
+  for (const string &s : songs)
+    m_recordings += !MyMusic::RecordingPath(s).empty();
+}
+
+SongPanel::Answer SongPanel::Update(const MouseInfo &mouse, int width, int height) {
+  m_cancel = ButtonState(width - Left - 110, height - 60, 110, 34);
+  m_cancel.Update(mouse);
+  const bool program = !AudioScan::Program().empty();
+
+  if (m_matching) {
+    m_file = ButtonState(Left, 158, 190, 38);
+    m_record = ButtonState(Left, 228, 190, 38);
+    m_link = ButtonState(Left, 298, 190, 38);
+    m_kept = ButtonState(Left, 368, 190, 38);
+    for (ButtonState *b : { &m_file, &m_record, &m_link })
+      b->Update(mouse);
+    const bool kept = !MyMusic::RecordingPath(songs[0]).empty();
+    if (kept)
+      m_kept.Update(mouse);
+    return m_file.hit ? MatchFile : m_record.hit ? MatchRecord : m_link.hit ? MatchLink : kept && m_kept.hit ? MatchKept
+         : m_cancel.hit ? Cancel : None;
+  }
+
+  m_simpler = ButtonState(Left, 158, 190, 38);
+  m_fuller = ButtonState(Left, 228, 190, 38);
+  m_piano = ButtonState(Left, 298, 190, 38);
+  m_match = ButtonState(Left, 368, 190, 38);
+  m_simpler.Update(mouse);
+  m_fuller.Update(mouse);
+  const bool piano = m_recordings > 0 && program;
+  if (piano)
+    m_piano.Update(mouse);
+  if (program)
+    m_match.Update(mouse);
+  return m_simpler.hit ? Simpler : m_fuller.hit ? Fuller : piano && m_piano.hit ? Piano : program && m_match.hit ? Match : m_cancel.hit ? Cancel : None;
+}
+
+MyMusic::Result SongPanel::Recordings() const {
+  MyMusic::Result result;
+  for (const string &song : songs) {
+    MyMusic::Score s;
+    if (!MyMusic::RecordingOf(song, s))
+      continue;
+    // Read as a piano, by the name of the recording
+    s.name = MyMusic::NameOf(s.source);
+    s.folder = song.substr(0, song.find_last_of('/'));
+    if (none_of(result.scores.begin(), result.scores.end(), [&](const MyMusic::Score &o) { return o.source == s.source; }))
+      result.scores.push_back(s);
+  }
+  return result;
 }
 
 static void WriteAt(Renderer &renderer, int width, const string &text, int x, int y, int size, bool gray) {
@@ -221,6 +283,58 @@ static void WriteAt(Renderer &renderer, int width, const string &text, int x, in
   TextWriter w(x, y, renderer, false, size);
   if (gray) w << Text(fitted, Gray);
   else w << fitted;
+}
+
+void SongPanel::Draw(Renderer &renderer, int width, int) const {
+  const int x = Left + 210;
+  const bool program = !AudioScan::Program().empty();
+  if (m_matching) {
+    WriteAt(renderer, width, "Where is the recording of it?", Left, 84, 22, false);
+    WriteAt(renderer, width, MyMusic::NameOf(songs[0]) + ". Drop it onto the window, or:", Left, 118, 15, true);
+    Layout::DrawTextButton(renderer, m_file, "Choose a file");
+    WriteAt(renderer, width, "A recording of it: mp3, wav, flac or ogg.", x, 170, 16, false);
+    Layout::DrawTextButton(renderer, m_record, "Record it");
+    WriteAt(renderer, width, "What the computer plays, or a microphone, while it's played.", x, 240, 16, false);
+    Layout::DrawTextButton(renderer, m_link, "From a link");
+    WriteAt(renderer, width, "A page with it, such as a video of it being played.", x, 310, 16, false);
+    const string kept = MyMusic::RecordingPath(songs[0]);
+    Layout::DrawTextButton(renderer, m_kept, "Its recording", false, !kept.empty());
+    WriteAt(renderer, width, kept.empty() ? "None was kept beside it." : "The one beside it: " + kept.substr(kept.find_last_of('/') + 1),
+            x, 380, 16, kept.empty());
+    Layout::DrawTextButton(renderer, m_cancel, "Not now");
+    return;
+  }
+
+  string names;
+  for (size_t i = 0; i < songs.size() && i < 3; ++i)
+    names += (names.empty() ? "" : ", ") + MyMusic::NameOf(songs[i]);
+  WriteAt(renderer, width, songs.size() == 1 ? "It's in My Music already. What should be made of it?"
+                                            : STRING("These " << songs.size() << " are in My Music already. What should be made of them?"),
+          Left, 84, 22, false);
+  WriteAt(renderer, width, names + (songs.size() > 3 ? ", ..." : ""), Left, 118, 15, true);
+
+  Layout::DrawTextButton(renderer, m_simpler, "Simpler version");
+  WriteAt(renderer, width, "The melody in the right hand, a bass note on the beats in the left.", x, 160, 16, false);
+  WriteAt(renderer, width, "Made right away, beside it, as Simpler below hard songs does.", x, 184, 15, true);
+
+  Layout::DrawTextButton(renderer, m_fuller, "Fuller version");
+  WriteAt(renderer, width, "All of it, with chords under the melody and fuller bass notes.", x, 230, 16, false);
+  WriteAt(renderer, width, "Made right away, beside it, as Fuller below other songs does.", x, 254, 15, true);
+
+  Layout::DrawTextButton(renderer, m_piano, "Read as a piano", false, m_recordings > 0 && program);
+  WriteAt(renderer, width, "Reads its recording again with Transkun, as exactly as it's heard.", x, 300, 16, false);
+  const string why = m_recordings == 0 ? "Its recording wasn't kept: drop the recording itself, and choose Only a piano."
+                   : !program ? "linthesia-audio is needed. See Audio in Help."
+                   : m_recordings < static_cast<int>(songs.size()) ? STRING(m_recordings << " of them have their recording. Takes one to three times as long.")
+                   : "Takes one to three times as long as the recording.";
+  WriteAt(renderer, width, why, x, 324, 15, true);
+
+  Layout::DrawTextButton(renderer, m_match, "Match a recording", false, program);
+  WriteAt(renderer, width, "Its notes and bars, with the timing and loudness of someone playing it.", x, 370, 16, false);
+  WriteAt(renderer, width, program ? (songs.size() > 1 ? "Of the first one. Notes misread from sheet music are corrected to what's heard."
+                                                       : "Notes misread from sheet music are corrected to what's heard.")
+                                   : "linthesia-audio is needed. See Audio in Help.", x, 394, 15, true);
+  Layout::DrawTextButton(renderer, m_cancel, "Not now");
 }
 
 // ---- Recording ----

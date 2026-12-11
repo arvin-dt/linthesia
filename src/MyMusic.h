@@ -31,6 +31,8 @@ namespace MyMusic {
     std::string source, folder;
     bool photo = false, audio = false;
     bool cover = false;  // of a recording with any instruments, for the piano
+    bool easy = false;   // also a simpler version of what's made of a recording (see Versions)
+    std::string follow;  // a song that's made as it's played in the recording, instead
 
     // Of photos: those of the other pages, and what it's called then
     std::vector<std::string> pages;
@@ -64,6 +66,9 @@ namespace MyMusic {
     // What was added, or was there before
     std::vector<std::string> songs;
 
+    // Songs of My Music that were dropped again, to make something else of them
+    std::vector<std::string> again;
+
     // Left to be converted (see ScoreImport), into their folders
     std::vector<Score> scores;
 
@@ -89,6 +94,17 @@ namespace MyMusic {
   bool ReadPhoto(const std::string &path, std::string &data);
   // Only looks how it begins
   bool IsAudio(const std::string &path);
+
+  // A copy of the recording songs were made of is kept beside them, by their
+  // name without what's added to it: "Song.mp3" of "Song (piano cover).mid".
+  // Nothing is copied of one that's in My Music already.
+  void KeepRecording(const Score &recording, const std::string &song);
+  std::string RecordingName(const std::string &song_name);
+
+  // The recording of a song, empty if there's none. Whole paths.
+  std::string RecordingPath(const std::string &song);
+  // Ready to be read again. False if there's none.
+  bool RecordingOf(const std::string &song, Score &recording);
 
   // Photos called "name-1", "name-2" and so on are the pages of one song
   void JoinPages(std::vector<Score> &scores);

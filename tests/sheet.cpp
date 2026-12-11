@@ -7,6 +7,7 @@
 #include <csignal>
 #include "harness.h"
 #include "AudioSources.h"
+#include "Versions.h"
 #include "Notation.h"
 #include "FilePicker.h"
 #include "PhotoScan.h"
@@ -2291,7 +2292,7 @@ static string ReadAll(SongLibState *library) {
   return library->m_message;
 }
 
-static void TestSources() {
+static void TestEasyAndSources() {
   const string dir = TestDir() + "/sources", bin = dir + "/bin", program = dir + "/listen", music = MyMusic::Path();
   const string path = getenv("PATH");
   mkdir(dir.c_str(), 0755);
@@ -2302,6 +2303,159 @@ static void TestSources() {
   Start(new SongLibState(NewState()));
   SongLibState *library = Is<SongLibState>();
   library->OpenFolder(music);
+
+  // A cover and its simpler version, and the recording stays beside them
+  ofstream(dir + "/Duet.mp3") << "ID3" << string(100, 'x');
+  MyMusic::QueueDrop(dir + "/Duet.mp3");
+  Frame();
+  Frame();
+  REQUIRE(library->m_audio.IsOpen());
+  CHECK(library->m_audio.m_cover_easy.y + library->m_audio.m_cover_easy.h < library->m_audio.m_cancel.y);
+  Click(library->m_audio.m_cover_easy);
+  CHECK(ReadAll(library) == "Added 2 songs");
+  CHECK(Exists(music + "/Duet (piano cover).mid") && Exists(music + "/Duet (piano cover, simpler).mid"));
+  CHECK(Read(music + "/Duet.mp3") == Read(dir + "/Duet.mp3"));
+
+  // Dropped again: asked what to make of it
+  MyMusic::QueueDrop(music + "/Duet (piano cover).mid");
+  Frame();
+  Frame();
+  REQUIRE(library->m_songs.IsOpen() && library->m_songs.m_recordings == 1);
+  LeaveMouse();
+  Screenshot("song-again");
+  Click(library->m_songs.m_simpler);
+  CHECK(!library->m_songs.IsOpen() && library->m_message == "Already there: Duet (piano cover, simpler)");
+
+  // Read again as a piano, from the recording that was kept
+  const string heard = dir + "/heard";
+  Program(program, "echo \"$@\" >> '" + heard + "'\n" + works);
+  MyMusic::QueueDrop(music + "/Duet (piano cover).mid");
+  Frame();
+  Frame();
+  REQUIRE(library->m_songs.IsOpen());
+  Click(library->m_songs.m_piano);
+  CHECK(ReadAll(library) == "Added 1 song" && Exists(music + "/Duet.mid"));
+  CHECK(Lines(heard) == 1 && Read(heard).find("--cover") == string::npos);
+
+  // Without its recording it can't
+  ofstream(music + "/Lone (piano cover).mid") << Read(Song(Clementi));
+  MyMusic::QueueDrop(music + "/Lone (piano cover).mid");
+  Frame();
+  Frame();
+  REQUIRE(library->m_songs.IsOpen() && library->m_songs.m_recordings == 0);
+  Click(library->m_songs.m_piano);
+  CHECK(library->m_songs.IsOpen());
+  Press(KeyEscape);
+  CHECK(!library->m_songs.IsOpen() && Lines(heard) == 1);
+
+  // Simpler, below a hard song
+  string hard;
+  for (const char *name : { "Popular", "Game_Themes", "Keyboard_Classics", "Favorites" }) {
+    if (DIR *d = opendir(Song(name).c_str())) {
+      while (struct dirent *ent = readdir(d))
+        if (hard.empty() && MyMusic::IsMidiName(ent->d_name) &&
+            Playability::OfFile(Song(name) + "/" + ent->d_name).level >= Playability::Grade::Hard)
+          hard = Song(name) + "/" + ent->d_name;
+      closedir(d);
+    }
+  }
+  REQUIRE(!hard.empty());
+  ofstream(music + "/Hard.mid") << Read(hard);
+  // Only those that are shown are graded
+  const auto grade_all = [&]() {
+    vector<bool> shown;
+    for (auto &t : library->m_song_tiles) {
+      shown.push_back(t.IsVisible());
+      t.SetVisible(true);
+    }
+    for (size_t i = 0; i < 2 * library->m_song_tiles.size(); ++i)
+      library->LoadNextDuration();
+    for (size_t i = 0; i < shown.size(); ++i)
+      library->m_song_tiles[i].SetVisible(shown[i]);
+  };
+  library->UpdateSongTiles();
+  grade_all();
+  const auto shown_hard = [&]() {
+    for (auto &t : library->m_song_tiles)
+      if (t.GetPath() == music + "/Hard.mid")
+        return t.IsVisible();
+    return false;
+  };
+  for (int i = 0; i < 20 && !shown_hard(); ++i)
+    Press(KeyRight);
+  grade_all();
+  bool clicked = false;
+  for (auto &t : library->m_song_tiles)
+    if (t.GetPath() == music + "/Hard.mid") {
+      CHECK(t.m_version == Versions::Simpler);
+      if (!t.IsVisible())
+        break;
+      Click(t.GetX() + t.ButtonVersion().x + 5, t.GetY() + t.ButtonVersion().y + 5);
+      clicked = true;
+      // It changes the tiles
+      break;
+    }
+  if (!clicked)
+    library->MakeVersion(music + "/Hard.mid", Versions::Simpler);
+  for (int i = 0; i < 5; ++i)
+    Frame();
+  CHECK(Exists(music + "/Hard (simpler).mid"));
+  {
+    int easy = 0;
+    for (const Uploads::Entry &e : Uploads::List())
+      easy += e.origin == Uploads::Simpler && e.source == "Hard.mid";
+    CHECK(clicked && easy == 1);
+    // Again, it's only told
+    library->MakeVersion(music + "/Hard.mid", Versions::Simpler);
+    CHECK(library->m_message == "Already there: Hard (simpler)");
+    easy = 0;
+    for (const Uploads::Entry &e : Uploads::List())
+      easy += e.origin == Uploads::Simpler && e.source == "Hard.mid";
+    CHECK(easy == 1);
+  }
+  CHECK(Playability::OfFile(music + "/Hard (simpler).mid").level < Playability::OfFile(music + "/Hard.mid").level);
+  library->UpdateSongTiles();
+  grade_all();
+  for (auto &t : library->m_song_tiles)
+    if (t.GetPath() == music + "/Hard (simpler).mid" || t.GetPath() == music + "/Hard.mid")
+      CHECK(t.m_version < 0);
+  // Fuller, below one that isn't hard: more notes, a level harder, and none taken away
+  ofstream(music + "/Plain.mid") << Read(Song("Learning/2_-_Easy/America,_the_Beautiful.mid"));
+  library->UpdateSongTiles();
+  grade_all();
+  bool fuller = false;
+  for (auto &t : library->m_song_tiles)
+    if (t.GetPath() == music + "/Plain.mid")
+      fuller = t.m_version == Versions::Fuller;
+  CHECK(fuller);
+  library->MakeVersion(music + "/Plain.mid", Versions::Fuller);
+  CHECK(library->m_message == "Added Plain (fuller)");
+  {
+    const Midi plain = Midi::ReadFromFile(music + "/Plain.mid"), full = Midi::ReadFromFile(music + "/Plain (fuller).mid");
+    CHECK(full.Notes().size() > plain.Notes().size());
+    CHECK(Playability::OfFile(music + "/Plain (fuller).mid").level > Playability::OfFile(music + "/Plain.mid").level);
+    Uploads::Entry e;
+    CHECK(Uploads::Of(music + "/Plain (fuller).mid", e) && e.origin == Uploads::Fuller && Uploads::OriginText(e) == "Fuller version of a song");
+  }
+  library->UpdateSongTiles();
+  grade_all();
+  for (auto &t : library->m_song_tiles)
+    if (t.GetPath() == music + "/Plain.mid" || t.GetPath() == music + "/Plain (fuller).mid")
+      CHECK(t.m_version < 0);
+
+  // Turned to, to be seen
+  const auto shown = [&]() {
+    for (auto &t : library->m_song_tiles)
+      if (t.GetPath() == music + "/Hard.mid")
+        return t.IsVisible();
+    return false;
+  };
+  for (int i = 0; i < 20 && !shown(); ++i)
+    Press(KeyRight);
+  for (int i = 0; i < 100; ++i)
+    Frame();
+  LeaveMouse();
+  Screenshot("library-versions");
 
   // Recording: each program is tried, in its order, until one keeps going
   for (const char *tool : { "sh", "nice", "cp", "head", "sleep", "cat", "printf" })
@@ -2465,6 +2619,72 @@ static void TestSources() {
   CHECK(ReadAll(library) == "Added 1 song");
   CHECK(Exists(music + "/A Song.mid") && MyMusic::IsAudio(music + "/A Song.mp3"));
   CHECK(!Exists(STRING(music << "/.linthesia-link-" << getpid())));
+
+  // Matched to a recording: the one kept beside it, or one from a link
+  const string follows = dir + "/follows";
+  Program(program, "if [ \"$1\" = --follow ]; then echo \"$@\" >> '" + follows + "'\necho progress 50\n"
+                   "echo check 1 note was changed to what was heard\ncp \"$2\" \"$4\"\nexit 0\nfi\n" + works);
+  MyMusic::QueueDrop(music + "/Duet (piano cover).mid");
+  Frame();
+  Frame();
+  REQUIRE(library->m_songs.IsOpen());
+  Click(library->m_songs.m_match);
+  REQUIRE(library->m_songs.IsMatching() && library->m_match == music + "/Duet (piano cover).mid");
+  Frame();
+  LeaveMouse();
+  Screenshot("match-where");
+  for (const ButtonState *b : { &library->m_songs.m_file, &library->m_songs.m_record, &library->m_songs.m_link, &library->m_songs.m_kept })
+    CHECK(b->y + b->h < library->m_songs.m_cancel.y);
+  Click(library->m_songs.m_kept);
+  CHECK(!library->m_songs.IsOpen() && library->m_match.empty());
+  CHECK(ReadAll(library) == "Added 1 song. Check Duet (piano cover) (as played): 1 note was changed to what was heard");
+  CHECK(Read(music + "/Duet (piano cover) (as played).mid") == Read(music + "/Duet (piano cover).mid"));
+  CHECK(Read(follows).find("--follow " + music + "/Duet (piano cover).mid /proc/") == 0);
+  CHECK(MyMusic::RecordingPath(music + "/Duet (piano cover) (as played).mid") == music + "/Duet.mp3");
+  {
+    Uploads::Entry e;
+    CHECK(Uploads::Of(music + "/Duet (piano cover) (as played).mid", e) && e.origin == Uploads::Matched);
+  }
+
+  // Without a kept one, from a link. With the button beside it, not dropped again.
+  library->UpdateSongTiles();
+  bool has_match = false;
+  for (auto &t : library->m_song_tiles) {
+    const string name = MyMusic::NameOf(t.GetPath());
+    if (name == "Duet (piano cover) (as played)" || name == "Duet (piano cover, simpler)")
+      CHECK(!t.m_match);
+    if (t.GetPath() != music + "/Lone (piano cover).mid")
+      continue;
+    has_match = t.m_match;
+    for (int i = 0; i < 20 && !t.IsVisible(); ++i)
+      Press(KeyRight);
+  }
+  REQUIRE(has_match);
+  for (auto &t : library->m_song_tiles)
+    if (t.GetPath() == music + "/Lone (piano cover).mid") {
+      REQUIRE(t.IsVisible());
+      Frame();
+      LeaveMouse();
+      Screenshot("library-match");
+      Click(t.GetX() + t.ButtonMatch().x + 5, t.GetY() + t.ButtonMatch().y + 5);
+      break;
+    }
+  REQUIRE(library->m_songs.IsMatching() && library->m_match == music + "/Lone (piano cover).mid");
+  Frame();
+  Click(library->m_songs.m_kept);
+  CHECK(library->m_songs.IsMatching());
+  Click(library->m_songs.m_link);
+  REQUIRE(library->m_link.IsOpen());
+  Frame();
+  TextInput::Begin("https://example.com/played", 500, false);
+  Click(library->m_link.m_take);
+  for (int i = 0; i < 200 && (library->m_link.IsOpen() || !library->m_match.empty()); ++i) {
+    SDL_Delay(20);
+    Frame();
+  }
+  CHECK(!library->m_audio.IsOpen());
+  CHECK(ReadAll(library).find("Added 1 song") == 0 && Exists(music + "/Lone (piano cover) (as played).mid"));
+  CHECK(Lines(follows) == 2);
 
   setenv("PATH", path.c_str(), 1);
   setenv("LINTHESIA_AUDIO", "", 1);
@@ -2671,7 +2891,7 @@ int main(int argc, char **argv) {
   TestRemove();
   TestPicker();
   TestFolders();
-  TestSources();
+  TestEasyAndSources();
   TestMeasures();
   TestTimes();
   TestView();

@@ -37,8 +37,9 @@ namespace AudioScan {
 
   // Asks go_on often, with how far it is. Ends early if that's false.
   // A cover is made of songs with any instruments. Otherwise it's only a piano.
+  // With a song to follow, it's that song as it's played in the recording.
   Reading Read(const std::string &program, const std::string &audio, bool cover, const std::string &folder,
-               const std::function<bool(int percent)> &go_on);
+               const std::function<bool(int percent)> &go_on, const std::string &follow = "");
 };
 
 #endif // __AUDIO_SCAN_H

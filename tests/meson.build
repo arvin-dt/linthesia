@@ -27,7 +27,7 @@ game = static_library('game-for-tests', game_sources, config,
 # Tests look inside of the game. Not all of them use all of the harness.
 test_flags = test_args + ['-fno-access-control', '-Wno-unused-function', '-Wno-unused-variable']
 
-foreach name : ['tape', 'sections', 'library', 'freeplay', 'split', 'streak', 'help', 'sheet', 'alsa_metronome', 'alsa_input']
+foreach name : ['tape', 'versions', 'sections', 'library', 'freeplay', 'split', 'streak', 'help', 'sheet', 'alsa_metronome', 'alsa_input']
   program = executable('test-' + name, name + '.cpp', config,
                        cpp_args: test_flags,
                        dependencies: dependencies,
@@ -38,7 +38,7 @@ foreach name : ['tape', 'sections', 'library', 'freeplay', 'split', 'streak', 'h
   # These use real MIDI connections and real time, so nothing else should run
   if name.startswith('alsa')
     test(name, run, args: [schema, 'alsa', program], suite: 'alsa', is_parallel: false, timeout: 120)
-  elif name == 'tape'
+  elif name == 'tape' or name == 'versions'
     test(name, run, args: [schema, 'none', program], suite: 'game')
   else
     foreach size : [['800', '600'], ['1280', '720']]

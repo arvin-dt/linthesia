@@ -60,7 +60,7 @@ private:
 // Asks what recordings are of
 class AudioPanel {
 public:
-  enum Answer { None, Piano, Cover, Cancel };
+  enum Answer { None, Piano, Cover, CoverEasy, Cancel };
 
   void Open(const MyMusic::Result &result) { dropped = result; m_open = true; }
   bool IsOpen() const { return m_open; }
@@ -75,7 +75,36 @@ public:
 
 private:
   bool m_open = false;
-  ButtonState m_piano, m_cover, m_cancel;
+  ButtonState m_piano, m_cover, m_cover_easy, m_cancel;
+};
+
+// Asks what to make of songs of My Music that were dropped again
+class SongPanel {
+public:
+  // Then, to match one to a recording, where the recording is
+  enum Answer { None, Simpler, Fuller, Piano, Match, MatchFile, MatchRecord, MatchLink, MatchKept, Cancel };
+
+  void Open(const std::vector<std::string> &songs);
+  bool IsOpen() const { return !songs.empty(); }
+  void Close() { songs.clear(); m_matching = false; }
+
+  // Asks for the recording of the first one
+  void BeginMatching() { m_matching = true; }
+  bool IsMatching() const { return IsOpen() && m_matching; }
+
+  Answer Update(const MouseInfo &mouse, int width, int height);
+  void Draw(Renderer &renderer, int width, int height) const;
+
+  // The recordings of the songs, to be read as a piano. Those that have none are left out.
+  MyMusic::Result Recordings() const;
+
+  std::vector<std::string> songs;
+
+private:
+  int m_recordings = 0;
+  bool m_matching = false;
+  ButtonState m_simpler, m_fuller, m_piano, m_match, m_cancel;
+  ButtonState m_file, m_record, m_link, m_kept;
 };
 
 // Records what the computer plays, or a microphone, into My Music

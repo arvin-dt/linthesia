@@ -24,7 +24,12 @@ namespace TextInput {
   void Begin(const std::string &text, size_t max_length = ProfileLength, bool selected = false);
   const std::string &Text();
   bool IsSelected();
+  bool IsActive();
   void End();
+
+  // Up, Down, Page Up and Page Down then go to the game, to choose among what's found.
+  // Until the next Begin.
+  void PassNavigation();
 
   // Returns true if the event was used up
   bool HandleEvent(const SDL_Event &event);

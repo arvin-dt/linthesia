@@ -6,6 +6,7 @@
 #include "ProgressState.h"
 #include "SongPaths.h"
 #include "FileSelector.h"
+#include "LibrarySearch.h"
 
 #include <dirent.h>
 
@@ -351,6 +352,151 @@ static void TestKeys() {
   REQUIRE(Is<SongLibState>());
 }
 
+// Songs in a folder and those in it, as the test sees them
+static int CountMidi(const string &dir) {
+  int count = 0;
+  if (DIR *d = opendir(dir.c_str())) {
+    while (struct dirent *ent = readdir(d)) {
+      const string name = ent->d_name;
+      if (name[0] == '.')
+        continue;
+      if (MyMusic::IsDirectory(dir + "/" + name))
+        count += CountMidi(dir + "/" + name);
+      else if (MyMusic::IsMidiName(name))
+        ++count;
+    }
+    closedir(d);
+  }
+  return count;
+}
+
+// Folders tell how many songs there are in them, below their names
+static void TestCounts() {
+  Press(KeyHome);
+  SongLibState *library = Is<SongLibState>();
+  REQUIRE(library && library->IsHome());
+  // Only those that are seen are counted
+  for (size_t i = 0; i < library->m_song_tiles.size(); ++i)
+    if (library->m_song_tiles[i].GetPath() == Song("Keyboard_Classics")) {
+      library->m_current_page = static_cast<int>(i) / library->m_tiles_per_page;
+      library->UpdateSongTilesPage();
+    }
+  for (size_t i = 0; i < library->m_song_tiles.size(); ++i)
+    Frame();
+
+  bool classics = false;
+  for (const SongTile &t : library->m_song_tiles) {
+    CHECK(!t.NeedsCount());
+    if (t.GetPath() == Song("Keyboard_Classics")) {
+      classics = true;
+      CHECK(CountMidi(Song("Keyboard_Classics")) > 1);
+      CHECK(t.m_grade == LibrarySearch::CountText(CountMidi(Song("Keyboard_Classics"))));
+    }
+    // Others have no count
+    if (t.GetAction() != SongTile::OpensFile)
+      CHECK(t.m_grade.empty() || t.GetAction() == SongTile::Search);
+  }
+  CHECK(classics);
+  library->m_current_page = 0;
+  library->UpdateSongTilesPage();
+  CHECK(LibrarySearch::CountText(0) == "No songs" && LibrarySearch::CountText(1) == "1 song" &&
+        LibrarySearch::CountText(2) == "2 songs");
+  Screenshot("library-counts");
+}
+
+static void Type(const string &text) {
+  SDL_Event e;
+  memset(&e, 0, sizeof(e));
+  e.type = SDL_TEXTINPUT;
+  strncpy(e.text.text, text.c_str(), sizeof(e.text.text) - 1);
+  CHECK(TextInput::HandleEvent(e));
+  Frame();
+}
+
+static void Backspace(int times) {
+  for (int i = 0; i < times; ++i) {
+    SDL_Event e;
+    memset(&e, 0, sizeof(e));
+    e.type = SDL_KEYDOWN;
+    e.key.keysym.sym = SDLK_BACKSPACE;
+    CHECK(TextInput::HandleEvent(e));
+  }
+  Frame();
+}
+
+// Words typed find songs of every folder. A song opened from it leads back to it.
+static void TestSearch() {
+  Press(KeyHome);
+  SongLibState *library = Is<SongLibState>();
+  REQUIRE(library && library->IsHome());
+  // With a song, a narrow window leaves it for the song
+  CHECK(library->m_search_shown || (library->m_state.midi && library->m_song_button.x == Layout::BottomLeft(4, 0).x));
+  if (library->m_search_shown)
+    Click(library->m_search_button);
+  else
+    library->OpenTile(1, false);
+  REQUIRE(library->m_searching && TextInput::IsActive());
+  CHECK(library->m_song_tiles.empty());
+
+  // Of the name and the folder, in any order and either case
+  Type("CLASSICS clementi");
+  REQUIRE(!library->m_song_tiles.empty());
+  bool found = false;
+  for (const SongTile &t : library->m_song_tiles) {
+    CHECK(t.GetPath().find("Clementi") != string::npos);
+    CHECK(t.m_where == "Keyboard_Classics");
+    found = found || t.GetPath() == Song(Clementi);
+  }
+  CHECK(found);
+  LeaveMouse();
+  Frame();
+  Screenshot("search");
+
+  Type(" nothing-is-called-this");
+  CHECK(library->m_song_tiles.empty());
+  Backspace(23);
+  CHECK(library->m_query == "CLASSICS clementi" && !library->m_song_tiles.empty());
+
+  // Up and Down choose among them, and the letters don't turn pages
+  Press(KeyDown);
+  CHECK(library->m_focus == 0);
+  if (library->m_song_tiles.size() > 1) {
+    Press(KeyDown);
+    CHECK(library->m_focus == 1);
+    Press(KeyUp);
+  }
+  Press(KeyEnter);
+  REQUIRE(Is<TitleState>());
+  Click(Is<TitleState>()->m_back_button);
+
+  library = Is<SongLibState>();
+  REQUIRE(library);
+  CHECK(library->m_searching && library->m_query == "CLASSICS clementi" && !library->m_song_tiles.empty());
+  CHECK(TextInput::IsActive());
+
+  // Escape leaves it, onto Search
+  Press(KeyEscape);
+  CHECK(!library->m_searching && !TextInput::IsActive() && library->IsHome());
+  CHECK(library->m_focus >= 0 && library->m_song_tiles[library->m_focus].GetAction() == SongTile::Search);
+  library->m_focus = -1;
+
+  // So does Ctrl+F, and Escape leaves it again
+  Press(KeySearch);
+  CHECK(library->m_searching && TextInput::IsActive());
+  Press(KeyEscape);
+  CHECK(!library->m_searching && library->IsHome());
+  library->m_focus = -1;
+
+  // The tile opens it too, and Back leaves it
+  for (size_t i = 0; i < library->m_song_tiles.size(); ++i)
+    if (library->m_song_tiles[i].GetAction() == SongTile::Search)
+      Click(library->m_song_tiles[i].GetX() + 150, library->m_song_tiles[i].GetY() + 40);
+  CHECK(library->m_searching);
+  Click(library->m_path_up_button);
+  CHECK(!library->m_searching && library->IsHome() && !TextInput::IsActive());
+  LeaveMouse();
+}
+
 // Progress, at the bottom of the library, plays what was played
 static void TestProgress() {
   OpenClassics();
@@ -571,6 +717,8 @@ int main(int argc, char **argv) {
   TestScreens(chosen);
   TestHome();
   TestKeys();
+  TestCounts();
+  TestSearch();
   TestProgress();
   TestSpeed();
   TestPianos();

@@ -113,6 +113,8 @@ static const vector<HelpTopic> &Topics() {
       { "My Music", "Add music, its first tile, opens a window to choose files. Or drop files or folders onto the game. With MuseScore 4 "
                    "also scores: MusicXML (musicxml, mxl, xml) and its own (mscz, mscx). They become songs, with a track for each staff. And photos of sheet music: see Photos. "
                    "Record audio and Add from a link make recordings, which become songs: see Audio." },
+      { "Search", "Beside Free Play, at the bottom, or Ctrl+F: type words of a song's name or of its folders, in any order, to find it in the whole library and My Music. "
+                  "Down chooses among the songs, and Enter opens one. Back, or Escape, leaves it. A song you open from it leads back to it." },
       { "Again", "A song of My Music dropped onto the game again is asked about: a simpler or fuller version of it, its recording read as a piano, "
                  "or matched to a recording: see Match in Audio." },
       { "Uploads", "In My Music: what was added and when, how it went, and what to check. Open goes to the song, and Folder to "
@@ -248,6 +250,7 @@ static const vector<HelpTopic> &Topics() {
                "In Free Play it first stops, then deselects. Only the Exit button leaves the game." },
       { "Home", "Song library." },
       { "F11", "Full screen." },
+      { "Ctrl+F", "Search the library, from it." },
       { "Ctrl+Q", "Quit, from anywhere. A song being played is saved, as when the window is closed." } } }
   };
   return topics;

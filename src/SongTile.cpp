@@ -82,9 +82,10 @@ void SongTile::Draw(Renderer &renderer, bool sample_playing, bool chosen) const 
   TileIcons::DrawName(renderer, 72, 40, right - 72 - (m_dir ? 0 : DurationWidth), m_name);
   TileIcons::DrawTextRight(renderer, right, 40, m_duration);
 
-  if (!m_grade.empty()) {
+  const string below = m_where.empty() ? m_grade : m_grade.empty() ? m_where : m_where + "  -  " + m_grade;
+  if (!below.empty()) {
     int size = 14;
-    const string grade = Layout::Fit(m_grade, (m_match ? button_match.x : m_version >= 0 ? button_version.x : m_rename ? button_rename.x : SongTileWidth - 18) - 72 - 10, size, 10);
+    const string grade = Layout::Fit(below, (m_match ? button_match.x : m_version >= 0 ? button_version.x : m_rename ? button_rename.x : SongTileWidth - 18) - 72 - 10, size, 10);
     TextWriter writer(72, 55, renderer, false, size);
     writer << Text(grade, Gray);
   }

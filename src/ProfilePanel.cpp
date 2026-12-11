@@ -21,6 +21,7 @@ namespace TextInput {
   static size_t max_length = ProfileLength;
   static bool active = false;
   static bool selected = false;
+  static bool pass_navigation = false;
   static string text;
 
   static bool IsContinuation(char c) {
@@ -45,11 +46,14 @@ namespace TextInput {
 
   const string &Text() { return text; }
   bool IsSelected() { return selected; }
+  bool IsActive() { return active; }
+  void PassNavigation() { pass_navigation = true; }
 
   void Begin(const string &initial, size_t length, bool select) {
     active = true;
     max_length = length;
     selected = select;
+    pass_navigation = false;
     text = initial;
     SDL_StartTextInput();
   }
@@ -89,6 +93,8 @@ namespace TextInput {
 
     const SDL_Keycode key = event.key.keysym.sym;
     if (key == SDLK_RETURN || key == SDLK_ESCAPE)
+      return false;
+    if (pass_navigation && (key == SDLK_UP || key == SDLK_DOWN || key == SDLK_PAGEUP || key == SDLK_PAGEDOWN))
       return false;
 
     // What was copied, as far as it's text that can be typed

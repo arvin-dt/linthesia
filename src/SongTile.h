@@ -47,7 +47,7 @@ public:
   }
 
   // Those that aren't files
-  enum Action { OpensFile, FreePlay, AddMusic, ShowUploads, RecordAudio, AddLink };
+  enum Action { OpensFile, FreePlay, AddMusic, ShowUploads, RecordAudio, AddLink, Search };
   void SetAction(Action action) { m_action = action; }
   Action GetAction() const { return m_action; }
 
@@ -73,6 +73,9 @@ public:
 
   // How hard it is, or that there's no piano in it
   void SetGrade(const string &grade) { m_grade = grade; }
+
+  // The folder it's in, before that, when it's found among songs of other folders
+  void SetWhere(const string &where) { m_where = where; }
 
   // Makes another version: simpler of hard songs, fuller of others (see Versions). Below 0 for none.
   void SetVersion(int kind) { m_version = kind; }
@@ -146,6 +149,7 @@ private:
   string m_name;
   string m_duration;
   string m_grade;
+  string m_where;
   bool m_duration_known = false;
   bool m_count_known = false;
   string m_current_path;

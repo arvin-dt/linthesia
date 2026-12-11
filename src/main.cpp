@@ -331,6 +331,13 @@ bool DrawingArea::on_key_press(SDL_KeyboardEvent& event) {
     return true;
   }
 
+  // Search in the library, before F can be a note
+  if (event.keysym.sym == SDLK_f && (event.keysym.mod & KMOD_CTRL)) {
+    if (!event.repeat)
+      state_manager->KeyPress(KeySearch);
+    return true;
+  }
+
   // With another input, or with Ctrl, they aren't needed as notes
   const SDL_Scancode code = event.keysym.scancode;
   if ((code == SDL_SCANCODE_MINUS || code == SDL_SCANCODE_EQUALS) &&

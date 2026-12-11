@@ -10,8 +10,26 @@
 #include <string>
 #include <vector>
 
-// Songs anywhere in the library
+// Songs anywhere in the library, found by words of their names or folders
 namespace LibrarySearch {
+
+  struct Song {
+    std::string path;
+    std::string name;   // as shown
+    std::string where;  // its folder, as shown
+    std::string words;  // folder and name, folded for comparing
+  };
+
+  struct Root {
+    std::string path;
+    std::string title;  // empty for the library itself
+  };
+
+  // Every song under the roots, sorted by name. What is made from songs isn't songs.
+  std::vector<Song> AllSongs(const std::vector<Root> &roots, const std::string &skip);
+
+  // Those that have every word of the query, in any order. All of them for no words.
+  std::vector<const Song *> Find(const std::vector<Song> &songs, const std::string &query);
 
   // In the folder and those in it
   int CountSongs(const std::string &folder, const std::string &skip);

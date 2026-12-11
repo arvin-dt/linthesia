@@ -15,6 +15,7 @@
 #include "CompatibleSystem.h"
 #include "FileSelector.h"
 #include "LibraryPanels.h"
+#include "LibrarySearch.h"
 #include "MenuLayout.h"
 #include <sqlite3.h>
 
@@ -48,7 +49,7 @@ protected:
     virtual void Update();
     virtual void Resize();
     virtual void Draw(Renderer &renderer) const;
-    virtual void Finish() { StopSample(); m_rename.Close(); m_record.Close(); m_link.Close(); }
+    virtual void Finish();
 
 private:
 
@@ -77,6 +78,20 @@ private:
     int ContentRight();
 
     void GoHome();
+
+    // Songs of the whole library, by words typed in the header. Back leaves it.
+    void StartSearch(const std::string &query);
+    void EndSearch();
+    void UpdateSearchTiles();
+    // Typing is only for the search while nothing covers the library
+    void SyncTyping();
+    bool m_searching = false;
+    bool m_typing = false;
+    std::string m_query;
+    std::vector<LibrarySearch::Song> m_all_songs;
+    // To find it again, after a song that was found
+    static bool s_searching;
+    static std::string s_query;
     void OpenFolder(const std::string &path);
     void ImportDrops();
     void AddMusic();
@@ -130,6 +145,8 @@ private:
     ButtonState m_song_button;
     ButtonState m_path_up_button;
     ButtonState m_progress_button;
+    ButtonState m_search_button;
+    bool m_search_shown = true;
     bool m_page_arrows = false;  // Previous and Next, if there's little room
     ButtonState m_help_button;
     ButtonState m_next_page_button;

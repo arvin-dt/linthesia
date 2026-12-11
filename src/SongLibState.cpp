@@ -18,6 +18,7 @@
 #include "MyMusic.h"
 #include "VolumeSlider.h"
 #include "LibrarySearch.h"
+#include "ProfilePanel.h"
 
 #include <algorithm>
 #include <map>
@@ -62,7 +63,10 @@ void SongLibState::Init() {
 
     m_current_page = 0;
 
-    UpdateSongTiles();
+    if (!m_home && s_searching)
+        StartSearch(s_query);
+    else
+        UpdateSongTiles();
 
     m_profile.SetCompact();
 
@@ -101,10 +105,13 @@ static bool IsInside(const string &path, const string &folder) {
 }
 
 bool SongLibState::IsHome() const {
-    return m_current_path == m_base_path;
+    return !m_searching && m_current_path == m_base_path;
 }
 
 string SongLibState::PathTitle() const {
+    if (m_searching)
+        return "Search: " + m_query + (m_typing ? "_" : "");
+
     if (IsHome())
         return "";
 
@@ -162,6 +169,12 @@ void SongLibState::UpdateSongTiles() {
     
     m_song_tiles.clear();
 
+    if (m_searching) {
+        UpdateSearchTiles();
+        Resize();
+        return;
+    }
+
     Tga *graphics = GetTexture(EmptyBox);
 
     // A folder that can't be read is just empty
@@ -211,11 +224,14 @@ void SongLibState::UpdateSongTiles() {
         m_song_tiles[0].SetMyMusic();
     }
 
-    // Not a file, so it has no path
+    // Not files, so they have no path
     if (IsHome())
     {
-        m_song_tiles.insert(m_song_tiles.begin(), SongTile(0, 0, "", "Free Play", true, graphics));
-        m_song_tiles[0].SetAction(SongTile::FreePlay);
+        SongTile free_play(0, 0, "", "Free Play", true, graphics), search(0, 0, "", "Search", true, graphics);
+        free_play.SetAction(SongTile::FreePlay);
+        search.SetAction(SongTile::Search);
+        search.SetGrade("In every folder");
+        m_song_tiles.insert(m_song_tiles.begin(), { free_play, search });
     }
 
     if (m_current_path == m_my_music) {
@@ -230,6 +246,68 @@ void SongLibState::UpdateSongTiles() {
 
     //Assign coordinates for the first time
     Resize();
+}
+
+bool SongLibState::s_searching = false;
+string SongLibState::s_query;
+
+void SongLibState::StartSearch(const string &query) {
+    StopSample();
+    m_message = "";
+    m_searching = true;
+    m_query = query;
+    m_focus = -1;
+    m_current_page = 0;
+
+    vector<LibrarySearch::Root> roots(1, LibrarySearch::Root{ m_base_path, "" });
+    if (!m_my_music.empty())
+        roots.push_back(LibrarySearch::Root{ m_my_music, "My Music" });
+    m_all_songs = LibrarySearch::AllSongs(roots, m_my_music + "/Sheet Music");
+
+    SyncTyping();
+    UpdateSongTiles();
+}
+
+void SongLibState::EndSearch() {
+    m_searching = false;
+    m_query = "";
+    m_all_songs.clear();
+    SyncTyping();
+}
+
+void SongLibState::UpdateSearchTiles() {
+    if (m_query.find_first_not_of(' ') == string::npos)
+        return;
+
+    Tga *graphics = GetTexture(EmptyBox);
+    for (const LibrarySearch::Song *song : LibrarySearch::Find(m_all_songs, m_query)) {
+        m_song_tiles.push_back(SongTile(0, 0, song->path, song->name, false, graphics));
+        m_song_tiles.back().SetWhere(song->where);
+    }
+}
+
+void SongLibState::SyncTyping() {
+    const bool wanted = m_searching && !AnyPanelOpen() && !m_profile.IsOpen() && !m_appearance.IsOpen();
+    if (wanted && !m_typing) {
+        TextInput::Begin(m_query, 60);
+        TextInput::PassNavigation();
+        m_typing = true;
+    }
+    else if (!wanted && m_typing) {
+        TextInput::End();
+        m_typing = false;
+    }
+}
+
+void SongLibState::Finish() {
+    StopSample();
+    m_rename.Close();
+    m_record.Close();
+    m_link.Close();
+    s_searching = m_searching;
+    s_query = m_query;
+    m_searching = false;
+    SyncTyping();
 }
 
 void SongLibState::Resize() {
@@ -247,18 +325,26 @@ void SongLibState::PlaceControls() {
     m_exit_button = Layout::BottomLeft(1, height);
     m_help_button = Layout::BottomLeft(2, height);
     m_progress_button = Layout::BottomLeft(3, height);
-    m_song_button = Layout::BottomLeft(4, height);
+    m_search_button = Layout::BottomLeft(4, height);
+    m_song_button = Layout::BottomLeft(5, height);
 
     m_next_page_button = Layout::BottomRight(0, width, height);
     m_prev_page_button = Layout::BottomRight(1, width, height);
 
     // Only arrows, if the words don't fit beside the others
-    const ButtonState &last = m_state.midi ? m_song_button : m_progress_button;
+    const ButtonState &last = m_state.midi ? m_song_button : m_search_button;
     m_page_arrows = last.x + last.w + 12 > m_prev_page_button.x;
     if (m_page_arrows) {
         m_next_page_button.w = m_prev_page_button.w = Layout::HomeButtonWidth;
         m_next_page_button.x = width - Layout::ScreenMarginX - Layout::HomeButtonWidth;
         m_prev_page_button.x = m_next_page_button.x - Layout::BottomButtonGap - Layout::HomeButtonWidth;
+    }
+
+    // Search is also a tile at home, so it gives way to the song if even the arrows don't fit
+    m_search_shown = !m_state.midi || last.x + last.w + 12 <= m_prev_page_button.x;
+    if (!m_search_shown) {
+        m_song_button = m_search_button;
+        m_search_button = ButtonState();
     }
 
     m_appearance.Resize(GetStateWidth(), GetStateHeight());
@@ -427,6 +513,14 @@ void SongLibState::StopSample() {
 }
 
 void SongLibState::Update() {
+    SyncTyping();
+    if (m_typing && TextInput::Text() != m_query) {
+        m_query = TextInput::Text();
+        m_focus = -1;
+        m_current_page = 0;
+        UpdateSongTiles();
+    }
+
     if (MyMusic::HasDrops() && !m_record.IsOpen() && !m_link.IsOpen()) {
         m_profile.Close();
         m_appearance.Close();
@@ -505,7 +599,15 @@ void SongLibState::Update() {
     m_exit_button.Update(mouse);
     m_song_button.Update(mouse);
     m_progress_button.Update(mouse);
+    if (m_search_shown)
+        m_search_button.Update(mouse);
     m_help_button.Update(mouse);
+
+    if ((IsKeyPressed(KeySearch) || (m_search_shown && m_search_button.hit)) && !m_searching) {
+        m_skip_next_mouse_up = m_search_button.hit;
+        StartSearch("");
+        return;
+    }
 
     if (m_help_button.hit) {
         ChangeState(new HelpState(m_state));
@@ -547,10 +649,12 @@ void SongLibState::Update() {
     if (m_focus >= static_cast<int>(m_song_tiles.size()))
         m_focus = -1;
     const bool focused = m_focus >= 0;
-    if (IsKeyPressed(KeyDown))
-        MoveFocus(focused ? m_columns : 0);
+    // Left and Right are for the words, while searching
+    const int row = m_searching ? 1 : m_columns;
+    if (IsKeyPressed(KeyDown) || (m_searching && !focused && IsKeyPressed(KeyEnter)))
+        MoveFocus(focused ? row : 0);
     else if (IsKeyPressed(KeyUp))
-        MoveFocus(focused ? -m_columns : 0);
+        MoveFocus(focused ? -row : 0);
     else if (focused && IsKeyPressed(KeyRight))
         MoveFocus(1);
     else if (focused && IsKeyPressed(KeyLeft))
@@ -593,6 +697,20 @@ void SongLibState::Update() {
     if (path_title.length() > 0) {
         m_path_up_button.Update(mouse);
 
+        if (m_searching && (IsKeyPressed(KeyEscape) || m_path_up_button.hit)) {
+            m_skip_next_mouse_up = true;
+            m_current_page = 0;
+            EndSearch();
+            OpenFolder(m_current_path);
+            // On Search, if it was by the keys
+            for (size_t i = 0; (focused || !m_path_up_button.hit) && i < m_song_tiles.size(); ++i)
+                if (m_song_tiles[i].GetAction() == SongTile::Search) {
+                    m_focus = static_cast<int>(i);
+                    m_current_page = m_focus / m_tiles_per_page;
+                    UpdateSongTilesPage();
+                }
+            return;
+        }
         if (IsKeyPressed(KeyEscape) || m_path_up_button.hit) {
             m_skip_next_mouse_up = true;
             m_current_page = 0;
@@ -694,6 +812,10 @@ bool SongLibState::OpenTile(size_t i, bool by_key) {
     case SongTile::ShowUploads:
         ChangeState(new UploadsState(m_state));
         return true;
+    case SongTile::Search:
+        m_skip_next_mouse_up = !by_key;
+        StartSearch("");
+        return true;
     default:
         break;
     }
@@ -734,6 +856,8 @@ void SongLibState::MoveFocus(int by) {
 }
 
 void SongLibState::OpenFolder(const string &path) {
+    if (m_searching)
+        EndSearch();
     m_message = "";
     m_focus = -1;
     m_current_page = 0;
@@ -1158,6 +1282,8 @@ void SongLibState::Draw(Renderer &renderer) const {
     Layout::DrawTextButton(renderer, m_exit_button, "Exit");
     Layout::DrawTextButton(renderer, m_progress_button, "Progress");
     Layout::DrawTextButton(renderer, m_help_button, "Help");
+    if (m_search_shown)
+        Layout::DrawTextButton(renderer, m_search_button, "Search", m_searching);
     if (m_state.midi)
         Layout::DrawTextButton(renderer, m_song_button, "Current Song");
 
@@ -1178,7 +1304,7 @@ void SongLibState::Draw(Renderer &renderer) const {
     }
 
     // Between the buttons, however many there are
-    const int message_left = (m_state.midi ? m_song_button : m_progress_button).x + Layout::BottomButtonWidth + 12;
+    const int message_left = (m_state.midi ? m_song_button : m_search_shown ? m_search_button : m_progress_button).x + Layout::BottomButtonWidth + 12;
     const int message_right = m_prev_page_button.x - 12;
     int message_size = 14;
     while (message_size > 9 && TextWriter::Width(m_message, message_size) > message_right - message_left)
@@ -1191,11 +1317,13 @@ void SongLibState::Draw(Renderer &renderer) const {
     message << m_message;
 
     const bool mine = IsInside(m_current_path, m_my_music);
-    if (m_song_tiles.size() <= (m_current_path == m_my_music ? 2u : 0u)) {
+    if (m_song_tiles.size() <= (m_current_path == m_my_music && !m_searching ? 2u : 0u)) {
         TextWriter empty(GetStateWidth() / 2, GetStateHeight() / 2 - 20, renderer, true, Layout::ButtonFontSize);
-        empty << (mine ? "Drop MIDI files, scores or folders onto this window to add them." : "There are no songs here.");
+        empty << (m_searching ? (m_query.find_first_not_of(' ') == string::npos ? "Type words of a song's name, or of its folders."
+                                                                                : "No song has all of those words.")
+                  : mine ? "Drop MIDI files, scores or folders onto this window to add them." : "There are no songs here.");
 
-        if (mine) {
+        if (mine && !m_searching) {
             TextWriter where(GetStateWidth() / 2, GetStateHeight() / 2 + 10, renderer, true, 14);
             where << Text("Or copy them to " + m_my_music, Gray);
         }

@@ -193,7 +193,10 @@ static const vector<HelpTopic> &Topics() {
                   "after it ends, or when you stop it, and the silence before and after it is cut. Then it's read like a dropped recording." },
       { "Links", "Add from a link, in My Music: the link of a page with a song (Ctrl+V pastes it). Its sound is taken with yt-dlp and ffmpeg, "
                  "and then read like a dropped recording. Install them in the folder of the source: make links. Only take what you may download." },
-      { "Hands", "Each gets a track. They're guessed from the notes, so some are in the wrong hand, mostly where the hands meet or cross." },
+      { "Hands", "Each gets a track. They're guessed from the notes and the keys held down, and a broken chord under a melody is the left hand's, "
+                 "also where it begins alone. Some are still in the wrong hand, mostly where the hands meet or cross." },
+      { "Short notes", "Very short notes much quieter than those around them, which a string ringing along makes, are left out. "
+                       "Quick notes of a fast melody or a flourish stay." },
       { "Beats", "The bars and the sheet music follow the beats that were heard. If they were played freely, these may be wrong, "
                  "though the notes fall as they were played. Uploads tells if something seems wrong." },
       { "Other place", "Start the game with LINTHESIA_AUDIO set to the whole path of linthesia-audio, or to nothing to never use it." } } },

@@ -37,6 +37,9 @@ COVER_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "linthesia
 # Notes that had to be lengthened. Many of them are usual where other instruments play.
 MAX_SHORT = 0.2
 MIN_LENGTH = 0.06
+# Very short notes that are much quieter than those around them weren't played
+GHOST_LENGTH = 0.1
+GHOST_QUIET = 0.3
 
 Note = collections.namedtuple("Note", "start end pitch velocity")
 
@@ -134,10 +137,23 @@ class Grid:
 
 # ---- Hands ----
 
+def held_before(notes, order, t):
+    """Keys still down at a time, that were struck before it"""
+    held = []
+    for j in order:
+        if notes[j].start >= t - 0.04:
+            break
+        if notes[j].end > t + 0.05:
+            held.append(notes[j].pitch)
+    return held
+
+
 def split_hands(notes):
-    """Which notes the left hand plays: below a split that moves as the hands do."""
+    """Which notes the left hand plays: below a split that moves as the hands do.
+    A hand reaches as far as the keys it holds down too, not only those it strikes."""
+    order = sorted(range(len(notes)), key=lambda i: notes[i].start)
     chords = []
-    for i in sorted(range(len(notes)), key=lambda i: notes[i].start):
+    for i in order:
         if chords and notes[i].start - notes[chords[-1][0]].start < 0.04:
             chords[-1].append(i)
         else:
@@ -146,9 +162,9 @@ def split_hands(notes):
     places = range(43, 80)
     costs = [abs(p - 60) * 0.05 for p in places]
     came = []
-    center = {True: 48.0, False: 72.0}
     for c in chords:
         pitches = sorted(notes[i].pitch for i in c)
+        held = held_before(notes, order, notes[c[0]].start)
         # The way here. It may move by any distance, but that has a price.
         n = len(costs)
         best, origin = costs[:], list(range(n))
@@ -162,13 +178,17 @@ def split_hands(notes):
 
         costs = []
         for k, p in enumerate(places):
-            left = [x for x in pitches if x < p]
-            right = [x for x in pitches if x >= p]
             cost = best[k] + 0.02 * abs(p - 60)
-            for hand in (left, right):
-                if hand:
-                    # Farther than a hand reaches, or more than five keys
-                    cost += max(0, hand[-1] - hand[0] - 12) * 0.8 + max(0, len(hand) - 5) * 4
+            for below in (True, False):
+                hand = [x for x in pitches if (x < p) == below]
+                if not hand:
+                    continue
+                down = sorted(hand + [x for x in held if (x < p) == below])
+                # Farther than a hand reaches, or more than five keys. Holding one key while
+                # striking another far from it is possible, but the other hand may be free.
+                cost += max(0, hand[-1] - hand[0] - 12) * 0.8 + max(0, len(hand) - 5) * 4
+                cost += max(0, down[-1] - down[0] - 12) * 0.5 + max(0, len(down) - 5) * 2
+                cost += max(0, down[-1] - down[0] - 7) * 0.3
             # Close beside the split, it may as well be the other hand's
             for x in pitches:
                 cost += max(0, 3 - abs(x - p + 0.5)) * 0.1
@@ -180,10 +200,98 @@ def split_hands(notes):
         for i in c:
             left[i] = notes[i].pitch < places[k]
         k = origin[k]
+    broken_chords(notes, left)
     return left
 
 
+def figures(notes):
+    """Broken chords: runs of single notes within an octave that keep coming back to the same keys.
+    Lists of indices, in order."""
+    order = sorted(range(len(notes)), key=lambda i: notes[i].start)
+    # Only notes struck by themselves
+    alone = [i for x, i in enumerate(order)
+             if (x == 0 or notes[i].start - notes[order[x - 1]].start >= 0.04)
+             and (x + 1 == len(order) or notes[order[x + 1]].start - notes[i].start >= 0.04)]
+    found, run = [], []
+    for i in alone:
+        if run and notes[i].start - notes[run[-1]].start > 2.0:
+            found.append(run)
+            run = []
+        run.append(i)
+        recent = run[-6:]
+        if max(notes[j].pitch for j in recent) - min(notes[j].pitch for j in recent) > 12:
+            found.append(run[:-1])
+            run = [i]
+    found.append(run)
+
+    result = []
+    for run in found:
+        if len(run) < 6:
+            continue
+        keys = collections.Counter(notes[i].pitch for i in run)
+        # Mostly the same few keys, again and again
+        common = sum(n for _, n in keys.most_common(4))
+        if len(keys) <= 6 and common >= 0.8 * len(run):
+            result.append(run)
+    return result
+
+
+def broken_chords(notes, left):
+    """A broken chord under something else is the left hand's, also where it plays alone"""
+    order = sorted(range(len(notes)), key=lambda i: notes[i].start)
+    starts = [notes[i].start for i in order]
+    for run in figures(notes):
+        mine = set(run)
+        low, high = min(notes[i].pitch for i in run), max(notes[i].pitch for i in run)
+
+        def others(t0, t1):
+            k = bisect.bisect_left(starts, t0 - 8)
+            return [order[x] for x in range(k, len(order)) if starts[x] < t1 and order[x] not in mine
+                    and notes[order[x]].end > t0]
+
+        under = any(notes[j].pitch > high for i in run for j in others(notes[i].start, notes[i].end))
+        if not under:
+            continue
+        # Unless the hands would cross, or the left one reach too far
+        fits = True
+        for i in run:
+            for j in others(notes[i].start, notes[i].end):
+                if left[j] and (abs(notes[j].pitch - notes[i].pitch) > 12 or notes[j].pitch > notes[i].pitch + 12):
+                    fits = False
+                if not left[j] and notes[j].pitch < notes[i].pitch:
+                    fits = False
+        if fits:
+            for i in run:
+                left[i] = True
+
+
 # ---- Notes ----
+
+def drop_ghosts(notes):
+    """Without very short notes that weren't played: much quieter than those around them
+    (a string that rang along), or a key heard again while it still sounds. Never one of a
+    run of quick notes, such as a fast melody or a flourish."""
+    notes = sorted(notes)
+    starts = [n.start for n in notes]
+    kept = []
+    for i, n in enumerate(notes):
+        if n.end - n.start >= GHOST_LENGTH:
+            kept.append(n)
+            continue
+        lo, hi = bisect.bisect_left(starts, n.start - 0.5), bisect.bisect_right(starts, n.start + 0.5)
+        near = [notes[k] for k in range(lo, hi) if k != i]
+        loudest = max((m.velocity for m in near), default=0)
+        quiet = n.velocity < GHOST_QUIET * loudest
+        again = any(m.pitch == n.pitch and m.start < n.start - 0.01 and m.end > n.start + 0.01
+                    for m in notes[max(0, lo - 50):i])
+        # Quick notes beside it that are about as loud
+        run = any(abs(m.pitch - n.pitch) <= 7 and m.pitch != n.pitch and m.end - m.start < 0.2 and
+                  0 < abs(m.start - n.start) <= 0.35 and 0.5 * m.velocity <= n.velocity for m in near)
+        if (quiet or again) and not run:
+            continue
+        kept.append(n)
+    return kept
+
 
 def tidy(notes):
     """Each key sounds once at a time, and long enough to be seen."""
@@ -252,7 +360,7 @@ def make_midi(notes, pedals, grid, meter):
 def build(notes, pedals, beats, downbeats):
     """The file, and what may be wrong with it"""
     short = sum(n.end - n.start < MIN_LENGTH for n in notes)
-    notes = tidy(notes)
+    notes = tidy(drop_ghosts(notes))
     if not notes:
         raise Unusable("no notes")
     checks = []

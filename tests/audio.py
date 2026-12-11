@@ -182,6 +182,40 @@ if cover:
 for n, want in ((0, b"\x00"), (127, b"\x7f"), (128, b"\x81\x00"), (16384, b"\x81\x80\x00")):
     check(a.number(n) == want, "number %d" % n)
 
+# ---- Very short notes ----
+
+# A fast melody of short notes stays, and so does a flourish
+fast = [N(i * 0.12, [80, 78, 82, 80][i % 4], 0.1, 60) for i in range(16)]
+check(len(a.drop_ghosts(fast)) == 16, "a fast melody of short notes stays")
+flourish = [N(10, 65, 0.07, 38), N(10.3, 68, 0.09, 42), N(10.6, 70, 0.12, 59), N(10.9, 75, 0.06, 63), N(10, 41, 2, 70)]
+check(len(a.drop_ghosts(flourish)) == 5, "a flourish stays, though it begins softly")
+# A string that rang along, much quieter, and a key heard again while it sounds
+ghosts = [N(20, 61, 1.0, 46), N(20, 49, 1.0, 50), N(20.2, 46, 0.07, 9), N(20.4, 61, 0.08, 40)]
+check(sorted(n.pitch for n in a.drop_ghosts(ghosts)) == [49, 61], "ghosts go")
+# Short but as loud as the rest, and alone: it may be a note that was meant
+check(len(a.drop_ghosts([N(30, 60, 1.0, 50), N(30.3, 72, 0.08, 48)])) == 2, "a short note that's loud stays")
+
+# ---- Hands of broken chords ----
+
+# Eb minor broken in the left hand, alone at first, then under a melody that's held above it
+figure = [63, 66, 70]
+alone_then_under = [N(i * 0.5, figure[i % 3], 0.45) for i in range(36)]
+alone_then_under += [N(9 + i * 1.5, p, 1.4, 90) for i, p in enumerate([78, 75, 77, 82, 80, 78])]
+left = a.split_hands(alone_then_under)
+check(all(left[:36]), "a broken chord under a melody is the left hand's, also where it begins alone")
+check(not any(left[36:]), "the melody above it is the right hand's")
+
+# Broken in the right hand, over a bass that's held: it stays the right hand's
+over = [N(i * 0.5, [72, 76, 79][i % 3], 0.45) for i in range(24)]
+over += [N(i * 2.0, p, 1.9) for i, p in enumerate([36, 41, 43, 36, 41, 43])]
+left = a.split_hands(over)
+check(not any(left[:24]) and all(left[24:]), "a broken chord over a bass is the right hand's")
+
+# Held under a melody: one hand doesn't hold a key while striking others an octave and more away
+held = [N(0, 50, 4.0), N(0, 74, 0.9), N(1, 76, 0.9), N(2, 62, 0.9), N(3, 77, 0.9)]
+left = a.split_hands(held)
+check(left[0] and not left[1] and not left[4], "a held bass stays the left hand's")
+
 # ---- Following a recording ----
 
 import linthesia_follow as fo  # noqa: E402

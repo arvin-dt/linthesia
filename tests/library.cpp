@@ -279,6 +279,78 @@ static void TestHome() {
   LeaveMouse();
 }
 
+// The arrows choose a song or folder, and Enter opens it. Without one chosen, Left and Right turn the page.
+static void TestKeys() {
+  OpenClassics();
+  SongLibState *library = Is<SongLibState>();
+  REQUIRE(library->m_focus < 0);
+  const bool pages = library->m_page_count > 1;
+  if (pages) {
+    Press(KeyRight);
+    CHECK(library->m_current_page == 1 && library->m_focus < 0);
+    Press(KeyLeft);
+    CHECK(library->m_current_page == 0);
+    // So do Page Down and Up, which don't leave the folder
+    Press(KeyForward);
+    CHECK(library->m_current_page == 1);
+    Press(KeyBackward);
+    CHECK(library->m_current_page == 0 && library->m_current_path == Song("Keyboard_Classics"));
+    // Once one is chosen, to the same place on the other page
+    Press(KeyDown);
+    Press(KeyRight);
+    Press(KeyForward);
+    CHECK(library->m_current_page == 1 && library->m_focus == min(1 + library->m_tiles_per_page,
+                                                                   static_cast<int>(library->m_song_tiles.size()) - 1));
+    Press(KeyBackward);
+    CHECK(library->m_current_page == 0 && library->m_focus == 1);
+    library->m_focus = -1;
+  }
+
+  Press(KeyDown);
+  CHECK(library->m_focus == 0);
+  Press(KeyRight);
+  CHECK(library->m_focus == 1);
+  Press(KeyDown);
+  CHECK(library->m_focus == 1 + library->m_columns);
+  Press(KeyUp);
+  Press(KeyLeft);
+  CHECK(library->m_focus == 0 && library->m_current_page == 0);
+  // Past the page, it turns. At the last one, it stays.
+  for (size_t i = 0; i < library->m_song_tiles.size() && library->m_current_page == 0; ++i)
+    Press(KeyDown);
+  CHECK(library->m_current_page == (pages ? 1 : 0) && library->m_song_tiles[library->m_focus].IsVisible());
+  CHECK(pages || library->m_focus >= static_cast<int>(library->m_song_tiles.size()) - library->m_columns);
+  LeaveMouse();
+  Screenshot("library-keys");
+  Press(KeyEnter);
+  REQUIRE(Is<TitleState>());
+  Press(KeyHome);
+
+  // A folder, and back to it
+  library = Is<SongLibState>();
+  REQUIRE(library && library->IsHome());
+  int classics = -1;
+  for (size_t i = 0; i < library->m_song_tiles.size(); ++i)
+    if (library->m_song_tiles[i].GetPath() == Song("Keyboard_Classics"))
+      classics = static_cast<int>(i);
+  REQUIRE(classics >= 0);
+  Press(KeyDown);
+  while (library->m_focus < classics)
+    Press(KeyRight);
+  CHECK(library->m_focus == classics);
+  Press(KeyEnter);
+  CHECK(library->m_current_path == Song("Keyboard_Classics") && library->m_focus == 0);
+  Press(KeyEscape);
+  CHECK(library->IsHome() && library->m_focus == classics);
+
+  // ? shows the keys
+  Press(KeyBindings);
+  REQUIRE(Is<HelpState>());
+  CHECK(Is<HelpState>()->m_topic > 0 && Is<HelpState>()->m_topic == HelpState(NewState(), "Keys").m_topic);
+  Press(KeyHome);
+  REQUIRE(Is<SongLibState>());
+}
+
 // Progress, at the bottom of the library, plays what was played
 static void TestProgress() {
   OpenClassics();
@@ -498,6 +570,7 @@ int main(int argc, char **argv) {
   TestPlay(chosen);
   TestScreens(chosen);
   TestHome();
+  TestKeys();
   TestProgress();
   TestSpeed();
   TestPianos();

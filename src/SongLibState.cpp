@@ -275,6 +275,7 @@ void SongLibState::UpdateSongTilesPage() {
 
     int rows = (GetStateHeight() - initial_y - Layout::ScreenMarginY) / each_y;
     int tiles_per_page = rows * m_columns;
+    m_tiles_per_page = max(1, tiles_per_page);
     
     std::vector<SongTile>::size_type tiles_total = m_song_tiles.size();
     m_page_count = (tiles_per_page <= 0 || tiles_total == 0) ? 1 :
@@ -500,6 +501,12 @@ void SongLibState::Update() {
         return;
     }
 
+    // All the keys
+    if (IsKeyPressed(KeyBindings)) {
+        ChangeState(new HelpState(m_state, "Keys"));
+        return;
+    }
+
     if (m_progress_button.hit) {
         ChangeState(new ProgressState(m_state));
         return;
@@ -525,10 +532,32 @@ void SongLibState::Update() {
         return;
     }
 
+    // The arrows go from tile to tile once one is chosen, and Enter opens it
+    if (m_focus >= static_cast<int>(m_song_tiles.size()))
+        m_focus = -1;
+    const bool focused = m_focus >= 0;
+    if (IsKeyPressed(KeyDown))
+        MoveFocus(focused ? m_columns : 0);
+    else if (IsKeyPressed(KeyUp))
+        MoveFocus(focused ? -m_columns : 0);
+    else if (focused && IsKeyPressed(KeyRight))
+        MoveFocus(1);
+    else if (focused && IsKeyPressed(KeyLeft))
+        MoveFocus(-1);
+    // A page, to the same place on it
+    else if (focused && IsKeyPressed(KeyForward) && m_current_page + 1 < m_page_count)
+        MoveFocus(m_tiles_per_page);
+    else if (focused && IsKeyPressed(KeyBackward) && m_current_page > 0)
+        MoveFocus(-m_tiles_per_page);
+    else if (focused && IsKeyPressed(KeyEnter) && m_song_tiles[m_focus].IsVisible()) {
+        OpenTile(m_focus, true);
+        return;
+    }
+
     if (m_current_page + 1 < m_page_count) {
         m_next_page_button.Update(mouse);
 
-        if (IsKeyPressed(KeyRight) || m_next_page_button.hit) {
+        if ((!focused && (IsKeyPressed(KeyRight) || IsKeyPressed(KeyForward))) || m_next_page_button.hit) {
             m_current_page++;
             StopSample();
             UpdateSongTilesPage();
@@ -538,21 +567,34 @@ void SongLibState::Update() {
     if (m_current_page > 0) {
         m_prev_page_button.Update(mouse);
 
-        if (IsKeyPressed(KeyLeft) || m_prev_page_button.hit) {
+        if ((!focused && (IsKeyPressed(KeyLeft) || IsKeyPressed(KeyBackward))) || m_prev_page_button.hit) {
             m_current_page--;
             StopSample();
             UpdateSongTilesPage();
         }
     }
 
+    // Turned with the buttons, it stays on the page
+    if (m_focus >= 0 && !m_song_tiles[m_focus].IsVisible())
+        m_focus = -1;
+
     string path_title = PathTitle();
     if (path_title.length() > 0) {
         m_path_up_button.Update(mouse);
 
-        if (IsKeyPressed(KeyEscape) || IsKeyPressed(KeyBackward) || m_path_up_button.hit) {
+        if (IsKeyPressed(KeyEscape) || m_path_up_button.hit) {
             m_skip_next_mouse_up = true;
             m_current_page = 0;
+            const string left = m_current_path;
+            const bool by_key = focused || !m_path_up_button.hit;
             GoUpDirectory();
+            // On the folder that was left, if it was by the keys
+            for (size_t i = 0; by_key && i < m_song_tiles.size(); ++i)
+                if (m_song_tiles[i].GetPath() == left) {
+                    m_focus = static_cast<int>(i);
+                    m_current_page = m_focus / m_tiles_per_page;
+                    UpdateSongTilesPage();
+                }
         }
     }
 
@@ -578,25 +620,6 @@ void SongLibState::Update() {
                 return;
             }
 
-            if (m_song_tiles[i].GetAction() == SongTile::AddMusic) {
-                AddMusic();
-                return;
-            }
-
-            if (m_song_tiles[i].GetAction() == SongTile::RecordAudio) {
-                StopSample();
-                m_skip_next_mouse_up = true;
-                m_record.Open();
-                return;
-            }
-
-            if (m_song_tiles[i].GetAction() == SongTile::AddLink) {
-                StopSample();
-                m_skip_next_mouse_up = true;
-                m_link.Open();
-                return;
-            }
-
             if (m_song_tiles[i].ButtonMatch().hit) {
                 StopSample();
                 m_skip_next_mouse_up = true;
@@ -612,17 +635,8 @@ void SongLibState::Update() {
                 return;
             }
 
-            if (m_song_tiles[i].GetAction() == SongTile::ShowUploads) {
-                ChangeState(new UploadsState(m_state));
-                return;
-            }
-
-            if (m_song_tiles[i].GetPath().empty()) {
-                ChangeState(new FreePlayState(m_state));
-                return;
-            }
-
-            if (m_song_tiles[i].ButtonPlay().hit) {
+            if (m_song_tiles[i].GetAction() == SongTile::OpensFile && !m_song_tiles[i].GetPath().empty() &&
+                m_song_tiles[i].ButtonPlay().hit) {
                 // A copy, since opening it may replace the tiles
                 const string path = m_song_tiles[i].GetPath();
                 PlaySong(path);
@@ -634,7 +648,8 @@ void SongLibState::Update() {
                 return;
             }
 
-            if (m_song_tiles[i].ButtonSample().hit) {
+            if (m_song_tiles[i].GetAction() == SongTile::OpensFile && !m_song_tiles[i].GetPath().empty() &&
+                m_song_tiles[i].ButtonSample().hit) {
                 const string path = m_song_tiles[i].GetPath();
                 if (m_sample && m_sample_path == path)
                     StopSample();
@@ -643,23 +658,73 @@ void SongLibState::Update() {
                 return;
             }
 
-            if (m_song_tiles[i].IsDir()) {
-                m_skip_next_mouse_up = true;
-                // A copy, since opening it replaces the tiles
-                const string path = m_song_tiles[i].GetPath();
-                OpenFolder(path);
-            }
-            else {
-                OpenTitleState(m_song_tiles[i].GetPath());
-            }
-
+            m_focus = -1;
+            OpenTile(i, false);
             return;
         }
     }
 }
 
+bool SongLibState::OpenTile(size_t i, bool by_key) {
+    switch (m_song_tiles[i].GetAction()) {
+    case SongTile::AddMusic:
+        AddMusic();
+        return true;
+    case SongTile::RecordAudio:
+        StopSample();
+        m_skip_next_mouse_up = !by_key;
+        m_record.Open();
+        return true;
+    case SongTile::AddLink:
+        StopSample();
+        m_skip_next_mouse_up = !by_key;
+        m_link.Open();
+        return true;
+    case SongTile::ShowUploads:
+        ChangeState(new UploadsState(m_state));
+        return true;
+    default:
+        break;
+    }
+
+    // Free Play has no path
+    if (m_song_tiles[i].GetPath().empty()) {
+        ChangeState(new FreePlayState(m_state));
+        return true;
+    }
+
+    // A copy, since opening it replaces the tiles
+    const string path = m_song_tiles[i].GetPath();
+    if (m_song_tiles[i].IsDir()) {
+        m_skip_next_mouse_up = !by_key;
+        OpenFolder(path);
+        // Its first one is chosen, to go on with the keys
+        if (by_key && !m_song_tiles.empty())
+            m_focus = 0;
+    }
+    else
+        OpenTitleState(path);
+    return true;
+}
+
+void SongLibState::MoveFocus(int by) {
+    if (m_song_tiles.empty())
+        return;
+    // The first one of the page, if none was chosen
+    if (m_focus < 0)
+        m_focus = min(static_cast<int>(m_song_tiles.size()) - 1, m_current_page * m_tiles_per_page);
+    else
+        m_focus = max(0, min(static_cast<int>(m_song_tiles.size()) - 1, m_focus + by));
+    if (m_focus / m_tiles_per_page != m_current_page) {
+        m_current_page = m_focus / m_tiles_per_page;
+        StopSample();
+        UpdateSongTilesPage();
+    }
+}
+
 void SongLibState::OpenFolder(const string &path) {
     m_message = "";
+    m_focus = -1;
     m_current_page = 0;
     m_current_path = path;
     UserSetting::Set(SONG_LIB_DIR_SETTINGS_KEY, m_current_path);
@@ -1136,7 +1201,7 @@ void SongLibState::Draw(Renderer &renderer) const {
     for(std::vector<SongTile>::size_type i = 0; i < m_song_tiles.size(); i++) {
         if(m_song_tiles[i].IsVisible()) {
             renderer.ForceTexture(0);
-            m_song_tiles[i].Draw(renderer, m_sample && m_sample_path == m_song_tiles[i].GetPath());
+            m_song_tiles[i].Draw(renderer, m_sample && m_sample_path == m_song_tiles[i].GetPath(), static_cast<int>(i) == m_focus);
         }
     }
 

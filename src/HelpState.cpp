@@ -228,23 +228,27 @@ static const vector<HelpTopic> &Topics() {
     { "Keys", {
       { "Space", "Pause, while playing. In Free Play, pause or resume the recording, or play the tape." },
       { "Shift+Space", "While playing, starts the section again or, without one, the song. That's a new attempt." },
-      { "Left, Right", "Slower or faster, while playing. In Free Play, the metronome. In lists, they turn the page." },
-      { "Up, Down", "Zoom, also beside the octave while playing: show less or more of the song at once. Paused, they scroll the sheet music if it's shown. A click on Zoom puts it back as it was." },
-      { "Page Up, Down", "Go back or forward 5 seconds." },
+      { "Left, Right", "Slower or faster, while playing. In Free Play, the metronome. In lists, they turn the page, "
+                         "or once a song or folder is chosen with Up or Down, go to the one beside it." },
+      { "Up, Down", "Zoom, also beside the octave while playing: show less or more of the song at once. Paused, they scroll the sheet music if it's shown. A click on Zoom puts it back as it was. "
+                      "In the song library, they choose a song or folder, and Enter opens it." },
+      { "Page Up, Down", "Go back or forward 5 seconds. In the song library, turn the page." },
       { "F2, F3", "Start or end a section at the bar being played. In Free Play, move the split a key down or up." },
       { "F4, F5", "Repeat the section or play it once, and go back to the whole song." },
       { "F7", "Show the sheet music above the falling notes, instead of them, or not at all." },
-      { "? or F1", "Shows these keys while playing, and pauses the song. So does Keys, at the bottom left." },
+      { "? or F1", "Shows these keys while playing, and pauses the song. So does Keys, at the bottom left. In the song library, "
+                     "this tab of Help." },
       { "L, K, A", "Learn, You Play or Auto, while playing. F8 goes through them." },
       { "Z, X, C", "The left hand, both or the right one is yours, while playing. F9 goes through them." },
       { "M", "Remember the section, or not." },
-      { "Enter", "Start the section again. In Free Play, start or end recording." },
+      { "Enter", "Start the section again. In Free Play, start or end recording. In the song library, open the song or folder that's chosen." },
       { ", and .", "Move what you play an octave down or up. A click on Octave, while playing, puts it back." },
       { "- and +", "Quieter or louder. If you play on the computer's keyboard they're notes, so use Ctrl or the keypad." },
       { "Esc", "Same as Back, but while playing it first goes from a section that isn't remembered to the whole song. "
                "In Free Play it first stops, then deselects. Only the Exit button leaves the game." },
       { "Home", "Song library." },
-      { "F11", "Full screen." } } }
+      { "F11", "Full screen." },
+      { "Ctrl+Q", "Quit, from anywhere. A song being played is saved, as when the window is closed." } } }
   };
   return topics;
 }
@@ -260,6 +264,12 @@ static vector<string> Wrap(const string &text, int size, int width) {
       lines.push_back(word);
   }
   return lines;
+}
+
+HelpState::HelpState(const SharedState &state, const string &topic) : m_state(state) {
+  for (size_t i = 0; i < Topics().size(); ++i)
+    if (Topics()[i].name == topic)
+      m_topic = static_cast<int>(i);
 }
 
 void HelpState::Init() {

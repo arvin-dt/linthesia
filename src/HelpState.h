@@ -19,6 +19,8 @@
 class HelpState : public GameState {
 public:
   HelpState(const SharedState &state) : m_state(state) { }
+  // Opened on a tab, such as "Keys"
+  HelpState(const SharedState &state, const std::string &topic);
 
 protected:
   virtual void Init();

@@ -19,7 +19,8 @@ public:
   SongTile(int x, int y, string path, string title, bool dir, Tga *frame_graphics);
 
   void Update(const MouseInfo &translated_mouse);
-  void Draw(Renderer &renderer, bool sample_playing) const;
+  // Chosen is with the keys
+  void Draw(Renderer &renderer, bool sample_playing, bool chosen = false) const;
 
   int GetX() const {
     return m_x;

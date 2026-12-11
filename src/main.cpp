@@ -325,6 +325,12 @@ bool __sendNoteOff(int note)
 
 bool DrawingArea::on_key_press(SDL_KeyboardEvent& event) {
 
+  // Quits from anywhere, as closing the window does, before Q can be a note
+  if (event.keysym.sym == SDLK_q && (event.keysym.mod & KMOD_CTRL)) {
+    Compatible::GracefulShutdown();
+    return true;
+  }
+
   // With another input, or with Ctrl, they aren't needed as notes
   const SDL_Scancode code = event.keysym.scancode;
   if ((code == SDL_SCANCODE_MINUS || code == SDL_SCANCODE_EQUALS) &&

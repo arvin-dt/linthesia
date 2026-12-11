@@ -116,7 +116,14 @@ private:
     int m_page_count;
     int m_current_page;
     int m_columns;
-    int m_tiles_per_page;
+    int m_tiles_per_page = 1;
+
+    // Chosen with the arrow keys, and opened with Enter. -1 for none: then Left and
+    // Right only turn the page.
+    int m_focus = -1;
+    void MoveFocus(int by);
+    // What a click on it does, apart from its buttons. False if it's nothing.
+    bool OpenTile(size_t i, bool by_key);
 
     ButtonState m_exit_button;
     ButtonState m_song_button;

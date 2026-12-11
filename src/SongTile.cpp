@@ -46,14 +46,27 @@ void SongTile::Update(const MouseInfo &translated_mouse) {
   }
 }
 
-void SongTile::Draw(Renderer &renderer, bool sample_playing) const {
+void SongTile::Draw(Renderer &renderer, bool sample_playing, bool chosen) const {
 
   renderer.SetOffset(m_x, m_y);
 
   const SDL_Color hover = Renderer::ToColor(0xFF,0xFF,0xFF);
   const SDL_Color no_hover = Renderer::ToColor(0xE0,0xE0,0xE0);
-  renderer.SetColor(whole_tile.hovering ? hover : no_hover);
+  renderer.SetColor(whole_tile.hovering || chosen ? hover : no_hover);
   renderer.DrawTga(m_frame_graphics, 0, 0);
+
+  // Chosen with the keys: a line over the edge of the frame, which is drawn
+  // a little right of and below the tile, and is a little larger
+  if (chosen) {
+    const int left = 2, top = 0, right = SongTileWidth + 7, bottom = SongTileHeight + 6, line = 3;
+    renderer.ForceTexture(0);
+    renderer.SetColor(0xFC, 0xAF, 0x3E);
+    renderer.DrawQuad(left, top, right - left, line);
+    renderer.DrawQuad(left, bottom - line, right - left, line);
+    renderer.DrawQuad(left, top, line, bottom - top);
+    renderer.DrawQuad(right - line, top, line, bottom - top);
+    renderer.SetColor(White);
+  }
 
   // Free Play has no path
   if (m_my_music)

@@ -229,6 +229,19 @@ static void TestEscape() {
     state_manager->m_key_presses = 0;
   }
 
+  // Ctrl+Q quits, though Q may be a note
+  {
+    SDL_KeyboardEvent e;
+    memset(&e, 0, sizeof(e));
+    e.keysym.sym = SDLK_q;
+    e.keysym.scancode = SDL_SCANCODE_Q;
+    e.keysym.mod = KMOD_LCTRL;
+    CHECK(main_loop_running);
+    s_area->on_key_press(e);
+    CHECK(!main_loop_running);
+    main_loop_running = true;
+  }
+
   s_play->selectSection(4, 5);
   Key(KeyEscape);
   Key(KeyEscape);

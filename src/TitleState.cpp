@@ -600,10 +600,10 @@ void TitleState::Draw(Renderer &renderer) const {
                              GetStateWidth(),
                              GetStateHeight() - Layout::ScreenMarginY);
 
-  Layout::DrawTextButton(renderer, m_continue_button, "Choose Tracks");
-  Layout::DrawTextButton(renderer, m_learn_button, "Learn");
-  Layout::DrawTextButton(renderer, m_back_button, "Back");
-  Layout::DrawTextButton(renderer, m_exit_button, "Exit");
+  Layout::DrawIconButton(renderer, m_continue_button, Layout::IconTracks, "Choose Tracks");
+  Layout::DrawIconButton(renderer, m_learn_button, Layout::IconLearn, "Learn");
+  Layout::DrawIconButton(renderer, m_back_button, Layout::IconBack, "Back");
+  Layout::DrawIconButton(renderer, m_exit_button, Layout::IconExit, "Exit");
 
   m_appearance.Draw(renderer);
   m_profile.Draw(renderer);

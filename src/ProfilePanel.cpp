@@ -315,7 +315,7 @@ void ProfilePanel::Draw(Renderer &renderer) const {
   string name = Progress::IsOpen() ? ToLatin1(m_current.name) : "Unavailable";
   if (name.size() > 14)
     name = name.substr(0, 12) + "..";
-  DrawTextButton(renderer, m_button, name);
+  Layout::DrawIconButton(renderer, m_button, Layout::IconProfile, name);
 }
 
 void ProfilePanel::DrawList(Renderer &renderer) const {
@@ -356,8 +356,8 @@ void ProfilePanel::DrawList(Renderer &renderer) const {
   DrawTextButton(renderer, m_save_as, "Save as...");
   DrawTextButton(renderer, m_rename, "Rename");
   if (m_page > 0)
-    DrawTextButton(renderer, m_prev, "Previous");
+    Layout::DrawIconButton(renderer, m_prev, Layout::IconPrevious, "Previous");
   if (m_page + 1 < PageCount())
-    DrawTextButton(renderer, m_next, "Next");
+    Layout::DrawIconButton(renderer, m_next, Layout::IconNext, "Next");
   DrawTextButton(renderer, m_close, "Close");
 }

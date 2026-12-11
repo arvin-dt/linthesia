@@ -73,6 +73,8 @@ void SongTile::Draw(Renderer &renderer, bool sample_playing, bool chosen) const 
     TileIcons::DrawMyMusic(renderer, 20, 23);
   else if (m_dir && !m_path.empty())
     TileIcons::DrawFolder(renderer, 20, 23, m_color);
+  else if (m_action == Search)
+    TileIcons::DrawSearch(renderer, 20, 23);
   else
     TileIcons::DrawNote(renderer, 20, 23, m_color);
 

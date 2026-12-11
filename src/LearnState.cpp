@@ -171,9 +171,9 @@ void LearnState::Draw(Renderer &renderer) const {
     Layout::DrawTextButton(renderer, row.practice, "Practice");
   }
 
-  Layout::DrawTextButton(renderer, m_back, "Back");
+  Layout::DrawIconButton(renderer, m_back, Layout::IconBack, "Back");
   if (m_pages.size() > 1) {
-    Layout::DrawTextButton(renderer, m_prev, "Previous", false, m_page > 0);
-    Layout::DrawTextButton(renderer, m_next, "Next", false, m_page + 1 < m_pages.size());
+    Layout::DrawIconButton(renderer, m_prev, Layout::IconPrevious, "Previous", false, m_page > 0);
+    Layout::DrawIconButton(renderer, m_next, Layout::IconNext, "Next", false, m_page + 1 < m_pages.size());
   }
 }

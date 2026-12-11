@@ -117,6 +117,20 @@ namespace TileIcons {
     renderer.SetColor(White);
   }
 
+  void DrawSearch(Renderer &renderer, int x, int y) {
+    renderer.SetColor(Shade(0xD0));
+    // A ring, around by pieces, and its handle
+    const float cx = x + 14, cy = y + 13, outer = 11, inner = 7.5f;
+    const int steps = 32;
+    for (int i = 0; i < steps; ++i) {
+      const float a = 2 * float(M_PI) * i / steps, b = 2 * float(M_PI) * (i + 1) / steps;
+      Quad(renderer, cx + outer * cos(a), cy + outer * sin(a), cx + outer * cos(b), cy + outer * sin(b),
+                     cx + inner * cos(b), cy + inner * sin(b), cx + inner * cos(a), cy + inner * sin(a));
+    }
+    Quad(renderer, x + 20, y + 23, x + 24, y + 19, x + 34, y + 29, x + 30, y + 33);
+    renderer.SetColor(White);
+  }
+
   void DrawNote(Renderer &renderer, int x, int y, int color) {
     if (const int *c = ColorOf(color)) SetColor(renderer, c, 100);
     else renderer.SetColor(Shade(0xD0));

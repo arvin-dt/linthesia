@@ -459,11 +459,11 @@ void UploadsState::Draw(Renderer &renderer) const {
     empty << "Nothing was added yet.";
   }
 
-  Layout::DrawTextButton(renderer, m_back, "Back");
+  Layout::DrawIconButton(renderer, m_back, Layout::IconBack, "Back");
   Layout::DrawTextButton(renderer, m_clear, m_sure ? "Really?" : "Clear list", m_sure, !m_entries.empty());
   if (PageCount() > 1) {
-    Layout::DrawTextButton(renderer, m_prev, "Previous", false, m_page > 0);
-    Layout::DrawTextButton(renderer, m_next, "Next", false, m_page + 1 < PageCount());
+    Layout::DrawIconButton(renderer, m_prev, Layout::IconPrevious, "Previous", false, m_page > 0);
+    Layout::DrawIconButton(renderer, m_next, Layout::IconNext, "Next", false, m_page + 1 < PageCount());
   }
   if (!m_sure && !m_message.empty()) {
     const int x = m_clear.x + m_clear.w + 14;

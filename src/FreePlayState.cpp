@@ -1122,7 +1122,7 @@ void FreePlayState::Draw(Renderer &renderer) const {
 
   m_home_button.Draw(renderer);
   m_fullscreen.Draw(renderer);
-  Layout::DrawTextButton(renderer, m_back, "Back");
+  Layout::DrawIconButton(renderer, m_back, Layout::IconBack, "Back");
 
   Layout::DrawTextButton(renderer, m_split_button, m_split_on ? "Split " + MidiEvent::NoteName(m_split) : "Split", m_split_on);
 

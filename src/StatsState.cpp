@@ -82,8 +82,8 @@ void StatsState::Draw(Renderer &renderer) const {
   Layout::DrawHorizontalRule(renderer, GetStateWidth(), Layout::ScreenMarginY);
   Layout::DrawHorizontalRule(renderer, GetStateWidth(), GetStateHeight() - Layout::ScreenMarginY);
 
-  Layout::DrawTextButton(renderer, m_continue_button, "Retry Song");
-  Layout::DrawTextButton(renderer, m_back_button, "Back");
+  Layout::DrawIconButton(renderer, m_continue_button, Layout::IconRetry, "Retry Song");
+  Layout::DrawIconButton(renderer, m_back_button, Layout::IconBack, "Back");
 
   const SongStatistics &s = m_state.stats;
 

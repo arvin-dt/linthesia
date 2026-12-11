@@ -11,6 +11,8 @@
 #include "Renderer.h"
 #include "Appearance.h"
 
+#include <cmath>
+
 using namespace std;
 
 namespace Layout {
@@ -108,6 +110,150 @@ namespace Layout {
       --size;
 
     TextWriter writer(b.x + b.w/2, b.y + b.h/2 - size * 2 / 3, renderer, true, size);
+    if (enabled)
+      writer << text;
+    else
+      writer << Text(text, Renderer::ToColor(0x78, 0x78, 0x78));
+  }
+
+  typedef vector<pair<float, float> > Points;
+
+  // Of a circle, or of an arc of it, from one angle to another (in degrees, counterclockwise from the right)
+  static Points Arc(float cx, float cy, float rx, float ry, float from = 0, float to = 360, bool center = false) {
+    Points p;
+    if (center)
+      p.push_back(make_pair(cx, cy));
+    const int steps = 24;
+    for (int i = 0; i <= steps; ++i) {
+      const float a = (from + (to - from) * i / steps) * static_cast<float>(M_PI) / 180;
+      p.push_back(make_pair(cx + rx * cos(a), cy - ry * sin(a)));
+    }
+    return p;
+  }
+
+  // About 16 x 16 around the middle. Cut is the color of the button behind it.
+  static void DrawIcon(Renderer &renderer, Icon icon, float cx, float cy, SDL_Color ink, SDL_Color cut) {
+    renderer.ForceTexture(0);
+    renderer.SetColor(ink);
+    switch (icon) {
+    case IconBack:
+      renderer.DrawPolygon({ { cx - 7, cy }, { cx - 1, cy - 6 }, { cx - 1, cy + 6 } });
+      renderer.DrawQuad(int(cx) - 1, int(cy) - 2, 8, 4);
+      break;
+    case IconPrevious:
+      renderer.DrawPolygon({ { cx + 4, cy - 6 }, { cx - 5, cy }, { cx + 4, cy + 6 } });
+      break;
+    case IconNext:
+      renderer.DrawPolygon({ { cx - 4, cy - 6 }, { cx + 5, cy }, { cx - 4, cy + 6 } });
+      break;
+    case IconPlay:
+      renderer.DrawPolygon({ { cx - 5, cy - 7 }, { cx + 7, cy }, { cx - 5, cy + 7 } });
+      break;
+    case IconExit:
+      // A door, and the way out of it
+      renderer.DrawQuad(int(cx) - 8, int(cy) - 7, 2, 14);
+      renderer.DrawQuad(int(cx) - 8, int(cy) - 7, 8, 2);
+      renderer.DrawQuad(int(cx) - 8, int(cy) + 5, 8, 2);
+      renderer.DrawQuad(int(cx) - 3, int(cy) - 1, 6, 3);
+      renderer.DrawPolygon({ { cx + 3, cy - 4.5f }, { cx + 8, cy + 0.5f }, { cx + 3, cy + 5.5f } });
+      break;
+    case IconHelp: {
+      // A question mark, cut out of a circle
+      renderer.DrawPolygon(Arc(cx, cy, 8, 8));
+      renderer.SetColor(cut);
+      const Points a = Arc(cx, cy - 2.5f, 3.8f, 3.6f, 200, -60), b = Arc(cx, cy - 2.5f, 1.9f, 1.7f, 200, -60);
+      for (size_t i = 0; i + 1 < a.size(); ++i)
+        renderer.DrawPolygon({ a[i], a[i + 1], b[i + 1], b[i] });
+      renderer.DrawQuad(int(cx) - 1, int(cy), 2, 2);
+      renderer.DrawQuad(int(cx) - 1, int(cy) + 3, 2, 2);
+      break;
+    }
+    case IconProgress:
+      renderer.DrawQuad(int(cx) - 7, int(cy) + 1, 4, 6);
+      renderer.DrawQuad(int(cx) - 2, int(cy) - 3, 4, 10);
+      renderer.DrawQuad(int(cx) + 3, int(cy) - 7, 4, 14);
+      break;
+    case IconSong:
+      renderer.DrawPolygon(Arc(cx - 2, cy + 4, 4.5f, 3.2f));
+      renderer.DrawQuad(int(cx) + 1, int(cy) - 7, 2, 11);
+      renderer.DrawPolygon({ { cx + 3, cy - 7 }, { cx + 7, cy - 3 }, { cx + 7, cy }, { cx + 3, cy - 4 } });
+      break;
+    case IconSearch:
+      renderer.DrawPolygon(Arc(cx - 2, cy - 2, 6, 6));
+      renderer.DrawPolygon({ { cx + 1, cy + 3 }, { cx + 3, cy + 1 }, { cx + 8, cy + 6 }, { cx + 6, cy + 8 } });
+      renderer.SetColor(cut);
+      renderer.DrawPolygon(Arc(cx - 2, cy - 2, 3.8f, 3.8f));
+      break;
+    case IconRetry: {
+      // A circle that comes back to its start, with the head of an arrow there
+      const float outer = 7, inner = 4.8f;
+      const Points a = Arc(cx, cy, outer, outer, 60, 330), b = Arc(cx, cy, inner, inner, 60, 330);
+      for (size_t i = 0; i + 1 < a.size(); ++i)
+        renderer.DrawPolygon({ a[i], a[i + 1], b[i + 1], b[i] });
+      const float r = (outer + inner) / 2, t = 60 * static_cast<float>(M_PI) / 180;
+      const float px = cx + r * cos(t), py = cy - r * sin(t);
+      // Along the circle, the way it goes back (clockwise), and across it
+      const float dx = sin(t), dy = cos(t), nx = cos(t), ny = -sin(t);
+      renderer.DrawPolygon({ { px + 4 * dx, py + 4 * dy }, { px + 4 * nx, py + 4 * ny }, { px - 4 * nx, py - 4 * ny } });
+      break;
+    }
+    case IconTheme:
+      // Light and dark
+      renderer.DrawPolygon(Arc(cx, cy, 8, 8));
+      renderer.SetColor(cut);
+      renderer.DrawPolygon(Arc(cx, cy, 5.5f, 5.5f, -90, 90, true));
+      break;
+    case IconProfile:
+      renderer.DrawPolygon(Arc(cx, cy - 3, 3.8f, 3.8f));
+      renderer.DrawPolygon(Arc(cx, cy + 8, 7, 6, 0, 180));
+      break;
+    case IconTracks:
+      for (int i = 0; i < 3; ++i) {
+        renderer.DrawQuad(int(cx) - 8, int(cy) - 6 + i * 5, 2, 2);
+        renderer.DrawQuad(int(cx) - 4, int(cy) - 6 + i * 5, 12, 2);
+      }
+      break;
+    case IconKeys:
+      // White keys, and the black ones between them
+      renderer.DrawQuad(int(cx) - 8, int(cy) - 6, 16, 12);
+      renderer.SetColor(cut);
+      for (int i = 1; i < 4; ++i)
+        renderer.DrawQuad(int(cx) - 8 + i * 4, int(cy) - 6, 1, 12);
+      for (int i = 0; i < 3; ++i)
+        renderer.DrawQuad(int(cx) - 6 + i * 4, int(cy) - 6, 3, 7);
+      break;
+    case IconLearn:
+      // An open book
+      renderer.DrawPolygon({ { cx - 8, cy - 5 }, { cx - 1, cy - 3 }, { cx - 1, cy + 7 }, { cx - 8, cy + 5 } });
+      renderer.DrawPolygon({ { cx + 1, cy - 3 }, { cx + 8, cy - 5 }, { cx + 8, cy + 5 }, { cx + 1, cy + 7 } });
+      break;
+    case NoIcon:
+      break;
+    }
+    renderer.SetColor(White);
+  }
+
+  void DrawIconButton(Renderer &renderer, const ButtonState &b, Icon icon, const string &text, bool selected, bool enabled) {
+    DrawButtonBox(renderer, b, selected, enabled);
+
+    const SDL_Color ink = enabled ? Shade(0xD8) : Renderer::ToColor(0x78, 0x78, 0x78);
+    const SDL_Color cut = Shade(!enabled ? 0x48 : b.hovering ? 0x70 : 0x50);
+    const float cy = b.y + b.h / 2.0f;
+    if (text.empty()) {
+      DrawIcon(renderer, icon, b.x + b.w / 2.0f, cy, ink, cut);
+      return;
+    }
+
+    // The icon and the words, together in the middle
+    const int icon_width = 16, gap = 5, room = b.w - 8 - icon_width - gap;
+    int size = 14;
+    while (size > 9 && TextWriter::Width(text, size) > room)
+      --size;
+    const int text_width = min(room, TextWriter::Width(text, size));
+    const int left = b.x + (b.w - icon_width - gap - text_width) / 2;
+    DrawIcon(renderer, icon, left + icon_width / 2.0f, cy, ink, cut);
+
+    TextWriter writer(left + icon_width + gap + text_width / 2, b.y + b.h/2 - size * 2 / 3, renderer, true, size);
     if (enabled)
       writer << text;
     else

@@ -89,6 +89,15 @@ namespace Layout {
   void DrawTextButton(Renderer &renderer, const ButtonState &button, const std::string &text,
                       bool selected = false, bool enabled = true);
 
+  // Drawn in front of the words of buttons that lead somewhere, or are special
+  enum Icon { NoIcon, IconBack, IconExit, IconHelp, IconProgress, IconSong, IconSearch,
+              IconPrevious, IconNext, IconPlay, IconRetry, IconTheme, IconProfile,
+              IconTracks, IconKeys, IconLearn };
+
+  // Like DrawTextButton, with the icon at the left. Only the icon, if there are no words.
+  void DrawIconButton(Renderer &renderer, const ButtonState &button, Icon icon, const std::string &text,
+                      bool selected = false, bool enabled = true);
+
   // A button with a triangle, pointing to the left or to the right
   void DrawArrowButton(Renderer &renderer, const ButtonState &button, bool right);
 

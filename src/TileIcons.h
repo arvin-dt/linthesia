@@ -35,6 +35,9 @@ namespace TileIcons {
 
   void DrawNote(Renderer &renderer, int x, int y, int color = NoColor);
 
+  // A magnifying glass, the size of the note
+  void DrawSearch(Renderer &renderer, int x, int y);
+
   // A page of it, 14 x 18
   void DrawSheet(Renderer &renderer, int x, int y);
 

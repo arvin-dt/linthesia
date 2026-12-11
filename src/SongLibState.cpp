@@ -1278,14 +1278,14 @@ void SongLibState::Draw(Renderer &renderer) const {
     m_fullscreen.Draw(renderer);
     m_home_button.Draw(renderer);
 
-    Layout::DrawTextButton(renderer, m_path_up_button, "Back", false, !PathTitle().empty());
-    Layout::DrawTextButton(renderer, m_exit_button, "Exit");
-    Layout::DrawTextButton(renderer, m_progress_button, "Progress");
-    Layout::DrawTextButton(renderer, m_help_button, "Help");
+    Layout::DrawIconButton(renderer, m_path_up_button, Layout::IconBack, "Back", false, !PathTitle().empty());
+    Layout::DrawIconButton(renderer, m_exit_button, Layout::IconExit, "Exit");
+    Layout::DrawIconButton(renderer, m_progress_button, Layout::IconProgress, "Progress");
+    Layout::DrawIconButton(renderer, m_help_button, Layout::IconHelp, "Help");
     if (m_search_shown)
-        Layout::DrawTextButton(renderer, m_search_button, "Search", m_searching);
+        Layout::DrawIconButton(renderer, m_search_button, Layout::IconSearch, "Search", m_searching);
     if (m_state.midi)
-        Layout::DrawTextButton(renderer, m_song_button, "Current Song");
+        Layout::DrawIconButton(renderer, m_song_button, Layout::IconSong, "Current Song");
 
     if (m_page_count > 1 && m_page_arrows) {
         // Disabled ones are empty
@@ -1299,8 +1299,8 @@ void SongLibState::Draw(Renderer &renderer) const {
             Layout::DrawButtonBox(renderer, m_next_page_button, false, false);
     }
     else if (m_page_count > 1) {
-        Layout::DrawTextButton(renderer, m_prev_page_button, "Previous", false, m_current_page > 0);
-        Layout::DrawTextButton(renderer, m_next_page_button, "Next", false, m_current_page + 1 < m_page_count);
+        Layout::DrawIconButton(renderer, m_prev_page_button, Layout::IconPrevious, "Previous", false, m_current_page > 0);
+        Layout::DrawIconButton(renderer, m_next_page_button, Layout::IconNext, "Next", false, m_current_page + 1 < m_page_count);
     }
 
     // Between the buttons, however many there are

@@ -308,7 +308,7 @@ void AppearancePanel::SetScale(double scale) {
 
 void AppearancePanel::Draw(Renderer &renderer) const {
   renderer.ForceTexture(0);
-  DrawTextButton(renderer, m_button, "Theme", m_open);
+  Layout::DrawIconButton(renderer, m_button, Layout::IconTheme, "Theme", m_open);
 }
 
 static void DrawKnob(Renderer &renderer, const ButtonState &bar, int x) {
@@ -423,9 +423,9 @@ void AppearancePanel::DrawFontList(Renderer &renderer) const {
   }
 
   if (m_page > 0)
-    DrawTextButton(renderer, m_prev, "Previous", false);
+    Layout::DrawIconButton(renderer, m_prev, Layout::IconPrevious, "Previous", false);
   if (m_page + 1 < PageCount())
-    DrawTextButton(renderer, m_next, "Next", false);
+    Layout::DrawIconButton(renderer, m_next, Layout::IconNext, "Next", false);
   DrawTextButton(renderer, m_close, "Close", false);
 
   TextWriter pages(m_width / 2, m_prev.y + 7, renderer, true, 14);

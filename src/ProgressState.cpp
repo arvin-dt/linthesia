@@ -388,7 +388,7 @@ void ProgressState::DrawTable(Renderer &renderer) const {
     DrawRow(renderer, m_rows[index], b.y, false);
 
     if (index < m_paths.size() && !m_paths[index].empty())
-      Layout::DrawTextButton(renderer, m_play_buttons[i], "Play");
+      Layout::DrawIconButton(renderer, m_play_buttons[i], Layout::IconPlay, "Play");
   }
 }
 
@@ -412,10 +412,10 @@ void ProgressState::Draw(Renderer &renderer) const {
   else
     DrawTable(renderer);
 
-  Layout::DrawTextButton(renderer, m_back, "Back");
+  Layout::DrawIconButton(renderer, m_back, Layout::IconBack, "Back");
   if (m_tab != Overview && PageCount() > 1) {
-    Layout::DrawTextButton(renderer, m_prev, "Previous", false, m_page > 0);
-    Layout::DrawTextButton(renderer, m_next, "Next", false, m_page + 1 < PageCount());
+    Layout::DrawIconButton(renderer, m_prev, Layout::IconPrevious, "Previous", false, m_page > 0);
+    Layout::DrawIconButton(renderer, m_next, Layout::IconNext, "Next", false, m_page + 1 < PageCount());
 
     TextWriter page(GetStateWidth() / 2, m_next.y + 8, renderer, true, 14);
     page << Text(STRING("Page " << m_page + 1 << " of " << PageCount()), Gray);

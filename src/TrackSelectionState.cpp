@@ -594,8 +594,8 @@ void TrackSelectionState::Draw(Renderer &renderer) const {
   Layout::DrawHorizontalRule(renderer, GetStateWidth(), TracksRuleY);
   Layout::DrawHorizontalRule(renderer, GetStateWidth(), GetStateHeight() - Layout::ScreenMarginY);
 
-  Layout::DrawTextButton(renderer, m_continue_button, "Play Song");
-  Layout::DrawTextButton(renderer, m_back_button, "Back");
+  Layout::DrawIconButton(renderer, m_continue_button, Layout::IconPlay, "Play Song");
+  Layout::DrawIconButton(renderer, m_back_button, Layout::IconBack, "Back");
   if (m_sheet_shown)
     Layout::DrawTextButton(renderer, m_sheet_button, m_sheet_all ? "Sheet: all tracks" : "Sheet: piano only", m_sheet_all);
 

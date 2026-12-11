@@ -338,7 +338,7 @@ void HelpState::Draw(Renderer &renderer) const {
 
   for (size_t i = 0; i < m_tabs.size(); ++i)
     Layout::DrawTextButton(renderer, m_tabs[i], Topics()[i].name, static_cast<int>(i) == m_topic);
-  Layout::DrawTextButton(renderer, m_back, "Back");
+  Layout::DrawIconButton(renderer, m_back, Layout::IconBack, "Back");
 
   const vector<HelpEntry> &entries = Topics()[m_topic].entries;
   const int top = Layout::ScreenMarginY + 64;

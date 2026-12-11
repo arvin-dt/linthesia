@@ -2302,7 +2302,7 @@ void PlayingState::Draw(Renderer &renderer) const {
 
   if (m_cursor_visible) {
     m_home_button.Draw(renderer);
-    Layout::DrawTextButton(renderer, m_back_button, "Back");
+    Layout::DrawIconButton(renderer, m_back_button, Layout::IconBack, "Back");
     m_fullscreen.Draw(renderer);
   }
   drawHands(renderer);

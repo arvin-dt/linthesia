@@ -7,6 +7,7 @@
 #include "SongPaths.h"
 #include "FileSelector.h"
 #include "LibrarySearch.h"
+#include "Playlists.h"
 
 #include <dirent.h>
 
@@ -394,7 +395,7 @@ static void TestCounts() {
     }
     // Others have no count
     if (t.GetAction() != SongTile::OpensFile)
-      CHECK(t.m_grade.empty() || t.GetAction() == SongTile::Search);
+      CHECK(t.m_grade.empty() || t.GetAction() == SongTile::Search || t.GetAction() == SongTile::Playlists);
   }
   CHECK(classics);
   library->m_current_page = 0;
@@ -506,6 +507,131 @@ static void CtrlKey(SDL_Keycode key) {
   s_area->on_key_press(e);
   Frame();
   Frame();
+}
+
+static SongTile *Tile(SongTile::Action action, const string &name) {
+  for (SongTile &t : Is<SongLibState>()->m_song_tiles)
+    if (t.GetAction() == action && (name.empty() || t.GetName() == name))
+      return &t;
+  return nullptr;
+}
+
+static void ClickOn(const SongTile &t, const ButtonState &b) {
+  Click(t.GetX() + b.x + b.w / 2, t.GetY() + b.y + b.h / 2);
+}
+
+// Songs found are added to playlists, which every profile has, and can be taken out, exported and deleted
+static void TestPlaylists() {
+  Press(KeyHome);
+  SongLibState *library = Is<SongLibState>();
+  REQUIRE(library && library->IsHome());
+  CHECK(Playlists::Names().empty());
+  REQUIRE(Tile(SongTile::Playlists, ""));
+  CHECK(Tile(SongTile::Playlists, "")->m_grade == "Add songs from Search");
+
+  // A new one, by its name
+  library->StartSearch("clementi");
+  REQUIRE(!library->m_song_tiles.empty());
+  const string first = library->m_song_tiles[0].GetPath();
+  CHECK(library->m_song_tiles[0].GetList() == SongTile::ListAdd);
+  ClickOn(library->m_song_tiles[0], library->m_song_tiles[0].ButtonList());
+  REQUIRE(library->m_playlist_panel.IsOpen() && !library->m_typing && TextInput::IsActive());
+  CHECK(library->m_playlist_panel.m_names.empty());
+  LeaveMouse();
+  Screenshot("playlist-add-first");
+  Type("Warm-up [1]");
+  Press(KeyEnter);
+  CHECK(library->m_playlist_panel.IsOpen() && !library->m_playlist_panel.m_error.empty());
+  Backspace(4);
+  Press(KeyEnter);
+  REQUIRE(!library->m_playlist_panel.IsOpen());
+  CHECK(Playlists::Songs("Warm-up") == vector<string>(1, first));
+  // The words can be typed again
+  CHECK(library->m_typing && TextInput::IsActive());
+
+  // Another, to the one that's there
+  library->StartSearch("sonatina");
+  REQUIRE(!library->m_song_tiles.empty());
+  const string second = library->m_song_tiles[0].GetPath();
+  ClickOn(library->m_song_tiles[0], library->m_song_tiles[0].ButtonList());
+  REQUIRE(library->m_playlist_panel.IsOpen() && library->m_playlist_panel.m_rows.size() == 1);
+  LeaveMouse();
+  Screenshot("playlist-add");
+  Click(library->m_playlist_panel.m_rows[0]);
+  CHECK(!library->m_playlist_panel.IsOpen());
+  CHECK(Playlists::Songs("Warm-up") == vector<string>({ first, second }));
+
+  // Once there, it can't be added again
+  ClickOn(library->m_song_tiles[0], library->m_song_tiles[0].ButtonList());
+  REQUIRE(library->m_playlist_panel.IsOpen() && library->m_playlist_panel.m_has[0]);
+  Click(library->m_playlist_panel.m_rows[0]);
+  CHECK(library->m_playlist_panel.IsOpen());
+  Press(KeyEscape);
+  CHECK(!library->m_playlist_panel.IsOpen() && library->m_searching);
+  CHECK(Playlists::Songs("Warm-up").size() == 2);
+
+  // From home: the playlists, and its songs in their order
+  Press(KeyEscape);
+  REQUIRE(library->IsHome() && Tile(SongTile::Playlists, ""));
+  CHECK(Tile(SongTile::Playlists, "")->m_grade == "1 playlist");
+  library->m_focus = -1;
+  ClickOn(*Tile(SongTile::Playlists, ""), Tile(SongTile::Playlists, "")->WholeTile());
+  REQUIRE(library->m_in_playlists && library->m_playlist.empty() && library->m_song_tiles.size() == 1);
+  CHECK(library->m_song_tiles[0].m_grade == "2 songs");
+  LeaveMouse();
+  Screenshot("playlists");
+  ClickOn(library->m_song_tiles[0], library->m_song_tiles[0].WholeTile());
+  REQUIRE(library->m_playlist == "Warm-up" && library->m_song_tiles.size() == 2);
+  CHECK(library->m_song_tiles[0].GetPath() == first && library->m_song_tiles[1].GetPath() == second);
+  CHECK(library->m_song_tiles[0].m_where == "Keyboard_Classics");
+  LeaveMouse();
+  Frame();
+  Screenshot("playlist");
+
+  // A song opened from it leads back to it
+  Press(KeyDown);
+  Press(KeyEnter);
+  REQUIRE(Is<TitleState>());
+  Click(Is<TitleState>()->m_back_button);
+  library = Is<SongLibState>();
+  REQUIRE(library && library->m_in_playlists && library->m_playlist == "Warm-up");
+
+  // Exported in order, with a list of them
+  string folder;
+  CHECK(Playlists::Export("Warm-up", folder).empty());
+  ifstream m3u(folder + "/Warm-up.m3u");
+  const string list((istreambuf_iterator<char>(m3u)), istreambuf_iterator<char>());
+  const string one = "01 - " + first.substr(first.find_last_of('/') + 1), two = "02 - " + second.substr(second.find_last_of('/') + 1);
+  CHECK(list.find("#EXTM3U") == 0 && list.find(one) != string::npos && list.find(two) > list.find(one));
+  CHECK(Midi::ReadFromFile(folder + "/" + one).Notes().size() == Midi::ReadFromFile(first).Notes().size());
+  CHECK(g_file_test((folder + "/" + two).c_str(), G_FILE_TEST_IS_REGULAR));
+
+  // Taken out
+  ClickOn(library->m_song_tiles[0], library->m_song_tiles[0].ButtonList());
+  CHECK(Playlists::Songs("Warm-up") == vector<string>(1, second) && library->m_song_tiles.size() == 1);
+  // Again, the old copy goes
+  CHECK(Playlists::Export("Warm-up", folder).empty());
+  CHECK(!g_file_test((folder + "/" + one).c_str(), G_FILE_TEST_EXISTS));
+  CHECK(g_file_test((folder + "/01 - " + second.substr(second.find_last_of('/') + 1)).c_str(), G_FILE_TEST_IS_REGULAR));
+
+  // A song that's renamed stays in it
+  Playlists::Renamed(second, second + ".renamed");
+  CHECK(Playlists::Songs("Warm-up").empty());
+  Playlists::Renamed(second + ".renamed", second);
+  CHECK(Playlists::Songs("Warm-up") == vector<string>(1, second));
+
+  // Deleted, once it's sure
+  Press(KeyEscape);
+  REQUIRE(library->m_in_playlists && library->m_playlist.empty());
+  CHECK(library->m_focus == 0);
+  ClickOn(library->m_song_tiles[0], library->m_song_tiles[0].ButtonList());
+  CHECK(Playlists::Names().size() == 1 && library->m_song_tiles[0].GetList() == SongTile::ListSure);
+  ClickOn(library->m_song_tiles[0], library->m_song_tiles[0].ButtonList());
+  CHECK(Playlists::Names().empty() && library->m_song_tiles.empty());
+  CHECK(g_file_test(second.c_str(), G_FILE_TEST_IS_REGULAR));
+  Press(KeyEscape);
+  CHECK(library->IsHome());
+  LeaveMouse();
 }
 
 // Ctrl and a letter: Progress, the current song, and the theme in turn
@@ -776,6 +902,7 @@ int main(int argc, char **argv) {
   TestCounts();
   TestSearch();
   TestShortcuts();
+  TestPlaylists();
   TestProgress();
   TestSpeed();
   TestPianos();

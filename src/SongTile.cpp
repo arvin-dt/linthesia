@@ -22,6 +22,8 @@ SongTile::SongTile(int x, int y, string path, string title, bool dir, Tga *frame
   button_play = ButtonState(SongTileWidth - 18 - 60, 26, 60, 28);
   button_sample = ButtonState(button_play.x - 6 - 60, 26, 60, 28);
   button_rename = ButtonState(button_play.x, 57, 60, 17);
+  button_list = button_rename;
+  button_export = ButtonState(button_sample.x, 57, 60, 17);
   button_version = ButtonState(button_sample.x, 57, 60, 17);
   button_match = ButtonState(button_sample.x - 6 - 60, 57, 60, 17);
   button_outside = ButtonState(button_play.x + 26, 22, 34, 28);
@@ -34,6 +36,10 @@ void SongTile::Update(const MouseInfo &translated_mouse) {
     button_outside.Update(translated_mouse);
   if (m_rename)
     button_rename.Update(translated_mouse);
+  if (m_list != NoList)
+    button_list.Update(translated_mouse);
+  if (m_export)
+    button_export.Update(translated_mouse);
   if (m_version >= 0)
     button_version.Update(translated_mouse);
   if (m_match)
@@ -75,6 +81,8 @@ void SongTile::Draw(Renderer &renderer, bool sample_playing, bool chosen) const 
     TileIcons::DrawFolder(renderer, 20, 23, m_color);
   else if (m_action == Search)
     TileIcons::DrawSearch(renderer, 20, 23);
+  else if (m_action == Playlists || m_action == Playlist)
+    TileIcons::DrawPlaylist(renderer, 20, 23);
   else
     TileIcons::DrawNote(renderer, 20, 23, m_color);
 
@@ -87,7 +95,7 @@ void SongTile::Draw(Renderer &renderer, bool sample_playing, bool chosen) const 
   const string below = m_where.empty() ? m_grade : m_grade.empty() ? m_where : m_where + "  -  " + m_grade;
   if (!below.empty()) {
     int size = 14;
-    const string grade = Layout::Fit(below, (m_match ? button_match.x : m_version >= 0 ? button_version.x : m_rename ? button_rename.x : SongTileWidth - 18) - 72 - 10, size, 10);
+    const string grade = Layout::Fit(below, (m_match ? button_match.x : m_version >= 0 || m_export ? button_version.x : m_rename || m_list != NoList ? button_rename.x : SongTileWidth - 18) - 72 - 10, size, 10);
     TextWriter writer(72, 55, renderer, false, size);
     writer << Text(grade, Gray);
   }
@@ -110,6 +118,18 @@ void SongTile::Draw(Renderer &renderer, bool sample_playing, bool chosen) const 
     Layout::DrawButtonBox(renderer, button_rename);
     TextWriter rename(button_rename.x + button_rename.w / 2, button_rename.y + 3, renderer, true, 10);
     rename << "Rename";
+  }
+
+  if (m_export) {
+    Layout::DrawButtonBox(renderer, button_export);
+    TextWriter exports(button_export.x + button_export.w / 2, button_export.y + 3, renderer, true, 10);
+    exports << "Export";
+  }
+
+  if (m_list != NoList) {
+    Layout::DrawButtonBox(renderer, button_list, m_list == ListSure);
+    TextWriter list(button_list.x + button_list.w / 2, button_list.y + 3, renderer, true, 10);
+    list << (m_list == ListAdd ? "Add" : m_list == ListRemove ? "Remove" : m_list == ListDelete ? "Delete" : "Sure?");
   }
 
   if (m_match) {

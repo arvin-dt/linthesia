@@ -11,6 +11,7 @@
 #include "FreePlayState.h"
 #include "PhotoScan.h"
 #include "ProfilePanel.h"
+#include "Playlists.h"
 #include "Progress.h"
 #include "SongPaths.h"
 #include "Renderer.h"
@@ -582,6 +583,7 @@ bool RenamePanel::Apply() {
 
   Uploads::Renamed(m_from, m_to);
   SongPaths::Renamed(m_from, m_to);
+  Playlists::Renamed(m_from, m_to);
   FreePlayState::Renamed(m_from, m_to);
   if (song)
     try {
@@ -623,5 +625,84 @@ void RenamePanel::Draw(Renderer &renderer, int width, int height) const {
   Layout::DrawTextButton(renderer, m_ok, "Rename");
   Layout::DrawTextButton(renderer, m_cancel, "Cancel");
   TextWriter error(width / 2, y + 76, renderer, true, 14);
+  error << m_error;
+}
+
+void PlaylistPanel::Open(const string &song) {
+  m_song = song;
+  m_added = m_error = "";
+  m_names = Playlists::Names();
+  m_has.clear();
+  for (const string &name : m_names)
+    m_has.push_back(Playlists::Contains(name, song));
+  TextInput::Begin("", 40);
+}
+
+void PlaylistPanel::Close() {
+  if (IsOpen())
+    TextInput::End();
+  m_song = "";
+}
+
+bool PlaylistPanel::Add(const string &name) {
+  m_error = Playlists::Check(name);
+  if (!m_error.empty() || !Playlists::Add(name, m_song))
+    return false;
+  m_added = name;
+  Close();
+  return true;
+}
+
+bool PlaylistPanel::Update(const MouseInfo &mouse, bool enter, bool escape, int width, int height) {
+  const int y = height / 2;
+  m_rows.clear();
+  for (size_t i = 0; i < m_names.size() && i < MaxRows; ++i)
+    m_rows.push_back(ButtonState(width / 2 + (i % 2 ? 10 : -280), y - 130 + static_cast<int>(i / 2) * 40, 270, 32));
+  m_ok = ButtonState(width / 2 - 120, y + 60, 110, 32);
+  m_cancel = ButtonState(width / 2 + 10, y + 60, 110, 32);
+
+  m_ok.Update(mouse);
+  m_cancel.Update(mouse);
+  for (ButtonState &row : m_rows)
+    row.Update(mouse);
+
+  if (escape || m_cancel.hit) {
+    Close();
+    return false;
+  }
+  for (size_t i = 0; i < m_rows.size(); ++i)
+    if (m_rows[i].hit && !m_has[i])
+      return Add(m_names[i]);
+  return (enter || m_ok.hit) && Add(TextInput::Text());
+}
+
+void PlaylistPanel::Draw(Renderer &renderer, int width, int height) const {
+  const int y = height / 2;
+  int size = 16;
+  TextWriter title(width / 2, y - 175, renderer, true, size);
+  title << Layout::Fit("Add " + FileSelector::TrimFilename(m_song) + " to a playlist", 560, size, 12);
+
+  if (m_rows.empty()) {
+    TextWriter none(width / 2, y - 100, renderer, true, 14);
+    none << Text("There are no playlists yet. Name the first one.", Gray);
+  }
+  for (size_t i = 0; i < m_rows.size(); ++i) {
+    int fit = 14;
+    Layout::DrawTextButton(renderer, m_rows[i], Layout::Fit(m_names[i] + (m_has[i] ? " (has it)" : ""), m_rows[i].w - 12, fit, 10),
+                           false, !m_has[i]);
+  }
+
+  TextWriter label(width / 2 - 280, y + 2 - 22, renderer, false, 14);
+  label << Text(m_names.size() > MaxRows ? "A new one, or the name of another:" : "Or a new one:", Gray);
+  const ButtonState box(width / 2 - 280, y + 2, 560, 40);
+  Layout::DrawButtonBox(renderer, box);
+  int box_size = 16;
+  const string text = Layout::Fit(TextInput::Text() + "_", box.w - 20, box_size, 10);
+  TextWriter name(width / 2, y + 22 - box_size * 2 / 3, renderer, true, box_size);
+  name << text;
+
+  Layout::DrawTextButton(renderer, m_ok, "Add");
+  Layout::DrawTextButton(renderer, m_cancel, "Cancel");
+  TextWriter error(width / 2, y + 106, renderer, true, 14);
   error << m_error;
 }

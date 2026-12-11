@@ -115,6 +115,8 @@ static const vector<HelpTopic> &Topics() {
                    "Record audio and Add from a link make recordings, which become songs: see Audio." },
       { "Search", "Beside Free Play, at the bottom, or Ctrl+F: type words of a song's name or of its folders, in any order, to find it in the whole library and My Music. "
                   "Down chooses among the songs, and Enter opens one. Back, or Escape, leaves it. A song you open from it leads back to it." },
+      { "Playlists", "Add, below Play in Search, puts a song in a playlist, or a new one. Playlists, beside Search, has them, for every profile. "
+                     "Remove takes a song out, Delete the playlist, but not its songs. Export copies its songs into Music, Linthesia Playlists, in order, with an .m3u file." },
       { "Again", "A song of My Music dropped onto the game again is asked about: a simpler or fuller version of it, its recording read as a piano, "
                  "or matched to a recording: see Match in Audio." },
       { "Uploads", "In My Music: what was added and when, how it went, and what to check. Open goes to the song, and Folder to "

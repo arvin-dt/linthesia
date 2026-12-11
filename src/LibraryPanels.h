@@ -171,4 +171,29 @@ private:
   ButtonState m_ok, m_cancel;
 };
 
+// Adds a song to a playlist: one that's there, or a new one by its name
+class PlaylistPanel {
+public:
+  void Open(const std::string &song);
+  bool IsOpen() const { return !m_song.empty(); }
+  void Close();
+
+  // True once it's added, and then says to which
+  bool Update(const MouseInfo &mouse, bool enter, bool escape, int width, int height);
+  const std::string &Added() const { return m_added; }
+
+  void Draw(Renderer &renderer, int width, int height) const;
+
+private:
+  bool Add(const std::string &name);
+
+  // As many as there's room for. Others are added to by typing their names.
+  const static size_t MaxRows = 6;
+  std::string m_song, m_added, m_error;
+  std::vector<std::string> m_names;
+  std::vector<bool> m_has;
+  std::vector<ButtonState> m_rows;
+  ButtonState m_ok, m_cancel;
+};
+
 #endif // __LIBRARY_PANELS_H

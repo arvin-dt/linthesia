@@ -51,6 +51,7 @@ game_sources = files(
   'UploadsState.cpp',
   'LibraryPanels.cpp',
   'LibrarySearch.cpp',
+  'Playlists.cpp',
   'FilePicker.cpp',
   'ScoreImport.cpp',
   'SheetMusic.cpp',

@@ -117,6 +117,16 @@ namespace TileIcons {
     renderer.SetColor(White);
   }
 
+  void DrawPlaylist(Renderer &renderer, int x, int y) {
+    renderer.SetColor(Shade(0xD0));
+    for (int i = 0; i < 3; ++i)
+      renderer.DrawQuad(x, y + 3 + i * 8, i < 2 ? 22 : 13, 4);
+    Ellipse(renderer, x + 22, y + 27, 5.5f, 4, -0.4f);
+    Quad(renderer, x + 25, y + 8, x + 27.5f, y + 8, x + 27.5f, y + 26, x + 25, y + 26);
+    Quad(renderer, x + 25, y + 8, x + 34, y + 12, x + 34, y + 16, x + 27.5f, y + 13);
+    renderer.SetColor(White);
+  }
+
   void DrawSearch(Renderer &renderer, int x, int y) {
     renderer.SetColor(Shade(0xD0));
     // A ring, around by pieces, and its handle

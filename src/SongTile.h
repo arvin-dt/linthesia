@@ -47,7 +47,7 @@ public:
   }
 
   // Those that aren't files
-  enum Action { OpensFile, FreePlay, AddMusic, ShowUploads, RecordAudio, AddLink, Search };
+  enum Action { OpensFile, FreePlay, AddMusic, ShowUploads, RecordAudio, AddLink, Search, Playlists, Playlist };
   void SetAction(Action action) { m_action = action; }
   Action GetAction() const { return m_action; }
 
@@ -76,6 +76,18 @@ public:
 
   // The folder it's in, before that, when it's found among songs of other folders
   void SetWhere(const string &where) { m_where = where; }
+
+  // Below Play: adds a song to a playlist, takes it out of one, or deletes a playlist (asking first)
+  enum List { NoList, ListAdd, ListRemove, ListDelete, ListSure };
+  void SetList(List list) { m_list = list; }
+  List GetList() const { return m_list; }
+  const ButtonState ButtonList() const { return button_list; }
+
+  const string &GetName() const { return m_name; }
+
+  // Of a playlist: copies its songs out of the game
+  void SetExport(bool exports) { m_export = exports; }
+  const ButtonState ButtonExport() const { return button_export; }
 
   // Makes another version: simpler of hard songs, fuller of others (see Versions). Below 0 for none.
   void SetVersion(int kind) { m_version = kind; }
@@ -162,6 +174,10 @@ private:
   bool m_sheet = false;
   ButtonState button_play;
   ButtonState button_rename;
+  ButtonState button_list;
+  List m_list = NoList;
+  ButtonState button_export;
+  bool m_export = false;
   bool m_rename = false;
   ButtonState button_version;
   int m_version = -1;

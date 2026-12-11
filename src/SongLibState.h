@@ -92,6 +92,18 @@ private:
     // To find it again, after a song that was found
     static bool s_searching;
     static std::string s_query;
+
+    // The playlists, or the songs of one (shared by all profiles). Back leads up from them.
+    void OpenPlaylists(const std::string &playlist);
+    void UpdatePlaylistTiles();
+    // Add, Remove or Delete, below Play
+    void ListButton(size_t tile);
+    bool m_in_playlists = false;
+    std::string m_playlist;
+    std::string m_deleting;  // asked once
+    static bool s_in_playlists;
+    static std::string s_playlist;
+    PlaylistPanel m_playlist_panel;
     void OpenFolder(const std::string &path);
     void ImportDrops();
     void AddMusic();

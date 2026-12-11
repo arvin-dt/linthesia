@@ -230,11 +230,11 @@ static const vector<HelpTopic> &Topics() {
     { "Keys", {
       { "Space", "Pause, while playing. In Free Play, pause or resume the recording, or play the tape." },
       { "Shift+Space", "While playing, starts the section again or, without one, the song. That's a new attempt." },
-      { "Left, Right", "Slower or faster, while playing. In Free Play, the metronome. In lists, they turn the page, "
+      { "Left, Right", "Slower or faster, while playing. In Free Play, the metronome. In Help and Progress, the tabs. In lists, they turn the page, "
                          "or once a song or folder is chosen with Up or Down, go to the one beside it." },
       { "Up, Down", "Zoom, also beside the octave while playing: show less or more of the song at once. Paused, they scroll the sheet music if it's shown. A click on Zoom puts it back as it was. "
                       "In the song library, they choose a song or folder, and Enter opens it." },
-      { "Page Up, Down", "Go back or forward 5 seconds. In the song library, turn the page." },
+      { "Page Up, Down", "Go back or forward 5 seconds. In the song library and Progress, turn the page." },
       { "F2, F3", "Start or end a section at the bar being played. In Free Play, move the split a key down or up." },
       { "F4, F5", "Repeat the section or play it once, and go back to the whole song." },
       { "F7", "Show the sheet music above the falling notes, instead of them, or not at all." },
@@ -250,7 +250,8 @@ static const vector<HelpTopic> &Topics() {
                "In Free Play it first stops, then deselects. Only the Exit button leaves the game." },
       { "Home", "Song library." },
       { "F11", "Full screen." },
-      { "Ctrl+F", "Search the library, from it." },
+      { "Ctrl+F, P, R", "In the song library: Search, Progress, and the song that was opened last." },
+      { "Ctrl+T", "Theme: dark, light, or like the desktop, in turn. From anywhere." },
       { "Ctrl+Q", "Quit, from anywhere. A song being played is saved, as when the window is closed." } } }
   };
   return topics;
@@ -363,8 +364,14 @@ void HelpState::Draw(Renderer &renderer) const {
       height += static_cast<int>(texts.back().size()) * line + gap;
     }
 
-    if (height - gap <= available || size <= 9)
+    if (height - gap <= available)
       break;
+    // At the smallest, the entries come closer instead
+    if (size <= 9) {
+      const int rows = static_cast<int>(entries.size());
+      gap = rows > 1 ? max(2, min(gap, gap - (height - gap - available) / (rows - 1))) : gap;
+      break;
+    }
   }
 
   int y = top;

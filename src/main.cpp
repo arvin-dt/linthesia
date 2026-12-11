@@ -331,11 +331,23 @@ bool DrawingArea::on_key_press(SDL_KeyboardEvent& event) {
     return true;
   }
 
-  // Search in the library, before F can be a note
-  if (event.keysym.sym == SDLK_f && (event.keysym.mod & KMOD_CTRL)) {
-    if (!event.repeat)
-      state_manager->KeyPress(KeySearch);
-    return true;
+  // With Ctrl, before they can be notes. The theme changes anywhere, and the others lead from the library.
+  if (event.keysym.mod & KMOD_CTRL) {
+    const SDL_Keycode key = event.keysym.sym;
+    if (key == SDLK_f || key == SDLK_p || key == SDLK_r || key == SDLK_t) {
+      if (event.repeat)
+        return true;
+      if (key == SDLK_t) {
+        // Dark, light, and then as the desktop is
+        const Appearance::Theme theme = Appearance::GetTheme();
+        Appearance::SetTheme(theme == Appearance::Dark ? Appearance::Light :
+                             theme == Appearance::Light ? Appearance::System : Appearance::Dark);
+        Appearance::Save();
+      }
+      else
+        state_manager->KeyPress(key == SDLK_f ? KeySearch : key == SDLK_p ? KeyProgress : KeySong);
+      return true;
+    }
   }
 
   // With another input, or with Ctrl, they aren't needed as notes

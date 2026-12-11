@@ -497,6 +497,62 @@ static void TestSearch() {
   LeaveMouse();
 }
 
+static void CtrlKey(SDL_Keycode key) {
+  SDL_KeyboardEvent e;
+  memset(&e, 0, sizeof(e));
+  e.type = SDL_KEYDOWN;
+  e.keysym.sym = key;
+  e.keysym.mod = KMOD_LCTRL;
+  s_area->on_key_press(e);
+  Frame();
+  Frame();
+}
+
+// Ctrl and a letter: Progress, the current song, and the theme in turn
+static void TestShortcuts() {
+  Press(KeyHome);
+  REQUIRE(Is<SongLibState>());
+  CtrlKey(SDLK_p);
+  REQUIRE(Is<ProgressState>());
+
+  // Left and Right go from tab to tab, and stop at the ends
+  ProgressState *progress = Is<ProgressState>();
+  CHECK(progress->m_tab == ProgressState::Overview);
+  Press(KeyLeft);
+  CHECK(progress->m_tab == ProgressState::Overview);
+  for (int i = 1; i < ProgressState::TabCount; ++i) {
+    Press(KeyRight);
+    CHECK(progress->m_tab == i);
+  }
+  Press(KeyRight);
+  CHECK(progress->m_tab == ProgressState::TabCount - 1);
+  Press(KeyLeft);
+  CHECK(progress->m_tab == ProgressState::TabCount - 2);
+  // Page Up doesn't leave
+  Press(KeyBackward);
+  CHECK(Is<ProgressState>() && progress->m_page == 0);
+  Press(KeyHome);
+  REQUIRE(Is<SongLibState>());
+
+  if (Is<SongLibState>()->m_state.midi) {
+    CtrlKey(SDLK_r);
+    CHECK(Is<TitleState>());
+    Press(KeyHome);
+  }
+  REQUIRE(Is<SongLibState>());
+
+  const Appearance::Theme before = Appearance::GetTheme();
+  Appearance::SetTheme(Appearance::Dark);
+  CtrlKey(SDLK_t);
+  CHECK(Appearance::GetTheme() == Appearance::Light);
+  CtrlKey(SDLK_t);
+  CHECK(Appearance::GetTheme() == Appearance::System);
+  CtrlKey(SDLK_t);
+  CHECK(Appearance::GetTheme() == Appearance::Dark);
+  Appearance::SetTheme(before);
+  Appearance::Save();
+}
+
 // Progress, at the bottom of the library, plays what was played
 static void TestProgress() {
   OpenClassics();
@@ -719,6 +775,7 @@ int main(int argc, char **argv) {
   TestKeys();
   TestCounts();
   TestSearch();
+  TestShortcuts();
   TestProgress();
   TestSpeed();
   TestPianos();

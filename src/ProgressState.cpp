@@ -228,13 +228,20 @@ void ProgressState::Update() {
     return;
   }
 
-  if (IsKeyPressed(KeyEscape) || IsKeyPressed(KeyBackward) || m_back.hit) {
+  if (IsKeyPressed(KeyEscape) || m_back.hit) {
     GoBack();
     return;
   }
 
-  if (IsKeyPressed(KeyLeft) || (m_prev.hit && m_page > 0)) TurnPage(-1);
-  if (IsKeyPressed(KeyRight) || (m_next.hit && m_page + 1 < PageCount())) TurnPage(1);
+  // The arrows go from tab to tab, as in Help, and Page Up and Down turn the pages
+  const int turn = IsKeyPressed(KeyRight) ? 1 : IsKeyPressed(KeyLeft) ? -1 : 0;
+  if (turn && m_tab + turn >= 0 && m_tab + turn < TabCount) {
+    Show(static_cast<Tab>(m_tab + turn));
+    return;
+  }
+
+  if (IsKeyPressed(KeyBackward) || (m_prev.hit && m_page > 0)) TurnPage(-1);
+  if (IsKeyPressed(KeyForward) || (m_next.hit && m_page + 1 < PageCount())) TurnPage(1);
 
   for (int i = 0; i < TabCount; ++i) {
     m_tabs[i].Update(mouse);

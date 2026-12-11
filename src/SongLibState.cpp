@@ -620,12 +620,12 @@ void SongLibState::Update() {
         return;
     }
 
-    if (m_progress_button.hit) {
+    if (m_progress_button.hit || IsKeyPressed(KeyProgress)) {
         ChangeState(new ProgressState(m_state));
         return;
     }
 
-    if (m_state.midi && m_song_button.hit) {
+    if (m_state.midi && (m_song_button.hit || IsKeyPressed(KeySong))) {
         ChangeState(new TitleState(m_state));
         return;
     }

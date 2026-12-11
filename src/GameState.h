@@ -86,7 +86,9 @@ enum GameKey {
   KeyHandRight = 0x10000000,
   KeyRemember  = 0x20000000,
   KeyRestart   = 0x40000000,
-  KeySearch    = 0x80000000
+  KeySearch    = 0x80000000,
+  KeyProgress  = 0x100000000,
+  KeySong      = 0x200000000
 };
 
 enum MouseButton {

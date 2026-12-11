@@ -431,7 +431,7 @@ static void TestSearch() {
   SongLibState *library = Is<SongLibState>();
   REQUIRE(library && library->IsHome());
   // With a song, a narrow window leaves it for the song
-  CHECK(library->m_search_shown || (library->m_state.midi && library->m_song_button.x == Layout::BottomLeft(4, 0).x));
+  CHECK(library->m_search_shown || (library->m_state.midi && library->m_song_button.x == Layout::BottomLeft(3, 0).x));
   if (library->m_search_shown)
     Click(library->m_search_button);
   else

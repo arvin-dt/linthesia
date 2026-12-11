@@ -153,13 +153,16 @@ private:
     // What a click on it does, apart from its buttons. False if it's nothing.
     bool OpenTile(size_t i, bool by_key);
 
+    // A small one, beside Fullscreen
     ButtonState m_exit_button;
     ButtonState m_song_button;
     ButtonState m_path_up_button;
     ButtonState m_progress_button;
     ButtonState m_search_button;
+    ButtonState m_playlists_button;
     bool m_search_shown = true;
     bool m_page_arrows = false;  // Previous and Next, if there's little room
+    // At the top right, beside the theme
     ButtonState m_help_button;
     ButtonState m_next_page_button;
     ButtonState m_prev_page_button;

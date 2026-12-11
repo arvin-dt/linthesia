@@ -427,17 +427,21 @@ void SongLibState::PlaceControls() {
 
     m_path_up_button = Layout::BottomLeft(0, height);
     m_home_button.PlaceAtBottom(height);
-    m_exit_button = Layout::BottomLeft(1, height);
-    m_help_button = Layout::BottomLeft(2, height);
-    m_progress_button = Layout::BottomLeft(3, height);
-    m_search_button = Layout::BottomLeft(4, height);
-    m_song_button = Layout::BottomLeft(5, height);
+    m_progress_button = Layout::BottomLeft(1, height);
+    m_search_button = Layout::BottomLeft(2, height);
+    m_playlists_button = Layout::BottomLeft(3, height);
+    m_song_button = Layout::BottomLeft(4, height);
+
+    m_help_button = ButtonState(Header::ControlX(2, width), 12, Header::ControlWidth, 26);
+    // Left of Fullscreen, and as small
+    m_exit_button = ButtonState(width - Layout::ScreenMarginX - 2*FullscreenButton::Width - Header::ControlGap, 46,
+                                FullscreenButton::Width, FullscreenButton::Height);
 
     m_next_page_button = Layout::BottomRight(0, width, height);
     m_prev_page_button = Layout::BottomRight(1, width, height);
 
     // Only arrows, if the words don't fit beside the others
-    const ButtonState &last = m_state.midi ? m_song_button : m_search_button;
+    const ButtonState &last = m_state.midi ? m_song_button : m_playlists_button;
     m_page_arrows = last.x + last.w + 12 > m_prev_page_button.x;
     if (m_page_arrows) {
         m_next_page_button.w = m_prev_page_button.w = Layout::HomeButtonWidth;
@@ -448,7 +452,8 @@ void SongLibState::PlaceControls() {
     // Search is also a tile at home, so it gives way to the song if even the arrows don't fit
     m_search_shown = !m_state.midi || last.x + last.w + 12 <= m_prev_page_button.x;
     if (!m_search_shown) {
-        m_song_button = m_search_button;
+        m_song_button = m_playlists_button;
+        m_playlists_button = m_search_button;
         m_search_button = ButtonState();
     }
 
@@ -706,7 +711,14 @@ void SongLibState::Update() {
     m_progress_button.Update(mouse);
     if (m_search_shown)
         m_search_button.Update(mouse);
+    m_playlists_button.Update(mouse);
     m_help_button.Update(mouse);
+
+    if (m_playlists_button.hit && !(m_in_playlists && m_playlist.empty())) {
+        m_skip_next_mouse_up = true;
+        OpenPlaylists("");
+        return;
+    }
 
     if ((IsKeyPressed(KeySearch) || (m_search_shown && m_search_button.hit)) && !m_searching) {
         m_skip_next_mouse_up = m_search_button.hit;
@@ -1437,11 +1449,12 @@ void SongLibState::Draw(Renderer &renderer) const {
     m_home_button.Draw(renderer);
 
     Layout::DrawIconButton(renderer, m_path_up_button, Layout::IconBack, "Back", false, !PathTitle().empty());
-    Layout::DrawIconButton(renderer, m_exit_button, Layout::IconExit, "Exit");
+    Layout::DrawIconButton(renderer, m_exit_button, Layout::IconExit, "");
     Layout::DrawIconButton(renderer, m_progress_button, Layout::IconProgress, "Progress");
     Layout::DrawIconButton(renderer, m_help_button, Layout::IconHelp, "Help");
     if (m_search_shown)
         Layout::DrawIconButton(renderer, m_search_button, Layout::IconSearch, "Search", m_searching);
+    Layout::DrawIconButton(renderer, m_playlists_button, Layout::IconPlaylist, "Playlists", m_in_playlists);
     if (m_state.midi)
         Layout::DrawIconButton(renderer, m_song_button, Layout::IconSong, "Current Song");
 
@@ -1462,7 +1475,7 @@ void SongLibState::Draw(Renderer &renderer) const {
     }
 
     // Between the buttons, however many there are
-    const int message_left = (m_state.midi ? m_song_button : m_search_shown ? m_search_button : m_progress_button).x + Layout::BottomButtonWidth + 12;
+    const int message_left = (m_state.midi ? m_song_button : m_playlists_button).x + Layout::BottomButtonWidth + 12;
     const int message_right = m_prev_page_button.x - 12;
     int message_size = 14;
     while (message_size > 9 && TextWriter::Width(m_message, message_size) > message_right - message_left)
@@ -1510,7 +1523,7 @@ void SongLibState::Draw(Renderer &renderer) const {
         TextWriter title(path_x, 17, renderer, false, 14);
 
         // Keep the end of a long path clear of the pickers
-        const int path_width = GetStateWidth() - Layout::ScreenMarginX - 2*Header::ControlWidth - Header::ControlGap - 16 - path_x;
+        const int path_width = GetStateWidth() - Layout::ScreenMarginX - Header::ControlsWidth - 16 - path_x;
         while (path_title.length() > 4 && TextWriter::Width(path_title, 14) > path_width)
             path_title = ".." + path_title.substr(3);
         title << path_title.c_str();

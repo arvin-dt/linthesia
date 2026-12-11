@@ -227,6 +227,14 @@ namespace Layout {
       renderer.DrawPolygon({ { cx - 8, cy - 5 }, { cx - 1, cy - 3 }, { cx - 1, cy + 7 }, { cx - 8, cy + 5 } });
       renderer.DrawPolygon({ { cx + 1, cy - 3 }, { cx + 8, cy - 5 }, { cx + 8, cy + 5 }, { cx + 1, cy + 7 } });
       break;
+    case IconPlaylist:
+      // Lines of a list, and a note at the end of the last one
+      for (int i = 0; i < 3; ++i)
+        renderer.DrawQuad(int(cx) - 8, int(cy) - 6 + i * 5, i < 2 ? 11 : 7, 2);
+      renderer.DrawPolygon(Arc(cx + 3, cy + 5, 3, 2.3f));
+      renderer.DrawQuad(int(cx) + 4, int(cy) - 6, 2, 11);
+      renderer.DrawPolygon({ { cx + 6, cy - 6 }, { cx + 9, cy - 4 }, { cx + 9, cy - 2 }, { cx + 6, cy - 4 } });
+      break;
     case NoIcon:
       break;
     }

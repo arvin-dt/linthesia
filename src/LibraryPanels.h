@@ -78,6 +78,49 @@ private:
   ButtonState m_piano, m_cover, m_cancel;
 };
 
+// Records what the computer plays, or a microphone, into My Music
+class RecordPanel {
+public:
+  enum Answer { None, Recorded, Cancel };
+
+  void Open();
+  bool IsOpen() const { return m_open; }
+  // Stops recording, and forgets it
+  void Close();
+
+  // Once recorded, Path() is the file
+  Answer Update(const MouseInfo &mouse, bool escape, int width, int height);
+  void Draw(Renderer &renderer, int width, int height) const;
+  const std::string &Path() const { return m_path; }
+
+private:
+  bool m_open = false;
+  std::string m_message, m_path;
+  ButtonState m_playback, m_microphone, m_stop, m_cancel;
+};
+
+// Takes the sound of a web page into My Music
+class LinkPanel {
+public:
+  enum Answer { None, Taken, Cancel };
+
+  void Open();
+  bool IsOpen() const { return m_open; }
+  void Close();
+
+  // Once taken, Path() is the file
+  Answer Update(const MouseInfo &mouse, bool enter, bool escape, int width, int height);
+  void Draw(Renderer &renderer, int width, int height) const;
+  const std::string &Path() const { return m_path; }
+
+private:
+  void Begin();
+
+  bool m_open = false, m_typing = false;
+  std::string m_message, m_path;
+  ButtonState m_take, m_cancel, m_paste;
+};
+
 // Asks for the new name of a song or folder
 class RenamePanel {
 public:

@@ -6,6 +6,7 @@
 
 #include "LibraryPanels.h"
 #include "AudioScan.h"
+#include "AudioSources.h"
 #include "FileSelector.h"
 #include "FreePlayState.h"
 #include "PhotoScan.h"
@@ -213,6 +214,223 @@ void AudioPanel::Draw(Renderer &renderer, int width, int) const {
   write("Makes a piano version, of any instruments and voices.", x, 260, 16, false);
   write("Takes two to four times as long. Not for commercial use.", x, 284, 15, true);
   Layout::DrawTextButton(renderer, m_cancel, "Not now");
+}
+
+static void WriteAt(Renderer &renderer, int width, const string &text, int x, int y, int size, bool gray) {
+  const string fitted = Layout::Fit(text, width - x - Left, size, 10);
+  TextWriter w(x, y, renderer, false, size);
+  if (gray) w << Text(fitted, Gray);
+  else w << fitted;
+}
+
+// ---- Recording ----
+
+void RecordPanel::Open() {
+  m_open = true;
+  m_message = m_path = "";
+}
+
+void RecordPanel::Close() {
+  AudioCapture::Cancel();
+  m_open = false;
+}
+
+static string Clock(double seconds) {
+  const int s = static_cast<int>(seconds);
+  return STRING(s / 60 << ":" << (s % 60 < 10 ? "0" : "") << s % 60);
+}
+
+RecordPanel::Answer RecordPanel::Update(const MouseInfo &mouse, bool escape, int width, int height) {
+  m_playback = ButtonState(Left, 158, 190, 38);
+  m_microphone = ButtonState(Left, 258, 190, 38);
+  m_stop = ButtonState(Left, 158, 190, 38);
+  m_cancel = ButtonState(width - Left - 110, height - 60, 110, 34);
+  m_cancel.Update(mouse);
+  if (escape || m_cancel.hit) {
+    Close();
+    return Cancel;
+  }
+
+  // Once the file is made
+  string path, why;
+  if (AudioCapture::Take(path, why)) {
+    m_message = why;
+    if (path.empty())
+      return None;
+    m_path = path;
+    m_open = false;
+    return Recorded;
+  }
+
+  if (AudioCapture::IsBusy()) {
+    if (AudioCapture::IsRecording()) {
+      m_stop.Update(mouse);
+      if (m_stop.hit)
+        AudioCapture::Stop();
+    }
+    return None;
+  }
+
+  m_playback.Update(mouse);
+  m_microphone.Update(mouse);
+  if (!m_playback.hit && !m_microphone.hit)
+    return None;
+
+  const string music = MyMusic::Path();
+  if (music.empty()) {
+    m_message = "The music folder can't be used.";
+    return None;
+  }
+  char date[32];
+  const time_t now = time(0);
+  strftime(date, sizeof(date), "%Y-%m-%d %H.%M.%S", localtime(&now));
+  m_message = AudioCapture::Start(m_playback.hit ? AudioCapture::Playback : AudioCapture::Microphone, music,
+                                  STRING("Recorded " << date));
+  return None;
+}
+
+void RecordPanel::Draw(Renderer &renderer, int width, int height) const {
+  const int x = Left + 210;
+  if (AudioCapture::IsBusy()) {
+    const bool recording = AudioCapture::IsRecording();
+    WriteAt(renderer, width, recording ? "Recording... " + Clock(AudioCapture::Seconds()) : string("Saving the recording..."),
+            Left, 84, 22, false);
+    WriteAt(renderer, width, STRING("With " << AudioCapture::Tool() << ". It stops by itself after " << AudioCapture::MaxSeconds / 60 << " minutes."),
+            Left, 118, 15, true);
+    if (recording) {
+      Layout::DrawTextButton(renderer, m_stop, "Stop and read it");
+      const double silence = AudioCapture::Silence();
+      const string status = !AudioCapture::Heard() ? "Waiting for the song. Take your time to start it."
+                          : silence >= 1 ? STRING("Quiet for " << static_cast<int>(silence) << " of " << AudioCapture::SilentSeconds << " seconds")
+                          : string("Hearing it.");
+      WriteAt(renderer, width, status, x, 160, 16, false);
+      WriteAt(renderer, width, STRING("It stops by itself " << AudioCapture::SilentSeconds << " seconds after the song ends, "
+                                      "and the silence before and after it is cut."), x, 184, 15, true);
+    }
+    Layout::DrawTextButton(renderer, m_cancel, "Cancel");
+  }
+  else {
+    WriteAt(renderer, width, "What should be recorded?", Left, 84, 22, false);
+    WriteAt(renderer, width, "A song is read from what is heard, once it's stopped.", Left, 118, 15, true);
+
+    const vector<string> playback = AudioCapture::Tools(AudioCapture::Playback);
+    const vector<string> microphone = AudioCapture::Tools(AudioCapture::Microphone);
+    const auto tools = [](const vector<string> &names) {
+      string others;
+      for (size_t i = 1; i < names.size(); ++i)
+        others += (others.empty() ? "" : ", ") + names[i];
+      return "With " + names[0] + (others.empty() ? "." : ", or if that can't: " + others + ".");
+    };
+    Layout::DrawTextButton(renderer, m_playback, "What this plays", false, !playback.empty());
+    WriteAt(renderer, width, "What the computer plays, such as a song in a web browser.", x, 160, 16, false);
+    WriteAt(renderer, width, playback.empty() ? AudioCapture::Missing(AudioCapture::Playback) : tools(playback), x, 184, 15, true);
+    Layout::DrawTextButton(renderer, m_microphone, "A microphone", false, !microphone.empty());
+    WriteAt(renderer, width, "What the microphone hears, such as a piano in the room.", x, 260, 16, false);
+    WriteAt(renderer, width, microphone.empty() ? AudioCapture::Missing(AudioCapture::Microphone) : tools(microphone), x, 284, 15, true);
+    Layout::DrawTextButton(renderer, m_cancel, "Not now");
+  }
+  WriteAt(renderer, width, m_message, Left, height - 92, 14, false);
+}
+
+// ---- Links ----
+
+const static size_t MaxLinkLength = 500;
+
+void LinkPanel::Open() {
+  m_open = true;
+  m_message = m_path = "";
+  Begin();
+}
+
+void LinkPanel::Begin() {
+  // What was copied, if it's a link
+  string copied;
+  if (char *text = SDL_GetClipboardText()) {
+    copied = text;
+    SDL_free(text);
+  }
+  TextInput::Begin(AudioLink::IsLink(copied) && copied.size() <= MaxLinkLength ? copied : "", MaxLinkLength, true);
+  m_typing = true;
+}
+
+void LinkPanel::Close() {
+  if (m_typing)
+    TextInput::End();
+  m_typing = false;
+  AudioLink::Cancel();
+  m_open = false;
+}
+
+LinkPanel::Answer LinkPanel::Update(const MouseInfo &mouse, bool enter, bool escape, int width, int height) {
+  m_take = ButtonState(width / 2 - 120, height / 2 + 30, 110, 32);
+  m_cancel = ButtonState(width / 2 + 10, height / 2 + 30, 110, 32);
+  m_cancel.Update(mouse);
+
+  string path, why;
+  if (AudioLink::Take(path, why)) {
+    if (!path.empty()) {
+      m_path = path;
+      m_open = false;
+      return Taken;
+    }
+    m_message = why;
+    Begin();
+  }
+
+  if (escape || m_cancel.hit) {
+    Close();
+    return Cancel;
+  }
+  if (AudioLink::IsBusy())
+    return None;
+
+  m_take.Update(mouse);
+  if (!enter && !m_take.hit)
+    return None;
+
+  const string url = TextInput::Text();
+  const string music = MyMusic::Path();
+  if (AudioLink::Program().empty())
+    m_message = AudioLink::Missing() + " is needed. See Links in Help.";
+  else if (!AudioLink::IsLink(url))
+    m_message = "That isn't a link. It begins with https://";
+  else if (music.empty())
+    m_message = "The music folder can't be used.";
+  else if (AudioLink::Start(url, music)) {
+    m_message = "";
+    TextInput::End();
+    m_typing = false;
+  }
+  return None;
+}
+
+void LinkPanel::Draw(Renderer &renderer, int width, int height) const {
+  const int y = height / 2;
+  TextWriter title(width / 2, y - 120, renderer, true, 16);
+  title << "The link of a page with a song";
+  TextWriter hint(width / 2, y - 94, renderer, true, 13);
+  hint << Text("Its sound is taken with yt-dlp, and then read like a dropped recording. Only what you may download.", Gray);
+
+  const ButtonState box(width / 2 - 280, y - 50, 560, 40);
+  int size = 14;
+  if (AudioLink::IsBusy()) {
+    TextWriter busy(width / 2, y - 40, renderer, true, 16);
+    busy << STRING("Taking the sound... " << AudioLink::Percent() << " %");
+  }
+  else {
+    Layout::DrawButtonBox(renderer, box, TextInput::IsSelected());
+    const string text = Layout::Fit(TextInput::Text() + (TextInput::IsSelected() ? "" : "_"), box.w - 20, size, 10);
+    TextWriter link(width / 2, y - 30 - size * 2 / 3, renderer, true, size);
+    link << text;
+    Layout::DrawTextButton(renderer, m_take, "Add");
+  }
+  Layout::DrawTextButton(renderer, m_cancel, "Cancel");
+
+  const string missing = AudioLink::Missing();
+  TextWriter message(width / 2, y + 76, renderer, true, 14);
+  message << (!m_message.empty() ? m_message
+              : !missing.empty() ? missing + " is needed: make links, in the source of the game. Ctrl+V pastes."
+              : "Ctrl+V pastes.");
 }
 
 const static size_t MaxNameLength = 80;

@@ -72,6 +72,10 @@ Of songs with other instruments or voices, it makes a piano cover instead, with 
     $ make audio            # uv and linthesia-audio (1.2 GB): what's missing of them
     $ make audio-uninstall  # removes linthesia-audio and its models
 
+Recordings can also be made in the game: *Record audio* in My Music records what the computer plays, or a microphone, with whichever of `pw-record`, `parecord`, `ffmpeg` or `arecord` works. It stops by itself 8 seconds after the song ends, and the silence before and after it is cut. It's kept as FLAC if `flac` or `ffmpeg` is there, otherwise as WAV. *Add from a link* takes the sound of a web page with [yt-dlp](https://github.com/yt-dlp/yt-dlp) and ffmpeg; only use it for what you may download.
+
+    $ make links            # yt-dlp (with uv) and ffmpeg (uses sudo): what's missing of them
+
 Run `make audio` again after updating the source. Set `LINTHESIA_AUDIO` to the whole path of linthesia-audio if it's elsewhere, or to nothing to never use it. Help (the Audio tab) tells whether it was found.
 
 ## Credits

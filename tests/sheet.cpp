@@ -6,6 +6,7 @@
 #include "SongRemoval.h"
 #include <csignal>
 #include "harness.h"
+#include "AudioSources.h"
 #include "Notation.h"
 #include "FilePicker.h"
 #include "PhotoScan.h"
@@ -2280,6 +2281,195 @@ static void TestAudio() {
   REQUIRE(SheetMusic::Available());
 }
 
+// Waits for the reading of recordings, and says how it went
+static string ReadAll(SongLibState *library) {
+  for (int i = 0; i < 500 && (ScoreImport::IsBusy() || AudioLink::IsBusy()); ++i) {
+    SDL_Delay(20);
+    Frame();
+  }
+  Frame();
+  return library->m_message;
+}
+
+static void TestSources() {
+  const string dir = TestDir() + "/sources", bin = dir + "/bin", program = dir + "/listen", music = MyMusic::Path();
+  const string path = getenv("PATH");
+  mkdir(dir.c_str(), 0755);
+  mkdir(bin.c_str(), 0755);
+  const string works = "[ \"$1\" = --cover ] && shift\necho progress 50\ncp '" + Song(Clementi) + "' \"$2\"\n";
+  Program(program, works);
+  setenv("LINTHESIA_AUDIO", program.c_str(), 1);
+  Start(new SongLibState(NewState()));
+  SongLibState *library = Is<SongLibState>();
+  library->OpenFolder(music);
+
+  // Recording: each program is tried, in its order, until one keeps going
+  for (const char *tool : { "sh", "nice", "cp", "head", "sleep", "cat", "printf" })
+    symlink(g_find_program_in_path(tool), (bin + "/" + tool).c_str());
+  setenv("PATH", bin.c_str(), 1);
+  CHECK(AudioCapture::Tools(AudioCapture::Playback).empty() && AudioCapture::Tools(AudioCapture::Microphone).empty());
+  CHECK(AudioCapture::Start(AudioCapture::Playback, dir, "x") == AudioCapture::Missing(AudioCapture::Playback));
+  Program(bin + "/arecord", "exit 1\n");
+  CHECK(AudioCapture::Tools(AudioCapture::Playback).empty() && AudioCapture::Tools(AudioCapture::Microphone) == vector<string>{ "arecord" });
+  CHECK(AudioCapture::Start(AudioCapture::Microphone, dir, "x").find("could start") != string::npos && !AudioCapture::IsBusy());
+
+  // Raw sound, faster than it plays: seconds of silence, of noise, and of silence again
+  const string recorded = dir + "/recorded";
+  const auto records = [&](int before, int sound, int after) {
+    return STRING("echo \"$0 $*\" >> '" << recorded << "'\ntrap 'exit 0' INT\n"
+                  "head -c " << before * 176400 << " /dev/zero\nhead -c " << sound * 176400 << " /dev/urandom\n"
+                  "head -c " << after * 176400 << " /dev/zero\nwhile :; do sleep 0.05; done\n");
+  };
+  const auto wait_record = [&]() {
+    for (int i = 0; i < 300 && AudioCapture::IsBusy(); ++i) {
+      SDL_Delay(20);
+      Frame();
+    }
+    // Then it's handed over, and asked about
+    Frame();
+    Frame();
+  };
+  Program(bin + "/pw-record", "exit 1\n");
+  // Only noise: it goes on until it's stopped
+  Program(bin + "/parecord", records(0, 30, 0));
+  library->m_record.Open();
+  Frame();
+  Frame();
+  LeaveMouse();
+  Screenshot("record-ask");
+  Click(library->m_record.m_playback);
+  REQUIRE(AudioCapture::IsRecording() && AudioCapture::Tool() == "parecord");
+  for (int i = 0; i < 100 && AudioCapture::Seconds() < 30; ++i) {
+    SDL_Delay(20);
+    Frame();
+  }
+  CHECK(AudioCapture::IsRecording() && AudioCapture::Heard() && AudioCapture::Silence() < 1);
+  LeaveMouse();
+  Screenshot("record-going");
+  Click(library->m_record.m_stop);
+  wait_record();
+  CHECK(!AudioCapture::IsBusy() && !library->m_record.IsOpen());
+  CHECK(Read(recorded).find("@DEFAULT_MONITOR@") != string::npos && Read(recorded).find("--raw") != string::npos);
+  Frame();
+  REQUIRE(library->m_audio.IsOpen());
+  Press(KeyEscape);
+  // Kept as WAV without anything to make it smaller, of all that was heard
+  string made;
+  for (const string &f : Files(music))
+    if (f.compare(0, 9, "Recorded ") == 0)
+      made = music + "/" + f;
+  REQUIRE(MyMusic::IsAudio(made) && made.substr(made.size() - 4) == ".wav");
+  CHECK(Read(made).size() == 44 + 30 * 176400u);
+  for (const string &f : Files(music))
+    CHECK(f.find(".raw") == string::npos);
+  remove(made.c_str());
+
+  // Ends by itself 8 seconds after the song, which can begin late. The silence is cut, but for a second.
+  Program(bin + "/parecord", records(20, 5, 30));
+  library->m_record.Open();
+  Frame();
+  Click(library->m_record.m_microphone);
+  wait_record();
+  CHECK(!library->m_record.IsOpen() && library->m_audio.IsOpen());
+  Press(KeyEscape);
+  made = "";
+  for (const string &f : Files(music))
+    if (f.compare(0, 9, "Recorded ") == 0)
+      made = music + "/" + f;
+  REQUIRE(!made.empty());
+  CHECK(Read(made).size() == 44 + 7 * 176400u);
+  remove(made.c_str());
+
+  // Only silence is nothing
+  Program(bin + "/parecord", records(12, 0, 0));
+  library->m_record.Open();
+  Frame();
+  Click(library->m_record.m_microphone);
+  for (int i = 0; i < 20; ++i)
+    Frame();
+  Click(library->m_record.m_stop);
+  wait_record();
+  CHECK(library->m_record.IsOpen() && library->m_record.m_message.find("Nothing was heard") == 0);
+  Press(KeyEscape);
+
+  // Smaller, with flac. Then read like a dropped recording.
+  Program(bin + "/flac", "printf fLaC > \"$3\"\ncat \"$4\" >> \"$3\"\n");
+  Program(bin + "/parecord", records(1, 5, 9));
+  library->m_record.Open();
+  Frame();
+  Click(library->m_record.m_playback);
+  wait_record();
+  REQUIRE(library->m_audio.IsOpen());
+  Click(library->m_audio.m_piano);
+  CHECK(ReadAll(library) == "Added 1 song");
+  REQUIRE(!Uploads::List().empty() && Uploads::List()[0].songs.size() == 1);
+  const string song = Uploads::List()[0].songs[0];
+  const string base = music + "/" + song.substr(0, song.size() - 4);
+  CHECK(song.compare(0, 9, "Recorded ") == 0 && MyMusic::IsAudio(base + ".flac") && !Exists(base + ".wav"));
+
+  // Cancelled, nothing is left
+  remove(recorded.c_str());
+  Program(bin + "/parecord", records(0, 30, 0));
+  library->m_record.Open();
+  Frame();
+  Click(library->m_record.m_microphone);
+  REQUIRE(AudioCapture::IsRecording());
+  Click(library->m_record.m_cancel);
+  CHECK(!AudioCapture::IsBusy() && !library->m_record.IsOpen() && Exists(recorded));
+  CHECK(Read(recorded).find("@DEFAULT_MONITOR@") == string::npos);
+  for (int i = 0; i < 50; ++i) {
+    SDL_Delay(20);
+    Frame();
+  }
+  for (const string &f : Files(music))
+    CHECK(f.compare(0, 9, "Recorded ") != 0 || f == song || f == song.substr(0, song.size() - 4) + ".flac");
+  for (const char *tool : { "flac", "parecord", "pw-record", "arecord" })
+    remove((bin + "/" + tool).c_str());
+  setenv("PATH", path.c_str(), 1);
+
+  // Links: needs yt-dlp and ffmpeg
+  setenv("PATH", bin.c_str(), 1);
+  CHECK(AudioLink::Program().empty() && AudioLink::Missing() == "yt-dlp and ffmpeg");
+  CHECK(AudioLink::IsLink("https://example.com/a") && !AudioLink::IsLink("example.com/a") && !AudioLink::IsLink("https://a b"));
+  const string asked = dir + "/asked";
+  Program(bin + "/ffmpeg", "exit 1\n");
+  Program(bin + "/yt-dlp",
+          "echo \"$*\" > '" + asked + "'\nwhile [ $# -gt 1 ]; do [ \"$1\" = -o ] && out=$2; shift; done\n"
+          "[ \"$1\" = https://example.com/fails ] && { echo 'ERROR: [generic] fails: Unable to download webpage: HTTP Error 404: Not Found (caused by <HTTPError 404>)' >&2; exit 1; }\n"
+          "file=\"${out%/*}/A Song.mp3\"\nprintf ID3xxxxxxxxxxxxxxxx > \"$file\"\necho 'progress  50.0%'\necho \"file $file\"\n");
+  setenv("PATH", (bin + ":" + path).c_str(), 1);
+  library->m_link.Open();
+  Frame();
+  TextInput::Begin("not a link", 500, false);
+  Click(library->m_link.m_take);
+  CHECK(library->m_link.m_message.find("isn't a link") != string::npos);
+  TextInput::Begin("https://example.com/fails", 500, false);
+  Click(library->m_link.m_take);
+  ReadAll(library);
+  Frame();
+  CHECK(library->m_link.IsOpen() && library->m_link.m_message == "yt-dlp: Unable to download webpage: HTTP Error 404: Not Found");
+  // As yt-dlp reads it
+  CHECK(Read(asked).find("--match-filter duration <=? 1200 ") != string::npos);
+  LeaveMouse();
+  Screenshot("link-failed");
+  TextInput::Begin("https://example.com/song", 500, false);
+  Click(library->m_link.m_take);
+  for (int i = 0; i < 200 && library->m_link.IsOpen(); ++i) {
+    SDL_Delay(20);
+    Frame();
+  }
+  CHECK(!library->m_link.IsOpen() && Read(asked).find("-- https://example.com/song") != string::npos);
+  Frame();
+  REQUIRE(library->m_audio.IsOpen());
+  Click(library->m_audio.m_piano);
+  CHECK(ReadAll(library) == "Added 1 song");
+  CHECK(Exists(music + "/A Song.mid") && MyMusic::IsAudio(music + "/A Song.mp3"));
+  CHECK(!Exists(STRING(music << "/.linthesia-link-" << getpid())));
+
+  setenv("PATH", path.c_str(), 1);
+  setenv("LINTHESIA_AUDIO", "", 1);
+}
+
 static void TestPicker() {
   const string dir = TestDir() + "/picked", picker = TestDir() + "/picker", music = MyMusic::Path();
   mkdir(dir.c_str(), 0755);
@@ -2481,6 +2671,7 @@ int main(int argc, char **argv) {
   TestRemove();
   TestPicker();
   TestFolders();
+  TestSources();
   TestMeasures();
   TestTimes();
   TestView();

@@ -143,6 +143,18 @@ program homr 'exit 0'
 run photos
 check 'has "installed by uv" && ! did "tool install"'
 
+# Links: yt-dlp with uv, and ffmpeg with the system
+fresh
+run links
+check '[ $code = 0 ] && did "uv tool install yt-dlp" && did "apt-get install -y ffmpeg"'
+fresh
+program ffmpeg 'exit 0'
+program yt-dlp 'exit 0'
+run links
+check '[ $code = 0 ] && has "yt-dlp: left alone" && ! did apt-get && ! did "tool install"'
+run status
+check 'has "Links:" && ! has "ffmpeg isn'"'"'t there"'
+
 # Too old
 fresh
 program mscore 'echo MuseScore3 3.2.3'

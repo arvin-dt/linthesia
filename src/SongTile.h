@@ -46,7 +46,7 @@ public:
   }
 
   // Those that aren't files
-  enum Action { OpensFile, FreePlay, AddMusic, ShowUploads };
+  enum Action { OpensFile, FreePlay, AddMusic, ShowUploads, RecordAudio, AddLink };
   void SetAction(Action action) { m_action = action; }
   Action GetAction() const { return m_action; }
 

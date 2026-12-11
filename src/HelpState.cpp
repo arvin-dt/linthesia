@@ -108,7 +108,8 @@ static const vector<HelpTopic> &Topics() {
       { "Drills", "Scales, arpeggios, chords, progressions and five finger exercises, in every key." },
       { "Learning", "Songs sorted from first steps to harder ones." },
       { "My Music", "Add music, its first tile, opens a window to choose files. Or drop files or folders onto the game. With MuseScore 4 "
-                   "also scores: MusicXML (musicxml, mxl, xml) and its own (mscz, mscx). They become songs, with a track for each staff. And photos of sheet music: see Photos." },
+                   "also scores: MusicXML (musicxml, mxl, xml) and its own (mscz, mscx). They become songs, with a track for each staff. And photos of sheet music: see Photos. "
+                   "Record audio and Add from a link make recordings, which become songs: see Audio." },
       { "Uploads", "In My Music: what was added and when, how it went, and what to check. Open goes to the song, and Folder to "
                    "where it is. It's kept, and goes on while you play. Clear list forgets it, but not the songs." },
       { "Rename", "Below Play, in My Music, for your songs and folders. The score of a song, its sections, progress and place "
@@ -173,6 +174,11 @@ static const vector<HelpTopic> &Topics() {
       { "A song", "With any instruments or voices, choose the piano cover when you're asked. It's arranged for the piano by another model, AMT-APC, "
                   "which isn't for commercial use. It takes two to four times as long as the song." },
       { "Only a piano", "Recorded clearly. It's written as it was played. Of a band, many notes would be missing or wrong." },
+      { "Record", "Record audio, in My Music: what the computer plays (such as a song in a web browser), or a microphone. It uses pw-record, "
+                  "or parecord, ffmpeg or arecord when that can't, whichever is there. Take your time to start the song: it stops by itself 8 seconds "
+                  "after it ends, or when you stop it, and the silence before and after it is cut. Then it's read like a dropped recording." },
+      { "Links", "Add from a link, in My Music: the link of a page with a song (Ctrl+V pastes it). Its sound is taken with yt-dlp and ffmpeg, "
+                 "and then read like a dropped recording. Install them in the folder of the source: make links. Only take what you may download." },
       { "Hands", "Each gets a track. They're guessed from the notes, so some are in the wrong hand, mostly where the hands meet or cross." },
       { "Beats", "The bars and the sheet music follow the beats that were heard. If they were played freely, these may be wrong, "
                  "though the notes fall as they were played. Uploads tells if something seems wrong." },

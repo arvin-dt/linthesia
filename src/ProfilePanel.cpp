@@ -91,6 +91,20 @@ namespace TextInput {
     if (key == SDLK_RETURN || key == SDLK_ESCAPE)
       return false;
 
+    // What was copied, as far as it's text that can be typed
+    if (key == SDLK_v && (event.key.keysym.mod & KMOD_CTRL)) {
+      if (char *copied = SDL_GetClipboardText()) {
+        if (selected)
+          text.clear();
+        selected = false;
+        for (const char *c = copied; *c && Length() < max_length; ++c)
+          if (static_cast<unsigned char>(*c) >= 0x20 && static_cast<unsigned char>(*c) < 0x7F)
+            text += *c;
+        SDL_free(copied);
+      }
+      return true;
+    }
+
     if (key == SDLK_BACKSPACE && selected) {
       text.clear();
       selected = false;

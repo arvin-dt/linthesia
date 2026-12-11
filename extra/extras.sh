@@ -1,6 +1,6 @@
 #!/bin/sh
 # Installs the optional programs, or tells about them. Called by the Makefile.
-#   extras.sh sheet-music | photos | audio | all | status | check | uninstall-photos | uninstall-audio
+#   extras.sh sheet-music | photos | audio | links | all | status | check | uninstall-photos | uninstall-audio
 # What is there already is left alone. FORCE=1 replaces another version of homr.
 set -eu
 
@@ -212,6 +212,29 @@ audio() {
   say "linthesia-audio: installed ($path)"
 }
 
+# yt-dlp changes often, as the pages do, so it's always the newest
+links() {
+  if uv=$(find_uv) && "$uv" tool list 2>/dev/null | grep -q '^yt-dlp '; then
+    say "Updating yt-dlp"
+    "$uv" tool upgrade yt-dlp
+  elif path=$(command -v yt-dlp 2>/dev/null || command -v "$HOME/.local/bin/yt-dlp"); then
+    say "yt-dlp: left alone, it wasn't installed by uv ($path)"
+  else
+    install_uv yt-dlp
+    say "Installing yt-dlp"
+    "$(find_uv)" tool install yt-dlp
+  fi
+
+  if command -v ffmpeg >/dev/null 2>&1; then
+    say "ffmpeg: already there"
+  elif command -v apt-get >/dev/null 2>&1; then
+    say "Installing ffmpeg, which yt-dlp needs (sudo asks for your password)"
+    sudo apt-get install -y ffmpeg
+  else
+    say "ffmpeg: install it with the programs of your system."
+  fi
+}
+
 picker() {
   if command -v zenity >/dev/null 2>&1 || command -v kdialog >/dev/null 2>&1; then
     say "File chooser: already there"
@@ -241,6 +264,9 @@ status() {
   else
     say "Audio:        linthesia-audio isn't there (make audio)"
   fi
+  if path=$(command -v yt-dlp 2>/dev/null || command -v "$HOME/.local/bin/yt-dlp"); then say "Links:        $path"
+  else say "Links:        yt-dlp isn't there (make links)"; fi
+  if ! command -v ffmpeg >/dev/null 2>&1; then say "              ffmpeg isn't there, which links need (make links)"; fi
   if uv=$(find_uv); then say "uv:           $uv"; else say "uv:           isn't there (make photos, or audio)"; fi
   if chooser=$(command -v zenity || command -v kdialog); then say "File chooser: $chooser"
   else say "File chooser: isn't there (make extras)"; fi
@@ -280,10 +306,11 @@ case ${1:-} in
   sheet-music) sheet_music ;;
   photos) sheet_music; photos ;;
   audio) audio ;;
+  links) links ;;
   all) sheet_music; photos; audio; picker ;;
   status) status ;;
   check) check ;;
   uninstall-photos) uninstall_photos ;;
   uninstall-audio) uninstall_audio ;;
-  *) fail "Use make sheet-music, photos, audio, extras, extras-status, extras-check, photos-uninstall or audio-uninstall" ;;
+  *) fail "Use make sheet-music, photos, audio, links, extras, extras-status, extras-check, photos-uninstall or audio-uninstall" ;;
 esac

@@ -48,7 +48,7 @@ protected:
     virtual void Update();
     virtual void Resize();
     virtual void Draw(Renderer &renderer) const;
-    virtual void Finish() { StopSample(); m_rename.Close(); }
+    virtual void Finish() { StopSample(); m_rename.Close(); m_record.Close(); m_link.Close(); }
 
 private:
 
@@ -86,8 +86,12 @@ private:
     // Asks first, if there are recordings that can be read
     void StartImport(const MyMusic::Result &result);
 
+    bool AnyPanelOpen() const;
+
     MissingPanel m_missing;
     AudioPanel m_audio;
+    RecordPanel m_record;
+    LinkPanel m_link;
     RenamePanel m_rename;
     bool IsHome() const;
     int FolderColor() const;

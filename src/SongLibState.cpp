@@ -215,10 +215,12 @@ void SongLibState::UpdateSongTiles() {
 
     if (m_current_path == m_my_music) {
         SongTile add(0, 0, "", "Add music", true, graphics), uploads(0, 0, "", "Uploads", true, graphics);
+        SongTile record(0, 0, "", "Record audio", true, graphics), link(0, 0, "", "Add from a link", true, graphics);
         add.SetAction(SongTile::AddMusic);
         uploads.SetAction(SongTile::ShowUploads);
-        m_song_tiles.insert(m_song_tiles.begin(), uploads);
-        m_song_tiles.insert(m_song_tiles.begin(), add);
+        record.SetAction(SongTile::RecordAudio);
+        link.SetAction(SongTile::AddLink);
+        m_song_tiles.insert(m_song_tiles.begin(), { add, uploads, record, link });
     }
 
     //Assign coordinates for the first time
@@ -404,7 +406,7 @@ void SongLibState::StopSample() {
 }
 
 void SongLibState::Update() {
-    if (MyMusic::HasDrops()) {
+    if (MyMusic::HasDrops() && !m_record.IsOpen() && !m_link.IsOpen()) {
         m_profile.Close();
         m_appearance.Close();
         ImportDrops();
@@ -571,6 +573,20 @@ void SongLibState::Update() {
                 return;
             }
 
+            if (m_song_tiles[i].GetAction() == SongTile::RecordAudio) {
+                StopSample();
+                m_skip_next_mouse_up = true;
+                m_record.Open();
+                return;
+            }
+
+            if (m_song_tiles[i].GetAction() == SongTile::AddLink) {
+                StopSample();
+                m_skip_next_mouse_up = true;
+                m_link.Open();
+                return;
+            }
+
             if (m_song_tiles[i].GetAction() == SongTile::ShowUploads) {
                 ChangeState(new UploadsState(m_state));
                 return;
@@ -721,7 +737,7 @@ void SongLibState::ChooseFiles() {
 // Whether one of them covers the library
 bool SongLibState::UpdatePanels() {
     MouseInfo mouse = Mouse();
-    if (m_skip_next_mouse_up && (m_missing.IsOpen() || m_rename.IsOpen() || m_audio.IsOpen())) {
+    if (m_skip_next_mouse_up && AnyPanelOpen()) {
         mouse.released.left = false;
         m_skip_next_mouse_up = false;
     }
@@ -729,6 +745,22 @@ bool SongLibState::UpdatePanels() {
     if (m_rename.IsOpen()) {
         if (m_rename.Update(mouse, IsKeyPressed(KeyEnter), IsKeyPressed(KeyEscape), GetStateWidth(), GetStateHeight()))
             Renamed(m_rename.From(), m_rename.To());
+        return true;
+    }
+
+    if (m_record.IsOpen()) {
+        m_home_button.Update(mouse);
+        const bool away = IsKeyPressed(KeyHome) || m_home_button.Hit();
+        if (m_record.Update(mouse, IsKeyPressed(KeyEscape) || away, GetStateWidth(), GetStateHeight()) == RecordPanel::Recorded)
+            MyMusic::QueueDrop(m_record.Path());
+        return true;
+    }
+
+    if (m_link.IsOpen()) {
+        m_home_button.Update(mouse);
+        const bool away = IsKeyPressed(KeyHome) || m_home_button.Hit();
+        if (m_link.Update(mouse, IsKeyPressed(KeyEnter), IsKeyPressed(KeyEscape) || away, GetStateWidth(), GetStateHeight()) == LinkPanel::Taken)
+            MyMusic::QueueDrop(m_link.Path());
         return true;
     }
 
@@ -866,13 +898,21 @@ void SongLibState::PlaySong(const string &path) {
         ChangeState(new PlayingState(m_state));
 }
 
+bool SongLibState::AnyPanelOpen() const {
+    return m_missing.IsOpen() || m_rename.IsOpen() || m_audio.IsOpen() || m_record.IsOpen() || m_link.IsOpen();
+}
+
 void SongLibState::Draw(Renderer &renderer) const {
 
-    if (m_missing.IsOpen() || m_rename.IsOpen() || m_audio.IsOpen()) {
+    if (AnyPanelOpen()) {
         Header::DrawLogo(renderer, GetTexture(TitleLogo, true));
         m_home_button.Draw(renderer);
         if (m_rename.IsOpen())
             m_rename.Draw(renderer, GetStateWidth(), GetStateHeight());
+        else if (m_record.IsOpen())
+            m_record.Draw(renderer, GetStateWidth(), GetStateHeight());
+        else if (m_link.IsOpen())
+            m_link.Draw(renderer, GetStateWidth(), GetStateHeight());
         else if (m_audio.IsOpen())
             m_audio.Draw(renderer, GetStateWidth(), GetStateHeight());
         else

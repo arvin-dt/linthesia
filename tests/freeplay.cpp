@@ -414,9 +414,9 @@ static void TestNaming() {
   TextInput::Begin("Practice", 50, false);
   Press(KeyEnter);
   Click(s_free->m_save);
-  REQUIRE(Is<TitleState>());
-  CHECK(Is<TitleState>()->m_state.song_title == "Practice");
-  CHECK(Is<TitleState>()->m_state.midi->Notes().size() == tape.Notes().size());
+  REQUIRE(Is<TrackSelectionState>());
+  CHECK(Is<TrackSelectionState>()->m_state.song_title == "Practice");
+  CHECK(Is<TrackSelectionState>()->m_state.midi->Notes().size() == tape.Notes().size());
   Press(KeyEscape);
 
   // Another tape isn't what was saved

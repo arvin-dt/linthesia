@@ -36,11 +36,11 @@ static const vector<HelpTopic> &Topics() {
       { "Choose a song", "Open a folder in the library and click on a song. The time beside it is how long it lasts, and Sample plays its first few seconds." },
       { "Play at once", "Play, beside a song, skips the next steps. It uses your last devices, and the tracks you chose "
                         "for that song or, if it's new, for each hand the last time." },
-      { "Choose devices", "Pick where sound goes (output) and what you play on (input), and the size of your keyboard. "
-                          "Play sample and Test keys let you try them." },
+      { "Choose devices", "At the top of the song's page: where sound goes (Output), what you play on (Input), and how many Keys "
+                          "your piano has. Each is a button, and Off. Play sample and Test keys let you try them." },
       { "No piano?", "Without one, songs play automatically, and what you chose is kept for when it's connected. "
                      "Learn and You Play need a piano: the computer's keyboard, the mouse and touch are for Free Play." },
-      { "Choose tracks", "Decide who plays each track, or hand, then press Play Song. "
+      { "Choose tracks", "Below them: who plays each track, or hand, by its icons, or All tracks at once. Then press Play Song. "
                          "A track's instrument is a button too. Of a song of yours in My Music, another one is kept in the song; "
                          "of the game's own, it's remembered and the file stays as it is. As in the song puts back what it had. "
                          "Various lists the instruments a track changes between." },

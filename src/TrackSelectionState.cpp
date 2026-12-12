@@ -9,7 +9,9 @@
 #include "TrackSelectionState.h"
 #include "SongLibState.h"
 
-#include "TitleState.h"
+#include "LearnState.h"
+#include "MyMusic.h"
+#include "CompatibleSystem.h"
 #include "PlayingState.h"
 #include "MenuLayout.h"
 #include "SheetMusic.h"
@@ -28,12 +30,12 @@
 
 using namespace std;
 
-// The row of buttons which set every track, and what's below of it
-const static int ApplyTitleY = Layout::ScreenMarginY + 10;
-const static int ApplyAllY = ApplyTitleY + 32;
-const static int ApplyAllHeight = 54;
-const static int ApplyAllGap = 8;
-const static int TracksRuleY = ApplyAllY + ApplyAllHeight + 46;
+// The devices first, then the row of buttons which set every track, and the tracks
+const static int DevicesY = Layout::ScreenMarginY + 10;
+const static int DevicesRuleY = DevicesY + DeviceStrip::Height + 10;
+const static int ApplyAllY = DevicesRuleY + 10;
+const static int ApplyAllHeight = 46;
+const static int TracksRuleY = ApplyAllY + ApplyAllHeight + 10;
 const static int TracksY = TracksRuleY + 12;
 const static int SheetButtonWidth = 150;
 
@@ -90,6 +92,15 @@ TrackSelectionState::TrackSelectionState(const SharedState &state) :
 
 void TrackSelectionState::Init() {
 
+  // Where it goes back to, after the song
+  m_state.from_library = m_state.from_learn = false;
+
+  if (!m_devices_open) {
+    m_devices.Open(m_state);
+    m_devices_open = true;
+  }
+  m_devices.Place(Layout::ScreenMarginX, GetStateWidth() - Layout::ScreenMarginX, DevicesY);
+
   if (m_state.midi_out)
     m_state.midi_out->Reset();
 
@@ -109,17 +120,18 @@ void TrackSelectionState::Init() {
       track_count++;
   }
 
-  // Rounded at each edge, so the row ends exactly at the margin
-  const int row_width = GetStateWidth() - 2 * Layout::ScreenMarginX + ApplyAllGap;
-  for (int i = 0; i < Track::ModeCount; ++i) {
-    const int left = row_width * i / Track::ModeCount;
-    const int right = row_width * (i + 1) / Track::ModeCount - ApplyAllGap;
-    m_apply_all[i] = ButtonState(Layout::ScreenMarginX + left, ApplyAllY, right - left, ApplyAllHeight);
-  }
+  // In line with the buttons of the devices, and no wider than those of the keys
+  const vector<ButtonState> row = Layout::ChoiceRow(Track::ModeCount, Layout::ScreenMarginX + DeviceStrip::LabelWidth,
+                                                    GetStateWidth() - Layout::ScreenMarginX - DeviceStrip::PreviewWidth - 10,
+                                                    ApplyAllY, ApplyAllHeight, DeviceStrip::WidestKeys);
+  for (int i = 0; i < Track::ModeCount; ++i)
+    m_apply_all[i] = row[i];
 
   m_back_button = Layout::BottomLeft(0, GetStateHeight());
   m_home_button.PlaceAtBottom(GetStateHeight());
   m_continue_button = Layout::BottomRight(0, GetStateWidth(), GetStateHeight());
+  m_learn_button = Layout::BottomRight(1, GetStateWidth(), GetStateHeight());
+  m_exit_button = FullscreenButton::ExitInHeader(GetStateWidth());
 
   // Beside Back, and as wide as what it says
   m_sheet_button = Layout::BottomLeft(1, GetStateHeight());
@@ -331,13 +343,48 @@ void TrackSelectionState::Update() {
     return;
   }
 
-  if (IsKeyPressed(KeyEscape) || m_back_button.hit) {
+  if (IsKeyPressed(KeyEscape) || m_back_button.hit || MyMusic::HasDrops()) {
 
     if (m_state.midi_out)
       m_state.midi_out->Reset();
 
+    m_devices.KeepKeyboard(m_state);
     m_state.track_properties = BuildTrackProperties();
-    ChangeState(new TitleState(m_state));
+    ChangeState(new SongLibState(m_state));
+    return;
+  }
+
+  m_exit_button.Update(MouseInfo(Mouse()));
+  if (m_exit_button.hit) {
+    StopTrackPreview();
+    delete m_state.midi_out;
+    m_state.midi_out = 0;
+    delete m_state.midi_in;
+    m_state.midi_in = 0;
+    delete m_state.midi;
+    m_state.midi = 0;
+    Compatible::GracefulShutdown();
+    return;
+  }
+
+  // A sample on the device stops that of a track, and the other way around
+  m_devices.Update(MouseInfo(Mouse()), m_state, static_cast<microseconds_t>(GetDeltaMicroseconds()));
+  if (m_devices.StartedPreview() && m_preview_on) {
+    m_preview_on = false;
+    for (TrackTile &t : m_track_tiles)
+      t.TurnOffPreview();
+  }
+
+  m_learn_button.Update(MouseInfo(Mouse()));
+  if (m_learn_button.hit) {
+    m_devices.StopPreviews(m_state);
+    StopTrackPreview();
+    if (m_state.midi_in)
+      m_state.midi_in->Reset();
+    m_state.midi->Reset(0, 0);
+    m_devices.KeepKeyboard(m_state);
+    m_state.track_properties = BuildTrackProperties();
+    ChangeState(new LearnState(m_state));
     return;
   }
 
@@ -357,9 +404,13 @@ void TrackSelectionState::Update() {
   const bool play_requested = IsKeyPressed(KeyEnter) || m_continue_button.hit;
   if (play_requested) {
 
+    m_devices.StopPreviews(m_state);
     if (m_state.midi_out)
       m_state.midi_out->Reset();
+    if (m_state.midi_in)
+      m_state.midi_in->Reset();
 
+    m_devices.KeepKeyboard(m_state);
     m_state.track_properties = BuildTrackProperties();
     TrackStore::Save(*m_state.midi, m_state.track_properties);
     ChangeState(new PlayingState(m_state));
@@ -398,7 +449,16 @@ void TrackSelectionState::Update() {
     m_tooltip = "Go to the song library.";
 
   if (m_back_button.hovering)
-    m_tooltip = "Click to return to the title screen.";
+    m_tooltip = "Return to the song library.";
+
+  if (m_exit_button.hovering)
+    m_tooltip = "Exit Linthesia.";
+
+  if (m_learn_button.hovering)
+    m_tooltip = "The hardest parts, and those that come back.";
+
+  if (!m_devices.Tooltip().empty())
+    m_tooltip = m_devices.Tooltip();
 
   if (m_sheet_shown && m_sheet_button.hovering)
     m_tooltip = m_sheet_all ? "Sheet music has all but hidden tracks."
@@ -511,6 +571,7 @@ void TrackSelectionState::Update() {
 
     if (t.HitPreviewButton()) {
 
+      m_devices.StopPreviews(m_state);
       if (m_state.midi_out)
         m_state.midi_out->Reset();
 
@@ -595,6 +656,7 @@ void TrackSelectionState::Draw(Renderer &renderer) const {
   Header::Draw(renderer, GetTexture(TitleLogo, true), GetStateWidth());
   m_home_button.Draw(renderer);
   m_fullscreen.Draw(renderer);
+  Layout::DrawIconButton(renderer, m_exit_button, Layout::IconExit, "");
 
   m_volume.Draw(renderer, m_state.base_volume);
 
@@ -606,15 +668,26 @@ void TrackSelectionState::Draw(Renderer &renderer) const {
                     TextWriter::Width(volume_text, 14), 17, renderer, false, 14);
   volume << volume_text;
 
+  // And how long it lasts, at the speed it's played at
+  const int speed = max(10, m_state.song_speed);
+  const string length = STRING("  " << FormatDuration(m_state.midi->GetSongLengthInMicroseconds() / speed * 100));
+  const int title_width = m_exit_button.x - 12 - Layout::ScreenMarginX - TextWriter::Width(length, 14);
   int song_size = Layout::TitleFontSize;
-  const string song = Layout::Fit(m_state.song_title, GetStateWidth() - 2*Layout::ScreenMarginX - FullscreenButton::Width - 12,
-                                  song_size, 14);
+  const string song = Layout::Fit(m_state.song_title, title_width, song_size, 14);
   TextWriter song_title(Layout::ScreenMarginX, Layout::ScreenMarginY - song_size - 10, renderer, false, song_size);
   song_title << song;
-
-  TextWriter apply(Layout::ScreenMarginX, ApplyTitleY, renderer, false, Layout::TitleFontSize);
-  apply << "Apply to all tracks";
+  TextWriter song_length(Layout::ScreenMarginX + TextWriter::Width(song, song_size), Layout::ScreenMarginY - 14 - 12,
+                         renderer, false, 14);
+  song_length << Text(length, Gray);
   Layout::DrawHorizontalRule(renderer, GetStateWidth(), Layout::ScreenMarginY);
+
+  m_devices.Draw(renderer);
+  Layout::DrawHorizontalRule(renderer, GetStateWidth(), DevicesRuleY);
+
+  TextWriter apply(Layout::ScreenMarginX, ApplyAllY + ApplyAllHeight / 2 - 18, renderer, false, 15);
+  apply << Text("All tracks", Gray);
+  TextWriter apply_how(Layout::ScreenMarginX, ApplyAllY + ApplyAllHeight / 2 + 2, renderer, false, 12);
+  apply_how << Text("are played", Gray);
 
   // Highlight the mode all of the tracks have, if it's the same one
   bool same_mode = !m_track_tiles.empty();
@@ -626,17 +699,15 @@ void TrackSelectionState::Draw(Renderer &renderer) const {
     const ButtonState &b = m_apply_all[i];
 
     Layout::DrawButtonBox(renderer, b, same_mode && m_track_tiles[0].GetMode() == mode);
-    TileIcons::DrawMode(renderer, b.x + b.w / 2 - TileIcons::ModeWidth / 2, b.y + 8, mode);
-    Layout::DrawFitted(renderer, ModeLabels[i], b.x + 5, b.x + b.w - 5, b.y + b.h - 14, 13);
+    TileIcons::DrawMode(renderer, b.x + b.w / 2 - TileIcons::ModeWidth / 2, b.y + 5, mode);
+    Layout::DrawFitted(renderer, ModeLabels[i], b.x + 4, b.x + b.w - 4, b.y + b.h - 11, 12);
   }
 
-  TextWriter choose(Layout::ScreenMarginX, TracksRuleY - Layout::TitleFontSize - 10,
-                    renderer, false, Layout::TitleFontSize);
-  choose << "Choose tracks to play";
   Layout::DrawHorizontalRule(renderer, GetStateWidth(), TracksRuleY);
   Layout::DrawHorizontalRule(renderer, GetStateWidth(), GetStateHeight() - Layout::ScreenMarginY);
 
   Layout::DrawIconButton(renderer, m_continue_button, Layout::IconPlay, "Play Song");
+  Layout::DrawIconButton(renderer, m_learn_button, Layout::IconLearn, "Learn");
   Layout::DrawIconButton(renderer, m_back_button, Layout::IconBack, "Back");
   if (m_sheet_shown)
     Layout::DrawTextButton(renderer, m_sheet_button, m_sheet_all ? "Sheet: all tracks" : "Sheet: piano only", m_sheet_all);
@@ -644,7 +715,7 @@ void TrackSelectionState::Draw(Renderer &renderer) const {
   // Write our page count on the screen
   // Centered between the two buttons, and as large as fits there
   const int text_left = (m_sheet_shown ? m_sheet_button : m_back_button).x + (m_sheet_shown ? m_sheet_button : m_back_button).w + 12;
-  const int text_width = m_continue_button.x - 12 - text_left, text_x = text_left + text_width / 2;
+  const int text_width = m_learn_button.x - 12 - text_left, text_x = text_left + text_width / 2;
   // With one page there's nothing to turn to
   const string page_text = m_page_count <= 1 ? "" : STRING("Page " << (m_current_page+1) << " of " <<
                                   m_page_count << " (arrow keys change page)");

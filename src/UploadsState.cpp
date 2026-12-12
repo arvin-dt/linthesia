@@ -13,7 +13,8 @@
 #include "SongLibState.h"
 #include "TextWriter.h"
 #include "Textures.h"
-#include "TitleState.h"
+#include "Devices.h"
+#include "TrackSelectionState.h"
 #include "UserSettings.h"
 #include "VolumeSlider.h"
 
@@ -117,7 +118,7 @@ void UploadsState::Resize() {
 void UploadsState::OpenSong(const string &path) {
   if (Midi *midi = SongLibState::ReadSong(path)) {
     SongLibState::UseSong(m_state, midi, path);
-    ChangeState(new TitleState(m_state));
+    ChangeState(new TrackSelectionState(m_state));
   }
 }
 
@@ -223,7 +224,7 @@ void UploadsState::StartSample(const string &path) {
   // Nothing chose an output yet, if no song was opened
   if (!m_state.midi_out) {
     MidiCommOut::UpdateDeviceList();
-    m_state.midi_out = TitleState::OpenLastOutput();
+    m_state.midi_out = Devices::OpenLastOutput();
   }
   if (!m_state.midi_out) {
     m_message = "Open a song to choose a sound output";

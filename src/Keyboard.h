@@ -18,9 +18,8 @@
 
 #include "libmidi/Note.h"
 #include "libmidi/MidiTypes.h"
-#include "EnumTile.h"
 
-class KeyboardSize: public EnumValue
+class KeyboardSize
 {
 public:
   enum Value
@@ -41,10 +40,14 @@ public:
 
   std::string GetValue() const;
 
-  void next() override;
-  void previous() override;
+  void next();
+  void previous();
 
-  std::string AsText() const override;
+  std::string AsText() const;
+  // All of them, as each is shown on its button, and which is chosen
+  std::vector<std::string> Choices() const;
+  int Index() const;
+  void Choose(int index);
 
 private:
   Value value;

@@ -209,3 +209,28 @@ Keyboard Keyboard::GetKeyboardDefaults(KeyboardSize size)
   }
 }
 
+
+static const KeyboardSize::Value Sizes[] = { KeyboardSize::Size37, KeyboardSize::Size49, KeyboardSize::Size61,
+                                             KeyboardSize::Size76, KeyboardSize::Size88 };
+
+std::vector<std::string> KeyboardSize::Choices() const
+{
+  std::vector<std::string> choices;
+  for (KeyboardSize::Value v : Sizes)
+    choices.push_back(KeyboardSize(v).AsText());
+  return choices;
+}
+
+int KeyboardSize::Index() const
+{
+  for (int i = 0; i < 5; ++i)
+    if (Sizes[i] == value)
+      return i;
+  return 4;
+}
+
+void KeyboardSize::Choose(int index)
+{
+  if (index >= 0 && index < 5)
+    value = Sizes[index];
+}

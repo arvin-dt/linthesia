@@ -23,7 +23,7 @@
 #include "Appearance.h"
 #include "SharedState.h"
 #include "GameState.h"
-#include "TitleState.h"
+#include "TrackSelectionState.h"
 #include "SongInstrument.h"
 #include "DpmsThread.h"
 #include "SongLibState.h"
@@ -846,7 +846,7 @@ int main(int argc, char *argv[]) {
       state.song_title = FileSelector::TrimFilename(file_opt);
       state.song_drill = Progress::DrillType(song_path);
       state.midi = midi;
-      state_manager->SetInitialState(new TitleState(state));
+      state_manager->SetInitialState(new TrackSelectionState(state));
     }
     else {
       // if midi couldn't be opened from command line filename or there

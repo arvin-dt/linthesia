@@ -25,6 +25,10 @@ void FullscreenButton::PlaceInHeader(int state_width) {
   Place(state_width - Layout::ScreenMarginX - Width, 46);
 }
 
+ButtonState FullscreenButton::ExitInHeader(int state_width) {
+  return ButtonState(state_width - Layout::ScreenMarginX - 2*Width - 6, 46, Width, Height);
+}
+
 void FullscreenButton::Update(const MouseInfo &mouse) {
   m_button.Update(mouse);
   if (m_button.hit)

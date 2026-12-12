@@ -446,12 +446,12 @@ static void TestLearnPage() {
   const string path = TestDir() + "/waltz.mid";
   SharedState state = NewState();
   SongLibState::UseSong(state, new Midi(Midi::ReadFromFile(path)), path);
-  Start(new TitleState(state));
-  REQUIRE(Is<TitleState>());
+  Start(new TrackSelectionState(state));
+  REQUIRE(Is<TrackSelectionState>());
   LeaveMouse();
   Screenshot("title-learn");
-  Is<TitleState>()->m_keyboard_size = KeyboardSize(KeyboardSize::Size61);
-  Click(Is<TitleState>()->m_learn_button);
+  Is<TrackSelectionState>()->m_devices.SetSize(KeyboardSize(KeyboardSize::Size61));
+  Click(Is<TrackSelectionState>()->m_learn_button);
   REQUIRE(Is<LearnState>());
   CHECK(Is<LearnState>()->m_rows.size() == 1 && Is<LearnState>()->m_warning.empty());
   CHECK(UserSetting::Get(KEYBOARD_SIZE_KEY, "") == KeyboardSize(KeyboardSize::Size61).GetValue());
@@ -474,10 +474,10 @@ static void TestLearnPage() {
   REQUIRE(Is<LearnState>());
   CHECK(!Is<LearnState>()->m_state.section.active && !Is<LearnState>()->m_state.from_learn);
   Press(KeyEscape);
-  REQUIRE(Is<TitleState>());
+  REQUIRE(Is<TrackSelectionState>());
 
-  // From the title, the rest of the song is as it always was
-  CHECK(!Is<TitleState>()->m_state.from_learn && !Is<TitleState>()->m_state.section.active);
+  // From the song, the rest of the song is as it always was
+  CHECK(!Is<TrackSelectionState>()->m_state.from_learn && !Is<TrackSelectionState>()->m_state.section.active);
 
   // Nothing stands out
   SongLibState::UseSong(state, new Midi(Midi::ReadFromFile(TestDir() + "/short.mid")), TestDir() + "/short.mid");

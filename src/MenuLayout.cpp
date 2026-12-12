@@ -44,6 +44,22 @@ namespace Layout {
                        BottomButtonWidth, BottomButtonHeight);
   }
 
+  vector<ButtonState> ChoiceRow(size_t count, int left, int right, int y, int height, int widest) {
+    vector<ButtonState> row;
+    if (count == 0)
+      return row;
+    const int gap = 6, n = static_cast<int>(count);
+    const int width = min(widest, (right - left - (n - 1) * gap) / n);
+    for (int i = 0; i < n; ++i)
+      row.push_back(ButtonState(left + i * (width + gap), y, width, height));
+    return row;
+  }
+
+  void DrawChoice(Renderer &renderer, const ButtonState &b, const string &text, bool chosen) {
+    int size = 14;
+    DrawTextButton(renderer, b, Fit(text, b.w - 8, size, 9), chosen);
+  }
+
   ButtonState BottomRight(int index, int state_width, int state_height) {
     ButtonState b = BottomLeft(0, state_height);
     b.x = state_width - ScreenMarginX - BottomButtonWidth - index * (BottomButtonWidth + BottomButtonGap);

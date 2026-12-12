@@ -21,6 +21,9 @@ public:
   // Below the other controls at the top right
   void PlaceInHeader(int state_width);
 
+  // Where Exit goes, left of it in the header, and as small
+  static ButtonState ExitInHeader(int state_width);
+
   void Update(const MouseInfo &mouse);
   void Draw(Renderer &renderer) const;
 

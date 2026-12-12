@@ -17,6 +17,7 @@
 #include "TrackTile.h"
 #include "libmidi/MidiTypes.h"
 #include "MidiComm.h"
+#include "Devices.h"
 
 #include <vector>
 
@@ -62,6 +63,12 @@ private:
 
   ButtonState m_continue_button;
   ButtonState m_back_button;
+  ButtonState m_learn_button;
+  ButtonState m_exit_button;  // small, beside Fullscreen
+
+  // Above the tracks: what it's heard and played on, and the size of the piano
+  DeviceStrip m_devices;
+  bool m_devices_open = false;
 
   // What sheet music is of. Only if there's something to choose.
   ButtonState m_sheet_button;

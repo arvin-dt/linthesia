@@ -232,10 +232,8 @@ static void TestPlay(const Tracks &chosen) {
 static void TestScreens(const Tracks &chosen) {
   OpenClassics();
   OpenSong("Clementi");
-  REQUIRE(Is<TitleState>());
-  CHECK(!Is<TitleState>()->m_state.from_library);
-  Press(KeyEnter);
   REQUIRE(Is<TrackSelectionState>());
+  CHECK(!Is<TrackSelectionState>()->m_state.from_library);
   CHECK(Same(Is<TrackSelectionState>()->BuildTrackProperties(), chosen));
   Press(KeyEnter);
   CHECK(Is<PlayingState>());
@@ -248,8 +246,6 @@ static void TestScreens(const Tracks &chosen) {
 static void TestSpeed() {
   OpenClassics();
   OpenSong("Clementi");
-  REQUIRE(Is<TitleState>());
-  Press(KeyEnter);
   REQUIRE(Is<TrackSelectionState>());
   Click(Is<TrackSelectionState>()->m_faster);
   Click(Is<TrackSelectionState>()->m_faster);
@@ -325,7 +321,7 @@ static void TestKeys() {
   LeaveMouse();
   Screenshot("library-keys");
   Press(KeyEnter);
-  REQUIRE(Is<TitleState>());
+  REQUIRE(Is<TrackSelectionState>());
   Press(KeyHome);
 
   // A folder, and back to it
@@ -467,8 +463,8 @@ static void TestSearch() {
     Press(KeyUp);
   }
   Press(KeyEnter);
-  REQUIRE(Is<TitleState>());
-  Click(Is<TitleState>()->m_back_button);
+  REQUIRE(Is<TrackSelectionState>());
+  Click(Is<TrackSelectionState>()->m_back_button);
 
   library = Is<SongLibState>();
   REQUIRE(library);
@@ -591,8 +587,8 @@ static void TestPlaylists() {
   // A song opened from it leads back to it
   Press(KeyDown);
   Press(KeyEnter);
-  REQUIRE(Is<TitleState>());
-  Click(Is<TitleState>()->m_back_button);
+  REQUIRE(Is<TrackSelectionState>());
+  Click(Is<TrackSelectionState>()->m_back_button);
   library = Is<SongLibState>();
   REQUIRE(library && library->m_in_playlists && library->m_playlist == "Warm-up");
 
@@ -662,7 +658,7 @@ static void TestShortcuts() {
 
   if (Is<SongLibState>()->m_state.midi) {
     CtrlKey(SDLK_r);
-    CHECK(Is<TitleState>());
+    CHECK(Is<TrackSelectionState>());
     Press(KeyHome);
   }
   REQUIRE(Is<SongLibState>());
@@ -775,7 +771,6 @@ static void TestNoInput(const Midi &a) {
   CHECK(Same(TrackStore::Load(a, true), learning) && Same(TrackStore::Load(a, false), learning));
   OpenClassics();
   OpenSong("Clementi");
-  Press(KeyEnter);
   REQUIRE(Is<TrackSelectionState>());
   LeaveMouse();
   CHECK(Is<TrackSelectionState>()->m_tooltip.find("No piano") == 0);
@@ -799,7 +794,7 @@ static void TestNoInput(const Midi &a) {
   UserSetting::Set(INPUT_DEVICE_KEY, "My Piano");
   UserSetting::Set(OUTPUT_DEVICE_KEY, "My Synth");
   OpenSong("Clementi");
-  CHECK(Is<TitleState>());
+  CHECK(Is<TrackSelectionState>());
   for (int i = 0; i < 20; ++i)
     Frame();
   CHECK(UserSetting::Get(INPUT_DEVICE_KEY, "") == "My Piano");
@@ -870,7 +865,6 @@ static void TestBack(const Midi &a) {
   Press(KeyHome);
   OpenClassics();
   OpenSong("Clementi");
-  Press(KeyEnter);
   Press(KeyEnter);
   REQUIRE(Is<PlayingState>());
   Is<PlayingState>()->selectSection(1, 2);

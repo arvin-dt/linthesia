@@ -14,7 +14,7 @@
 #include "SongLibState.h"
 #include "TextWriter.h"
 #include "Textures.h"
-#include "TitleState.h"
+#include "TrackSelectionState.h"
 #include "TrackStore.h"
 #include "Uploads.h"
 
@@ -111,7 +111,7 @@ void LearnState::Update() {
     return;
   }
   if (IsKeyPressed(KeyEscape) || IsKeyPressed(KeyBackward) || m_back.hit) {
-    ChangeState(new TitleState(m_state));
+    ChangeState(new TrackSelectionState(m_state));
     return;
   }
 

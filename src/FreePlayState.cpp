@@ -14,7 +14,8 @@
 #include "SongLibState.h"
 #include "StringUtil.h"
 #include "Textures.h"
-#include "TitleState.h"
+#include "Devices.h"
+#include "TrackSelectionState.h"
 #include "libmidi/MidiUtil.h"
 
 #include <algorithm>
@@ -57,7 +58,7 @@ int FreePlayState::KeyboardHeight() const {
 }
 
 void FreePlayState::Init() {
-  TitleState::UseLastDevices(m_state);
+  Devices::UseLastDevices(m_state);
 
   if (!m_state.midi_in) {
     const MidiCommDescriptionList devices = MidiCommIn::GetDeviceList();
@@ -826,7 +827,7 @@ void FreePlayState::Practice() {
   CleanUp();
   m_left = true;
   SongLibState::UseSong(m_state, midi, s_saved_path);
-  ChangeState(new TitleState(m_state));
+  ChangeState(new TrackSelectionState(m_state));
 }
 
 void FreePlayState::Renamed(const string &from, const string &to) {

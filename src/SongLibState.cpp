@@ -27,8 +27,9 @@
 #include "Textures.h"
 #include "UserSettings.h"
 #include "MenuLayout.h"
-#include "TitleState.h"
+#include "Devices.h"
 #include "SongInstrument.h"
+#include "TrackSelectionState.h"
 #include "PlayingState.h"
 #include "TrackStore.h"
 #include "FreePlayState.h"
@@ -435,8 +436,7 @@ void SongLibState::PlaceControls() {
 
     m_help_button = ButtonState(Header::ControlX(2, width), 12, Header::ControlWidth, 26);
     // Left of Fullscreen, and as small
-    m_exit_button = ButtonState(width - Layout::ScreenMarginX - 2*FullscreenButton::Width - Header::ControlGap, 46,
-                                FullscreenButton::Width, FullscreenButton::Height);
+    m_exit_button = FullscreenButton::ExitInHeader(width);
 
     m_next_page_button = Layout::BottomRight(0, width, height);
     m_prev_page_button = Layout::BottomRight(1, width, height);
@@ -575,7 +575,7 @@ void SongLibState::StartSample(const string &path) {
     // Nothing chose an output yet, if no song was opened
     if (!m_state.midi_out) {
         MidiCommOut::UpdateDeviceList();
-        m_state.midi_out = TitleState::OpenLastOutput();
+        m_state.midi_out = Devices::OpenLastOutput();
     }
     if (!m_state.midi_out) {
         m_message = "Open a song to choose a sound output";
@@ -744,7 +744,7 @@ void SongLibState::Update() {
     }
 
     if (m_state.midi && (m_song_button.hit || IsKeyPressed(KeySong))) {
-        ChangeState(new TitleState(m_state));
+        ChangeState(new TrackSelectionState(m_state));
         return;
     }
 
@@ -995,7 +995,7 @@ bool SongLibState::OpenTile(size_t i, bool by_key) {
             m_focus = 0;
     }
     else
-        OpenTitleState(path);
+        OpenSongScreen(path);
     return true;
 }
 
@@ -1334,10 +1334,10 @@ void SongLibState::MakeSheetMusic(const string &path) {
     }
 }
 
-void SongLibState::OpenTitleState(string path) {
+void SongLibState::OpenSongScreen(string path) {
     if (Midi *midi = ReadSong(path)) {
         UseSong(m_state, midi, path);
-        ChangeState(new TitleState(m_state));
+        ChangeState(new TrackSelectionState(m_state));
     }
 }
 
@@ -1346,7 +1346,7 @@ bool SongLibState::StartSong(SharedState &state, const string &path) {
     if (!midi)
         return false;
 
-    TitleState::UseLastDevices(state);
+    Devices::UseLastDevices(state);
 
     TrackStore::LoadSplit(*midi);
     const vector<Track::Properties> tracks = TrackStore::Load(*midi, TrackStore::HasPiano(state.midi_in));

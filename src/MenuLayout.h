@@ -69,6 +69,11 @@ namespace Layout {
   // after the house (HomeButton), the first one is for going back and the
   // second one for leaving the game.
   ButtonState BottomLeft(int index, int state_height);
+
+  // A row of as many buttons, between left and right, none wider than widest
+  std::vector<ButtonState> ChoiceRow(size_t count, int left, int right, int y, int height, int widest);
+  // One of them, the chosen one lit, with its words as large as fit
+  void DrawChoice(Renderer &renderer, const ButtonState &b, const std::string &text, bool chosen);
   ButtonState BottomRight(int index, int state_width, int state_height);
 
   // Text drawn as large as fits there, up to a size

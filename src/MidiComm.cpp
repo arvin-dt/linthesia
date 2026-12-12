@@ -153,13 +153,23 @@ void doRetrieveDevices(unsigned int perms, MidiCommDescriptionList& devices) {
         int client = snd_seq_client_info_get_client(cinfo);
         int port = snd_seq_port_info_get_port(pinfo);
 
-        // filter own ports
-        if (client == ownid && (port == local_in || port == local_out))
+        // filter own ports, and those of the system (Timer and Announce),
+        // which are neither pianos nor sound
+        if ((client == ownid && (port == local_in || port == local_out)) || client == SND_SEQ_CLIENT_SYSTEM)
           continue;
+
+        // Without the spaces some pad them with. Ports called only input or
+        // output (as PipeWire's are) by the name of their program.
+        string name = snd_seq_port_info_get_name(pinfo);
+        name.erase(name.find_last_not_of(' ') + 1);
+        if (name == "input" || name == "output" || name.empty()) {
+          name = snd_seq_client_info_get_name(cinfo);
+          name.erase(name.find_last_not_of(' ') + 1);
+        }
 
         MidiCommDescription d;
         d.id = count++;
-        d.name = snd_seq_port_info_get_name(pinfo);
+        d.name = name;
         d.client = client;
         d.port = port;
 

@@ -54,7 +54,7 @@ protected:
 private:
 
     void UpdateSongTiles();
-    void OpenTitleState(string path);
+    void OpenSongScreen(string path);
     void PlaySong(const std::string &path);
     void MakeSheetMusic(const std::string &path);
 

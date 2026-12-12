@@ -1531,8 +1531,8 @@ static void TestUploads() {
   CHECK(Is<SongLibState>()->m_current_path == music + "/Many");
   Start(new UploadsState(NewState()));
   Click(Is<UploadsState>()->m_rows[0].open);
-  REQUIRE(Is<TitleState>());
-  CHECK(Is<TitleState>()->m_state.song_title == "Mine");
+  REQUIRE(Is<TrackSelectionState>());
+  CHECK(Is<TrackSelectionState>()->m_state.song_title == "Mine");
 
   // Deleted meanwhile
   remove((music + "/Many/a.mid").c_str());

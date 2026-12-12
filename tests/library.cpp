@@ -112,14 +112,14 @@ static void TestPlayability() {
   CHECK(songs > 100 && near >= songs * 95 / 100 && exact >= songs / 2);
 
   // A track that changes to the piano is one. Files that can't be read have none.
-  CHECK(Playability::OfFile(Song("Popular/Jonh_Lennon_-_Imagine.mid")).chords > 300);
+  CHECK(Playability::OfFile(Song(TEST_MUSIC "Band.mid")).chords > 300);
   CHECK(Playability::OfFile("/not/there.mid").level == Grade::None);
 
   // Read again if it changes
   const string path = TestDir() + "/graded.mid";
   ofstream(path) << "text";
   CHECK(Playability::OfFile(path).level == Grade::None);
-  ifstream in(Song("Keyboard_Classics/Fur_Elise-Beethoven.mid"));
+  ifstream in(Song("Classical/Fur_Elise-Beethoven.mid"));
   ofstream(path) << in.rdbuf();
   CHECK(Playability::OfFile(path).level >= Grade::Medium);
 }
@@ -127,7 +127,7 @@ static void TestPlayability() {
 // Each song shows it, once it's read
 static void TestGrades() {
   REQUIRE(Is<SongLibState>());
-  Is<SongLibState>()->OpenFolder(Song("Keyboard_Classics"));
+  Is<SongLibState>()->OpenFolder(Song("Classical"));
   for (int i = 0; i < 30; ++i)
     Frame();
   int shown = 0;
@@ -157,9 +157,9 @@ static void PlaySong(const string &name) {
   REQUIRE(Is<PlayingState>());
 }
 
-static void OpenClassics() {
+static void OpenClassical() {
   REQUIRE(Is<SongLibState>());
-  Is<SongLibState>()->OpenFolder(Song("Keyboard_Classics"));
+  Is<SongLibState>()->OpenFolder(Song("Classical"));
   Frame();
 }
 
@@ -206,7 +206,7 @@ static Tracks TestTrackStore(const Midi &a, const Midi &b) {
 }
 
 static void TestPlay(const Tracks &chosen) {
-  OpenClassics();
+  OpenClassical();
   LeaveMouse();
   Screenshot("library");
 
@@ -230,7 +230,7 @@ static void TestPlay(const Tracks &chosen) {
 
 // The tile itself goes through the devices and the tracks
 static void TestScreens(const Tracks &chosen) {
-  OpenClassics();
+  OpenClassical();
   OpenSong("Clementi");
   REQUIRE(Is<TrackSelectionState>());
   CHECK(!Is<TrackSelectionState>()->m_state.from_library);
@@ -244,7 +244,7 @@ static void TestScreens(const Tracks &chosen) {
 
 // Set beside the volume, before playing
 static void TestSpeed() {
-  OpenClassics();
+  OpenClassical();
   OpenSong("Clementi");
   REQUIRE(Is<TrackSelectionState>());
   Click(Is<TrackSelectionState>()->m_faster);
@@ -273,7 +273,7 @@ static void TestColors() {
     return nullptr;
   };
 
-  OpenClassics();
+  OpenClassical();
   OpenSong("Clementi");
   TrackSelectionState *tracks = Is<TrackSelectionState>();
   REQUIRE(tracks);
@@ -292,7 +292,7 @@ static void TestColors() {
   // A song that was never opened (on the second page, in a small window)
   REQUIRE(Is<SongLibState>());
   state_manager->m_inside_update = true;
-  Is<SongLibState>()->OpenSongScreen(Song("Keyboard_Classics/Russian_Folksong-Beethoven.mid"));
+  Is<SongLibState>()->OpenSongScreen(Song("Classical/Russian_Folksong-Beethoven.mid"));
   state_manager->m_inside_update = false;
   Frame();
   tracks = Is<TrackSelectionState>();
@@ -309,12 +309,12 @@ static void TestColors() {
 
 // The house at the bottom left, and the logo, lead to the top
 static void TestHome() {
-  OpenClassics();
+  OpenClassical();
   CHECK(!Is<SongLibState>()->IsHome());
   Click(Is<SongLibState>()->m_home_button.m_button);
   CHECK(Is<SongLibState>()->IsHome());
 
-  OpenClassics();
+  OpenClassical();
   Click(Header::LogoX + Header::LogoWidth / 2, Header::ButtonY + Header::ButtonHeight / 2);
   CHECK(Is<SongLibState>()->IsHome());
   LeaveMouse();
@@ -322,7 +322,7 @@ static void TestHome() {
 
 // The arrows choose a song or folder, and Enter opens it. Without one chosen, Left and Right turn the page.
 static void TestKeys() {
-  OpenClassics();
+  OpenClassical();
   SongLibState *library = Is<SongLibState>();
   REQUIRE(library->m_focus < 0);
   const bool pages = library->m_page_count > 1;
@@ -335,7 +335,7 @@ static void TestKeys() {
     Press(KeyForward);
     CHECK(library->m_current_page == 1);
     Press(KeyBackward);
-    CHECK(library->m_current_page == 0 && library->m_current_path == Song("Keyboard_Classics"));
+    CHECK(library->m_current_page == 0 && library->m_current_path == Song("Classical"));
     // Once one is chosen, to the same place on the other page
     Press(KeyDown);
     Press(KeyRight);
@@ -372,7 +372,7 @@ static void TestKeys() {
   REQUIRE(library && library->IsHome());
   int classics = -1;
   for (size_t i = 0; i < library->m_song_tiles.size(); ++i)
-    if (library->m_song_tiles[i].GetPath() == Song("Keyboard_Classics"))
+    if (library->m_song_tiles[i].GetPath() == Song("Classical"))
       classics = static_cast<int>(i);
   REQUIRE(classics >= 0);
   Press(KeyDown);
@@ -380,7 +380,7 @@ static void TestKeys() {
     Press(KeyRight);
   CHECK(library->m_focus == classics);
   Press(KeyEnter);
-  CHECK(library->m_current_path == Song("Keyboard_Classics") && library->m_focus == 0);
+  CHECK(library->m_current_path == Song("Classical") && library->m_focus == 0);
   Press(KeyEscape);
   CHECK(library->IsHome() && library->m_focus == classics);
 
@@ -417,7 +417,7 @@ static void TestCounts() {
   REQUIRE(library && library->IsHome());
   // Only those that are seen are counted
   for (size_t i = 0; i < library->m_song_tiles.size(); ++i)
-    if (library->m_song_tiles[i].GetPath() == Song("Keyboard_Classics")) {
+    if (library->m_song_tiles[i].GetPath() == Song("Classical")) {
       library->m_current_page = static_cast<int>(i) / library->m_tiles_per_page;
       library->UpdateSongTilesPage();
     }
@@ -427,10 +427,10 @@ static void TestCounts() {
   bool classics = false;
   for (const SongTile &t : library->m_song_tiles) {
     CHECK(!t.NeedsCount());
-    if (t.GetPath() == Song("Keyboard_Classics")) {
+    if (t.GetPath() == Song("Classical")) {
       classics = true;
-      CHECK(CountMidi(Song("Keyboard_Classics")) > 1);
-      CHECK(t.m_grade == LibrarySearch::CountText(CountMidi(Song("Keyboard_Classics"))));
+      CHECK(CountMidi(Song("Classical")) > 1);
+      CHECK(t.m_grade == LibrarySearch::CountText(CountMidi(Song("Classical"))));
     }
     // Others have no count
     if (t.GetAction() != SongTile::OpensFile)
@@ -479,12 +479,12 @@ static void TestSearch() {
   CHECK(library->m_song_tiles.empty());
 
   // Of the name and the folder, in any order and either case
-  Type("CLASSICS clementi");
+  Type("CLASSICAL clementi");
   REQUIRE(!library->m_song_tiles.empty());
   bool found = false;
   for (const SongTile &t : library->m_song_tiles) {
     CHECK(t.GetPath().find("Clementi") != string::npos);
-    CHECK(t.m_where == "Keyboard_Classics");
+    CHECK(t.m_where == "Classical");
     found = found || t.GetPath() == Song(Clementi);
   }
   CHECK(found);
@@ -495,7 +495,7 @@ static void TestSearch() {
   Type(" nothing-is-called-this");
   CHECK(library->m_song_tiles.empty());
   Backspace(23);
-  CHECK(library->m_query == "CLASSICS clementi" && !library->m_song_tiles.empty());
+  CHECK(library->m_query == "CLASSICAL clementi" && !library->m_song_tiles.empty());
 
   // Up and Down choose among them, and the letters don't turn pages
   Press(KeyDown);
@@ -511,7 +511,7 @@ static void TestSearch() {
 
   library = Is<SongLibState>();
   REQUIRE(library);
-  CHECK(library->m_searching && library->m_query == "CLASSICS clementi" && !library->m_song_tiles.empty());
+  CHECK(library->m_searching && library->m_query == "CLASSICAL clementi" && !library->m_song_tiles.empty());
   CHECK(TextInput::IsActive());
 
   // Escape leaves it, onto Search
@@ -554,11 +554,11 @@ static void TestSearch() {
   Frame();
   Screenshot("search-level");
 
-  Type("CLASSICS");
+  Type("CLASSICAL");
   CHECK(library->m_song_tiles.size() <= easy);
   for (const SongTile &t : library->m_song_tiles)
-    CHECK(t.m_where.find("Classics") != string::npos);
-  Backspace(8);
+    CHECK(t.m_where.find("Classical") != string::npos);
+  Backspace(9);
   CHECK(library->m_song_tiles.size() == easy);
 
   // The same one again, or All, is every song: none without words
@@ -694,7 +694,7 @@ static void TestPlaylists() {
   ClickOn(library->m_song_tiles[0], library->m_song_tiles[0].WholeTile());
   REQUIRE(library->m_playlist == "Warm-up" && library->m_song_tiles.size() == 2);
   CHECK(library->m_song_tiles[0].GetPath() == first && library->m_song_tiles[1].GetPath() == second);
-  CHECK(library->m_song_tiles[0].m_where == "Keyboard_Classics");
+  CHECK(library->m_song_tiles[0].m_where == "Classical");
   LeaveMouse();
   Frame();
   Screenshot("playlist");
@@ -792,7 +792,7 @@ static void TestShortcuts() {
 
 // Progress, at the bottom of the library, plays what was played
 static void TestProgress() {
-  OpenClassics();
+  OpenClassical();
   Click(Is<SongLibState>()->m_progress_button);
   REQUIRE(Is<ProgressState>());
   Press(KeyEscape);
@@ -856,7 +856,7 @@ static void TestPianos() {
 static void TestNoInput(const Midi &a) {
   const Tracks learning = Choose(a, Track::ModeLearning, Track::ModeLearning);
   TrackStore::AssumePiano(false);
-  OpenClassics();
+  OpenClassical();
   PlaySong("Clementi");
   PlayingState *play = Is<PlayingState>();
   CHECK(!play->canPlay() && !play->m_any_you_play_tracks && !play->m_any_learning_track && play->m_no_piano_left > 0);
@@ -884,7 +884,7 @@ static void TestNoInput(const Midi &a) {
   Press(KeyEscape);
   REQUIRE(Is<SongLibState>());
   CHECK(Same(TrackStore::Load(a, true), learning) && Same(TrackStore::Load(a, false), learning));
-  OpenClassics();
+  OpenClassical();
   OpenSong("Clementi");
   REQUIRE(Is<TrackSelectionState>());
   LeaveMouse();
@@ -903,7 +903,7 @@ static void TestNoInput(const Midi &a) {
   REQUIRE(Is<PlayingState>());
   CHECK(Is<PlayingState>()->m_any_learning_track && Is<PlayingState>()->m_chosen_tracks.empty());
   Press(KeyHome);
-  OpenClassics();
+  OpenClassical();
 
   // Devices that are missing aren't forgotten
   UserSetting::Set(INPUT_DEVICE_KEY, "My Piano");
@@ -921,7 +921,7 @@ static void TestNoInput(const Midi &a) {
 static void TestBack(const Midi &a) {
   RemoveSetting("sections.ini");
   Choose(a, Track::ModePlayedAutomatically, Track::ModeYouPlay);
-  OpenClassics();
+  OpenClassical();
 
   PlaySong("Clementi");
   Is<PlayingState>()->selectSection(2, 4);
@@ -940,7 +940,7 @@ static void TestBack(const Midi &a) {
 
   Is<PlayingState>()->selectSection(1, 1);
   Press(KeyHome);
-  OpenClassics();
+  OpenClassical();
   PlaySong("Clementi");
   CHECK(Current().active);
 
@@ -978,7 +978,7 @@ static void TestBack(const Midi &a) {
 
   // By the tracks
   Press(KeyHome);
-  OpenClassics();
+  OpenClassical();
   OpenSong("Clementi");
   Press(KeyEnter);
   REQUIRE(Is<PlayingState>());

@@ -24,7 +24,7 @@ The tests are in `tests/`, and only built to be run. They use a temporary folder
 
 ## How to use
 - In most case, just run `/usr/bin/linthesia` binary, and Enjoy :-)
-- Linthesia provides you with several musics that will be installed in `/usr/share/linthesia/music/` you can use `--lib-path` to define an other path when required. (read `linthesia -h` since last used path is preserved).
+- Linthesia provides you with several musics that will be installed in `/usr/share/linthesia/music/` you can use `--lib-path` to define an other path when required. (read `linthesia -h` since last used path is preserved). Only music that may be shared is shipped: drills, classical pieces and ragtime in the public domain, and the Learning songs. `music/SOURCES.md` says where each comes from.
 - Linthesia will use anything it finds to play sound. You might want to install `fluidsynth` or `TiMidity++` to run the midi server required for it to produce a sound. You keyboard might provide output that can (probably) be used too, if wanted.
 
 ## Sound

@@ -61,7 +61,8 @@ namespace TileIcons {
   }
 
   vector<int> FolderColors(const vector<string> &names) {
-    static const char *Known[] = { "Drills", "Favorites", "Game_Themes", "Hannon", "Keyboard_Classics", "Learning", "Popular" };
+    // Each has the color of its place here. Those that were shipped once keep theirs.
+    static const char *Known[] = { "Drills", "", "", "", "Classical", "Learning" };
     const int KnownCount = sizeof(Known) / sizeof(Known[0]);
 
     vector<int> colors(names.size(), NoColor);

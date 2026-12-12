@@ -397,7 +397,7 @@ static void TestLearn() {
   CHECK(plan.hard.empty() && plan.repeated.empty() && plan.Summary().empty());
 
   // A song that's known: the theme comes back three times
-  const Midi elise = Midi::ReadFromFile(Song("Keyboard_Classics/Fur_Elise-Beethoven.mid"));
+  const Midi elise = Midi::ReadFromFile(Song("Classical/Fur_Elise-Beethoven.mid"));
   plan = Learn::Find(elise);
   REQUIRE(!plan.repeated.empty());
   CHECK(plan.repeated[0].places == vector<size_t>({ 0, 8, 22, 36 }));
@@ -487,7 +487,7 @@ static void TestLearnPage() {
   Screenshot("learn-empty");
 
   // Several, on as many pages as they need, and all inside of the window
-  const string elise = Song("Keyboard_Classics/Clementi_Opus_36_no_1_First_Movement.mid");
+  const string elise = Song("Classical/Clementi_Opus_36_no_1_First_Movement.mid");
   SongLibState::UseSong(state, new Midi(Midi::ReadFromFile(elise)), elise);
   Start(new LearnState(state));
   REQUIRE(Is<LearnState>());

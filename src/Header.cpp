@@ -26,7 +26,7 @@ namespace Header {
     DrawLogo(renderer, logo);
 
     // Clear of the controls at the top right
-    const string credits = "Music: Game Music Themes and Mutopia Project (www.mutopiaproject.org)";
+    const string credits = "Music: Mutopia Project (www.mutopiaproject.org) and G Major Music Theory (www.gmajormusictheory.org)";
     const int width = state_width - LogoX - (16 + ControlsWidth + 16);
 
     int size = 11;

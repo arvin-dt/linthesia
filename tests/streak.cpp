@@ -491,8 +491,8 @@ static void TestModes() {
   CHECK(now() > start);
 
   // Every song of the game: never a crash, drums and others untouched
-  for (const char *song : { "Learning/4_-_Hard/Moonlight_Sonata.mid", "Popular/Gymnopedie.mid",
-                            "Game_Themes/Tetris_-_Theme_A.mid", "Hannon/Lesson_1.mid" }) {
+  for (const char *song : { "Learning/4_-_Hard/Moonlight_Sonata.mid", "Classical/Gymnopedie_No_1-Satie.mid",
+                            "Classical/Rondino-Rameau.mid", "Drills/Hanon/Exercise_1.mid" }) {
     OpenModes(song, Track::ModePlayedAutomatically, Track::ModePlayedAutomatically);
     const vector<Track::Properties> start = s_play->m_state.track_properties;
     const vector<size_t> own = s_play->ownTracks();

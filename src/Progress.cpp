@@ -398,11 +398,7 @@ namespace Progress {
         folders.push_back(name);
 
     for (size_t i = folders.size(); i-- > 0;) {
-      const string lower = StringLower(folders[i]);
-      if (lower == "hannon")
-        return "Hannon";
-
-      if (lower == "drills") {
+      if (StringLower(folders[i]) == "drills") {
         string type = (i + 1 < folders.size()) ? folders[i + 1] : "Drills";
         replace(type.begin(), type.end(), '_', ' ');
         return type;

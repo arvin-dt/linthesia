@@ -256,9 +256,9 @@ static void Works() {
 
 // Only the piano, unless others are wanted. Never what's hidden.
 static void TestTracks() {
-  const string path = Song("Popular/Jonh_Lennon_-_Imagine.mid");
-  const Midi imagine = Midi::ReadFromFile(path);
-  vector<Track::Properties> shown(imagine.Tracks().size());
+  const string path = Song(TEST_MUSIC "Band.mid");
+  const Midi band = Midi::ReadFromFile(path);
+  vector<Track::Properties> shown(band.Tracks().size());
   for (auto &p : shown)
     p.mode = Track::ModePlayedAutomatically;
   const auto names = [&](const vector<bool> &chosen) {
@@ -270,24 +270,24 @@ static void TestTracks() {
   };
 
   // The first one changes to the piano, and the drums are never written
-  CHECK(names(SheetTracks::Choose(imagine, shown, false)) == "1 5 ");
-  CHECK(names(SheetTracks::Choose(imagine, shown, true)) == "1 2 3 4 5 ");
-  CHECK(SheetTracks::HasOthers(imagine) && Notation::FromMidi(imagine, "").staves.size() == 5);
-  CHECK(Notation::FromMidi(imagine, "", SheetTracks::Choose(imagine, shown, false)).staves.size() == 2);
+  CHECK(names(SheetTracks::Choose(band, shown, false)) == "1 5 ");
+  CHECK(names(SheetTracks::Choose(band, shown, true)) == "1 2 3 4 5 ");
+  CHECK(SheetTracks::HasOthers(band) && Notation::FromMidi(band, "").staves.size() == 5);
+  CHECK(Notation::FromMidi(band, "", SheetTracks::Choose(band, shown, false)).staves.size() == 2);
 
   vector<Track::Properties> some = shown;
   some[5].mode = Track::ModePlayedButHidden;
   some[2].mode = Track::ModeNotPlayed;
-  CHECK(names(SheetTracks::Choose(imagine, some, false)) == "1 ");
-  CHECK(names(SheetTracks::Choose(imagine, some, true)) == "1 3 4 ");
+  CHECK(names(SheetTracks::Choose(band, some, false)) == "1 ");
+  CHECK(names(SheetTracks::Choose(band, some, true)) == "1 3 4 ");
   // By itself, a piano has both staves, though it isn't the only track
-  const Notation::Score one = Notation::FromMidi(imagine, "", SheetTracks::Choose(imagine, some, false));
+  const Notation::Score one = Notation::FromMidi(band, "", SheetTracks::Choose(band, some, false));
   CHECK(one.staves.size() == 2 && one.staves[0].name == "Right Hand");
 
   // All hidden, it's still of something. Others aren't added for it.
   for (auto &p : some)
     p.mode = Track::ModePlayedButHidden;
-  CHECK(names(SheetTracks::Choose(imagine, some, false)) == "1 5 ");
+  CHECK(names(SheetTracks::Choose(band, some, false)) == "1 5 ");
 
   // Both hands, with nothing to choose. One of them hidden.
   const Midi clementi = Midi::ReadFromFile(Song(Clementi));
@@ -308,8 +308,8 @@ static void TestTracks() {
 
   // Chosen with the tracks, kept, and without changing the rest of the settings
   SharedState state = NewState();
-  state.midi = new Midi(imagine);
-  state.track_properties = TrackStore::Load(imagine, true);
+  state.midi = new Midi(band);
+  state.track_properties = TrackStore::Load(band, true);
   WriteSetting("sheet.ini", "[sheet]\non=true\nfull=true\n");
   Start(new TrackSelectionState(state));
   REQUIRE(Is<TrackSelectionState>());
@@ -322,7 +322,7 @@ static void TestTracks() {
   CHECK(ReadSetting("sheet.ini").find("full=true") != string::npos);
   SheetView view;
   view.Load();
-  view.Toggle(imagine, state.track_properties);
+  view.Toggle(band, state.track_properties);
   CHECK(SheetTracks::All());
   Start(new TrackSelectionState(state));
   Click(Is<TrackSelectionState>()->m_sheet_button);
@@ -438,7 +438,7 @@ static void TestLibrary() {
   Start(new SongLibState(NewState()));
   SongLibState *library = Is<SongLibState>();
   REQUIRE(library);
-  library->OpenFolder(Song("Keyboard_Classics"));
+  library->OpenFolder(Song("Classical"));
   Frame();
   LeaveMouse();
   Screenshot("library-sheet");
@@ -1662,7 +1662,7 @@ static void TestRename() {
   CHECK(!MyMusic::CanRename(music + "/../x.mid"));
   string to;
   CHECK(!MyMusic::Rename(Song(Clementi), "x", to).empty() && Exists(Song(Clementi)));
-  library->OpenFolder(Song("Keyboard_Classics"));
+  library->OpenFolder(Song("Classical"));
   for (const auto &t : library->m_song_tiles)
     CHECK(!t.m_rename);
 
@@ -1874,7 +1874,7 @@ static string IdOf(const string &path) { return Progress::SongId(Midi::ReadFromF
 
 static void TestRemove() {
   const string music = MyMusic::Path(), dir = music + "/Removal", db = TestDir() + "/removal.db";
-  const string library = Song("Keyboard_Classics");
+  const string library = Song("Classical");
   mkdir(dir.c_str(), 0755);
   REQUIRE(Progress::Open(db));
   REQUIRE(Progress::Create("First"));
@@ -1992,7 +1992,7 @@ static void TestRemove() {
   CHECK(SongRemoval::Apply(plan).empty() && !Exists(neighbour) && Exists(copy) && Tries(other) == 1);
   // Also one of the library
   const string fur = dir + "/Elise.mid";
-  ofstream(fur) << Read(Song("Keyboard_Classics/Fur_Elise-Beethoven.mid"));
+  ofstream(fur) << Read(Song("Classical/Fur_Elise-Beethoven.mid"));
   plan = SongRemoval::Find({ fur }, library);
   CHECK(plan.ids.empty() && plan.copies.size() == 1 && SongRemoval::Find({ fur }, "").ids.size() == 1);
   // Both copies at once are all there is
@@ -2374,7 +2374,7 @@ static void TestEasyAndSources() {
 
   // Simpler, below a hard song
   string hard;
-  for (const char *name : { "Popular", "Game_Themes", "Keyboard_Classics", "Favorites" }) {
+  for (const char *name : { "Classical", "Learning/5_-_Harder" }) {
     if (DIR *d = opendir(Song(name).c_str())) {
       while (struct dirent *ent = readdir(d))
         if (hard.empty() && MyMusic::IsMidiName(ent->d_name) &&
@@ -2996,7 +2996,7 @@ static void TestTrim() {
 // A track of a song of the user's can be played by another instrument, kept in the song
 static void TestInstrument() {
   const string music = MyMusic::Path(), path = music + "/Instrument.mid";
-  const string original = Read(Song("Popular/Jonh_Lennon_-_Imagine.mid"));
+  const string original = Read(Song(TEST_MUSIC "Band.mid"));
   REQUIRE(g_file_set_contents(path.c_str(), original.data(), original.size(), 0));
 
   SharedState state = NewState();
@@ -3046,7 +3046,7 @@ static void TestInstrument() {
   {
     const Midi midi = Midi::ReadFromFile(path);
     CHECK(midi.Tracks()[id].InstrumentId() == 19 && midi.Tracks()[id].Notes().size() == notes);
-    CHECK(Progress::SongId(midi.Notes()) == Progress::SongId(Midi::ReadFromFile(Song("Popular/Jonh_Lennon_-_Imagine.mid")).Notes()));
+    CHECK(Progress::SongId(midi.Notes()) == Progress::SongId(Midi::ReadFromFile(Song(TEST_MUSIC "Band.mid")).Notes()));
   }
   LeaveMouse();
   Screenshot("instrument-changed");
@@ -3169,7 +3169,7 @@ static void TestPicker() {
 
 static void TestFolders() {
   // Different ones, that stay the same when others come and go
-  const vector<string> shipped = { "Drills", "Favorites", "Game_Themes", "Hannon", "Keyboard_Classics", "Learning", "Popular" };
+  const vector<string> shipped = { "Drills", "Classical", "Learning" };
   const vector<int> colors = TileIcons::FolderColors(shipped);
   CHECK(set<int>(colors.begin(), colors.end()).size() == shipped.size() && !count(colors.begin(), colors.end(), TileIcons::NoColor));
   vector<string> more = shipped;
@@ -3177,7 +3177,7 @@ static void TestFolders() {
     more.push_back(n);
   const vector<int> all = TileIcons::FolderColors(more);
   CHECK(set<int>(all.begin(), all.end()).size() == more.size() && equal(colors.begin(), colors.end(), all.begin()));
-  CHECK(TileIcons::FolderColors({ "Learning" })[0] == colors[5]);
+  CHECK(TileIcons::FolderColors({ "Learning" })[0] == colors[2]);
   for (int i = 0; i < 40; ++i)
     more.push_back(STRING("Folder " << i));
   for (int c : TileIcons::FolderColors(more))
@@ -3197,7 +3197,7 @@ static void TestFolders() {
       seen.insert(t.m_color);
     }
   }
-  CHECK(special == 1 && folders >= 7 && static_cast<int>(seen.size()) == folders);
+  CHECK(special == 1 && folders >= 3 && static_cast<int>(seen.size()) == folders);
   LeaveMouse();
   Screenshot("home");
   const Appearance::Theme theme = Appearance::GetTheme();
@@ -3284,7 +3284,7 @@ static void TestFolders() {
   library->OpenFolder("/not/there");
   CHECK(library->FolderColor() == TileIcons::NoColor && library->m_song_tiles.empty());
 
-  for (const char *f : { "Drills", "Learning", "Keyboard_Classics" }) {
+  for (const char *f : { "Drills", "Learning", "Classical" }) {
     library->OpenFolder(Song(f));
     Frame();
     LeaveMouse();

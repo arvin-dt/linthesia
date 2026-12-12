@@ -110,8 +110,10 @@ static SharedState NewState() {
 }
 
 static string Song(const string &path) { return string(MUSICDIR) + "/" + path; }
+// Songs only the tests have, for what isn't shipped: Song(TEST_MUSIC "Band.mid")
+#define TEST_MUSIC "../tests/music/"
 
-static const char *Clementi = "Keyboard_Classics/Clementi_Opus_36_no_1_First_Movement.mid";
+static const char *Clementi = "Classical/Clementi_Opus_36_no_1_First_Movement.mid";
 static const char *Sonatina = "Learning/4_-_Hard/Sonatina_in_G.mid";
 
 template <class T> T *Is() { return dynamic_cast<T *>(state_manager->m_current_state); }

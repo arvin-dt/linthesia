@@ -205,7 +205,7 @@ static void TestTiles(const SharedState &shared) {
 
   // Among other tracks, the left hand is left of the right one too
   SharedState others = shared;
-  others.midi = new Midi(Midi::ReadFromFile(Song("Popular/Jonh_Lennon_-_Imagine.mid")));
+  others.midi = new Midi(Midi::ReadFromFile(Song(TEST_MUSIC "Band.mid")));
   Start(new TrackSelectionState(others));
   s_tracks = Is<TrackSelectionState>();
   REQUIRE(s_tracks && s_tracks->m_track_tiles.size() > 2);

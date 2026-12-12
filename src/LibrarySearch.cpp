@@ -78,7 +78,7 @@ namespace LibrarySearch {
     return songs;
   }
 
-  vector<const Song *> Find(const vector<Song> &songs, const string &query) {
+  vector<const Song *> Find(const vector<Song> &songs, const string &query, int level, double seconds) {
     vector<string> words;
     const string folded = Fold(query);
     size_t start = 0;
@@ -94,7 +94,8 @@ namespace LibrarySearch {
 
     vector<const Song *> found;
     for (const Song &s : songs)
-      if (all_of(words.begin(), words.end(), [&](const string &w) { return s.words.find(w) != string::npos; }))
+      if ((level < 0 || s.level == level) && (seconds <= 0 || s.seconds >= seconds) &&
+          all_of(words.begin(), words.end(), [&](const string &w) { return s.words.find(w) != string::npos; }))
         found.push_back(&s);
     return found;
   }

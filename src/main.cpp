@@ -359,6 +359,12 @@ bool DrawingArea::on_key_press(SDL_KeyboardEvent& event) {
     return true;
   }
 
+  // Passed on by what's typed, as it plays a note otherwise
+  if (event.keysym.sym == SDLK_TAB && TextInput::IsActive()) {
+    state_manager->KeyPress((event.keysym.mod & KMOD_SHIFT) ? KeyBackTab : KeyTab);
+    return true;
+  }
+
   // if is a note...
   int note = keyToNote(event);
   if (note >= 0) {

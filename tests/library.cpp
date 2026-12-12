@@ -535,6 +535,78 @@ static void TestSearch() {
   Click(library->m_path_up_button);
   CHECK(!library->m_searching && library->IsHome() && !TextInput::IsActive());
   LeaveMouse();
+
+  // A level finds the songs of every folder that are that hard, with or without words
+  Press(KeySearch);
+  REQUIRE(library->m_searching && library->m_level_buttons.size() == Playability::Grade::Expert + 1u);
+  Click(library->m_level_buttons[Playability::Grade::Easy]);
+  CHECK(library->m_level == Playability::Grade::Easy);
+  for (int i = 0; i < 2000 && library->m_graded < library->m_all_songs.size(); ++i)
+    Frame();
+  REQUIRE(library->m_graded == library->m_all_songs.size());
+  REQUIRE(!library->m_song_tiles.empty());
+  for (const SongTile &t : library->m_song_tiles)
+    CHECK(Playability::OfFile(t.GetPath()).level == Playability::Grade::Easy);
+  const size_t easy = library->m_song_tiles.size();
+  // Below the buttons
+  CHECK(library->m_song_tiles[0].GetY() > library->m_level_buttons[0].y + library->m_level_buttons[0].h);
+  LeaveMouse();
+  Frame();
+  Screenshot("search-level");
+
+  Type("CLASSICS");
+  CHECK(library->m_song_tiles.size() <= easy);
+  for (const SongTile &t : library->m_song_tiles)
+    CHECK(t.m_where.find("Classics") != string::npos);
+  Backspace(8);
+  CHECK(library->m_song_tiles.size() == easy);
+
+  // The same one again, or All, is every song: none without words
+  Click(library->m_level_buttons[Playability::Grade::Easy]);
+  CHECK(library->m_level == -1 && library->m_song_tiles.empty());
+  Click(library->m_level_buttons[Playability::Grade::Hard]);
+  CHECK(library->m_level == Playability::Grade::Hard);
+  Click(library->m_level_buttons[0]);
+  CHECK(library->m_level == -1);
+
+  // A length leaves out shorter songs, such as drills, with a level or without
+  CHECK(library->m_length == 0 && library->LengthText() == "Any length");
+  Click(library->m_length_button);
+  CHECK(library->m_length == 1 && library->LengthText() == "Over 40 s");
+  for (int i = 0; i < 2000 && library->m_graded < library->m_all_songs.size(); ++i)
+    Frame();
+  REQUIRE(!library->m_song_tiles.empty());
+  for (const SongTile &t : library->m_song_tiles) {
+    CHECK(Playability::OfFile(t.GetPath()).seconds >= 40);
+    CHECK(t.GetPath().find("/Drills/") == string::npos);
+  }
+  const size_t long_ones = library->m_song_tiles.size();
+  Click(library->m_level_buttons[Playability::Grade::Easy]);
+  CHECK(library->m_song_tiles.size() < easy && library->m_song_tiles.size() < long_ones);
+  for (const SongTile &t : library->m_song_tiles)
+    CHECK(Playability::OfFile(t.GetPath()).level == Playability::Grade::Easy && Playability::OfFile(t.GetPath()).seconds >= 40);
+  LeaveMouse();
+  Frame();
+  Screenshot("search-length");
+  Click(library->m_level_buttons[0]);
+  // Round them all, back to any length
+  for (size_t i = 1; i < 5; ++i)
+    Click(library->m_length_button);
+  CHECK(library->m_length == 0 && library->m_song_tiles.empty());
+
+  // Tab and Shift+Tab go round them, through All
+  Press(KeyTab);
+  CHECK(library->m_level == Playability::Grade::FirstSteps);
+  Press(KeyBackTab);
+  CHECK(library->m_level == -1);
+  Press(KeyBackTab);
+  CHECK(library->m_level == Playability::Grade::Expert);
+  Press(KeyTab);
+  CHECK(library->m_level == -1);
+  Press(KeyEscape);
+  CHECK(!library->m_searching && library->m_level_buttons.empty());
+  library->m_focus = -1;
+  LeaveMouse();
 }
 
 static void CtrlKey(SDL_Keycode key) {

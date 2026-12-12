@@ -41,6 +41,7 @@ namespace Playability {
     double together = 0;  // part of the right hand's chords where the left one plays too
     double score = 0;     // what the level comes from
     bool guessed = false; // which hand plays what
+    double seconds = 0;   // how long the song is, of one read from a file
 
     // Such as "wide chords", the worst first. None if there's nothing to say.
     std::vector<std::string> reasons;

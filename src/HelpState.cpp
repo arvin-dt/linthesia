@@ -122,6 +122,7 @@ static const vector<HelpTopic> &Topics() {
                    "also scores: MusicXML (musicxml, mxl, xml) and its own (mscz, mscx). They become songs, with a track for each staff. And photos of sheet music: see Photos. "
                    "Record audio and Add from a link make recordings, which become songs: see Audio." },
       { "Search", "Beside Free Play, at the bottom, or Ctrl+F: type words of a song's name or of its folders, in any order, to find it in the whole library and My Music. "
+                  "The buttons above the songs find only those that are as hard, with or without words; All, or the same one again, finds every song. The button after them leaves out songs shorter than 40 seconds, such as drills, or than a few minutes. "
                   "Down chooses among the songs, and Enter opens one. Back, or Escape, leaves it. A song you open from it leads back to it." },
       { "Playlists", "Add, below Play in Search, puts a song in a playlist, or a new one. Playlists, at the bottom and beside Search, has them, for every profile. "
                      "Remove takes a song out, Delete the playlist, but not its songs. Export copies its songs into Music, Linthesia Playlists, in order, with an .m3u file." },
@@ -262,6 +263,7 @@ static const vector<HelpTopic> &Topics() {
       { "Home", "Song library." },
       { "F11", "Full screen." },
       { "Ctrl+F, P, R", "In the song library: Search, Progress, and the song that was opened last." },
+      { "Tab, Shift+Tab", "In Search: the next or the previous of how hard the songs are." },
       { "Ctrl+T", "Theme: dark, light, or like the desktop, in turn. From anywhere." },
       { "Ctrl+Q", "Quit, from anywhere. A song being played is saved, as when the window is closed." } } }
   };

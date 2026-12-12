@@ -278,6 +278,7 @@ namespace Playability {
     bool guessed = false;
     Grade g = Find(Hands(midi, &guessed));
     g.guessed = guessed;
+    g.seconds = midi.GetSongLengthInMicroseconds() / 1e6;
     return g;
   }
 

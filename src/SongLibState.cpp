@@ -22,6 +22,8 @@
 #include "Playlists.h"
 
 #include <algorithm>
+#include <cctype>
+#include <chrono>
 #include <map>
 #include <sys/stat.h>
 #include "Textures.h"
@@ -46,6 +48,16 @@
 
 using namespace std;
 
+// Above the songs while searching, for the level buttons
+const static int LevelRowY = Layout::ScreenMarginY + 8;
+const static int LevelRowHeight = 28;
+const static int LevelRowSpace = 24;
+const static int LevelButtons = Playability::Grade::Expert + 1;  // and All
+
+// Seconds, the shortest a song found may be. Drills and exercises are shorter than 40.
+const static int Lengths[] = { 0, 40, 60, 120, 180 };
+const static size_t LengthCount = sizeof(Lengths) / sizeof(Lengths[0]);
+
 void SongLibState::Init() {
 
     m_base_path = UserSetting::Get(SONG_LIB_PATH_KEY, MUSICDIR);
@@ -67,7 +79,7 @@ void SongLibState::Init() {
     m_current_page = 0;
 
     if (!m_home && s_searching)
-        StartSearch(s_query);
+        StartSearch(s_query, s_level, s_length);
     else if (!m_home && s_in_playlists)
         OpenPlaylists(s_playlist);
     else
@@ -266,14 +278,28 @@ void SongLibState::UpdateSongTiles() {
 
 bool SongLibState::s_searching = false;
 string SongLibState::s_query;
+int SongLibState::s_level = -1;
+size_t SongLibState::s_length = 0;
 
-void SongLibState::StartSearch(const string &query) {
+double SongLibState::MinSeconds() const {
+    return Lengths[m_length];
+}
+
+string SongLibState::LengthText() const {
+    const int s = Lengths[m_length];
+    return s == 0 ? "Any length" : s < 60 ? STRING("Over " << s << " s") : STRING("Over " << s / 60 << " min");
+}
+
+void SongLibState::StartSearch(const string &query, int level, size_t length) {
     StopSample();
     m_message = "";
     m_in_playlists = false;
     m_playlist = "";
     m_searching = true;
     m_query = query;
+    m_level = level;
+    m_length = length < LengthCount ? length : 0;
+    m_graded = 0;
     // What was typed before gives way to it
     if (m_typing) {
         TextInput::End();
@@ -294,19 +320,48 @@ void SongLibState::StartSearch(const string &query) {
 void SongLibState::EndSearch() {
     m_searching = false;
     m_query = "";
+    m_level = -1;
+    m_length = 0;
     m_all_songs.clear();
+    m_graded = 0;
     SyncTyping();
 }
 
 void SongLibState::UpdateSearchTiles() {
-    if (m_query.find_first_not_of(' ') == string::npos)
+    if (m_query.find_first_not_of(' ') == string::npos && !Filtered())
         return;
 
+    // Those already there stay, as more are found after them while songs are graded
     Tga *graphics = GetTexture(EmptyBox);
-    for (const LibrarySearch::Song *song : LibrarySearch::Find(m_all_songs, m_query)) {
-        m_song_tiles.push_back(SongTile(0, 0, song->path, song->name, false, graphics));
-        m_song_tiles.back().SetWhere(song->where);
+    const vector<const LibrarySearch::Song *> found = LibrarySearch::Find(m_all_songs, m_query, m_level, MinSeconds());
+    for (size_t i = m_song_tiles.size(); i < found.size(); ++i) {
+        m_song_tiles.push_back(SongTile(0, 0, found[i]->path, found[i]->name, false, graphics));
+        m_song_tiles.back().SetWhere(found[i]->where);
         m_song_tiles.back().SetList(SongTile::ListAdd);
+    }
+}
+
+void SongLibState::GradeSongs() {
+    if (!m_searching || m_graded >= m_all_songs.size())
+        return;
+
+    // Little at a time, so the game doesn't stop. Songs are found in the order they're
+    // shown, so those found meanwhile come after the tiles there are.
+    const auto until = chrono::steady_clock::now() + chrono::milliseconds(10);
+    const size_t before = m_song_tiles.size();
+    bool found = false;
+    while (m_graded < m_all_songs.size() && chrono::steady_clock::now() < until) {
+        LibrarySearch::Song &song = m_all_songs[m_graded++];
+        const Playability::Grade grade = Playability::OfFile(song.path);
+        song.level = grade.level;
+        song.seconds = grade.seconds;
+        found = found || (Filtered() && (m_level < 0 || song.level == m_level) && song.seconds >= MinSeconds());
+    }
+
+    if (found) {
+        UpdateSearchTiles();
+        if (m_song_tiles.size() != before)
+            UpdateSongTilesPage();
     }
 }
 
@@ -410,6 +465,8 @@ void SongLibState::Finish() {
     m_link.Close();
     s_searching = m_searching;
     s_query = m_query;
+    s_level = m_level;
+    s_length = m_length;
     s_in_playlists = m_in_playlists;
     s_playlist = m_playlist;
     m_playlist_panel.Close();
@@ -441,6 +498,19 @@ void SongLibState::PlaceControls() {
     m_next_page_button = Layout::BottomRight(0, width, height);
     m_prev_page_button = Layout::BottomRight(1, width, height);
 
+    // Over the songs, or across the window if there's one column of them
+    m_level_buttons.clear();
+    if (m_searching) {
+        const bool slim = m_columns < 2;
+        m_level_buttons = Layout::ChoiceRow(LevelButtons + 1, slim ? Layout::ScreenMarginX : ContentLeft(),
+                                            slim ? width - Layout::ScreenMarginX : ContentRight(),
+                                            LevelRowY, LevelRowHeight, 130);
+        m_length_button = m_level_buttons.back();
+        m_level_buttons.pop_back();
+    }
+    else
+        m_length_button = ButtonState();
+
     // Only arrows, if the words don't fit beside the others
     const ButtonState &last = m_state.midi ? m_song_button : m_playlists_button;
     m_page_arrows = last.x + last.w + 12 > m_prev_page_button.x;
@@ -463,7 +533,7 @@ void SongLibState::PlaceControls() {
 }
 
 void SongLibState::UpdateSongTilesPage() {
-    int initial_y = Layout::ScreenMarginY + SongTileHeight / 2;
+    int initial_y = Layout::ScreenMarginY + SongTileHeight / 2 + (m_searching ? LevelRowSpace : 0);
     int each_y = SongTileHeight + SongTileHeight / 4;
 
     // Can't we place songs in two columns?
@@ -653,6 +723,7 @@ void SongLibState::Update() {
     PlaySample(static_cast<microseconds_t>(GetDeltaMicroseconds()));
     LoadNextDuration();
     LoadNextCount();
+    GradeSongs();
 
     SheetMusic::TakeMessage(m_message);
     bool scores_added = false;
@@ -718,6 +789,48 @@ void SongLibState::Update() {
     if (m_playlists_button.hit && !(m_in_playlists && m_playlist.empty())) {
         m_skip_next_mouse_up = true;
         OpenPlaylists("");
+        return;
+    }
+
+    // Tab and Shift+Tab go round them
+    const int tab = m_searching ? (IsKeyPressed(KeyTab) ? 1 : IsKeyPressed(KeyBackTab) ? -1 : 0) : 0;
+    if (tab) {
+        m_level = (max(0, m_level) + tab + LevelButtons) % LevelButtons;
+        if (m_level == 0)
+            m_level = -1;
+        m_focus = -1;
+        m_current_page = 0;
+        UpdateSongTiles();
+        return;
+    }
+
+    // On to the next length, or the previous one with the right button
+    if (m_searching) {
+        m_length_button.Update(mouse);
+        const bool back = m_length_button.hovering && mouse.released.right;
+        if (m_length_button.hit || back) {
+            m_length = (m_length + (back ? LengthCount - 1 : 1)) % LengthCount;
+            m_skip_next_mouse_up = true;
+            m_focus = -1;
+            m_current_page = 0;
+            UpdateSongTiles();
+            return;
+        }
+    }
+
+    // The same level again is all of them
+    for (size_t i = 0; i < m_level_buttons.size(); ++i) {
+        m_level_buttons[i].Update(mouse);
+        if (!m_level_buttons[i].hit)
+            continue;
+        const int level = i == 0 || static_cast<int>(i) == m_level ? -1 : static_cast<int>(i);
+        m_skip_next_mouse_up = true;
+        if (level != m_level) {
+            m_level = level;
+            m_focus = -1;
+            m_current_page = 0;
+            UpdateSongTiles();
+        }
         return;
     }
 
@@ -1409,6 +1522,25 @@ void SongLibState::MakeVersion(const string &path, int kind) {
         UpdateSongTiles();
 }
 
+string SongLibState::SearchEmptyText() const {
+    const bool words = m_query.find_first_not_of(' ') != string::npos;
+    if (!Filtered())
+        return words ? "No song has all of those words." : "Type words of a song's name, or of its folders, or choose how hard.";
+
+    if (m_graded < m_all_songs.size())
+        return STRING("Finding how hard and long songs are... " << m_graded << " of " << m_all_songs.size());
+
+    // "easy and over 1 min"
+    string name = m_level < 0 ? "" : Playability::Name(static_cast<Playability::Grade::Level>(m_level));
+    string length = m_length == 0 ? "" : LengthText();
+    if (!length.empty())
+        length[0] = 'o';
+    const string what = name.empty() ? length : length.empty() ? name : name + " and " + length;
+    string said = what;
+    said[0] = static_cast<char>(tolower(static_cast<unsigned char>(said[0])));
+    return words ? "No song that's " + said + " has all of those words." : "No song is " + said + ".";
+}
+
 void SongLibState::Draw(Renderer &renderer) const {
 
     if (AnyPanelOpen()) {
@@ -1495,8 +1627,7 @@ void SongLibState::Draw(Renderer &renderer) const {
         TextWriter empty(GetStateWidth() / 2, GetStateHeight() / 2 - 20, renderer, true, Layout::ButtonFontSize);
         empty << (m_in_playlists ? (m_playlist.empty() ? "No playlists yet. Search for songs, and Add them to one."
                                                        : "This playlist is empty. Search for songs, and Add them.")
-                  : m_searching ? (m_query.find_first_not_of(' ') == string::npos ? "Type words of a song's name, or of its folders."
-                                                                                : "No song has all of those words.")
+                  : m_searching ? SearchEmptyText()
                   : mine ? "Drop MIDI files, scores or folders onto this window to add them." : "There are no songs here.");
 
         if (mine && !m_searching && !m_in_playlists) {
@@ -1512,6 +1643,13 @@ void SongLibState::Draw(Renderer &renderer) const {
     Layout::DrawHorizontalRule(renderer,
                              GetStateWidth(),
                              Layout::ScreenMarginY);
+
+    for (size_t i = 0; i < m_level_buttons.size(); ++i)
+        Layout::DrawChoice(renderer, m_level_buttons[i],
+                           i == 0 ? "All" : Playability::Name(static_cast<Playability::Grade::Level>(i)),
+                           static_cast<int>(i) == max(0, m_level));
+    if (m_searching)
+        Layout::DrawChoice(renderer, m_length_button, LengthText(), m_length > 0);
     
     for(std::vector<SongTile>::size_type i = 0; i < m_song_tiles.size(); i++) {
         if(m_song_tiles[i].IsVisible()) {

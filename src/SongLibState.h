@@ -80,9 +80,26 @@ private:
     void GoHome();
 
     // Songs of the whole library, by words typed in the header. Back leaves it.
-    void StartSearch(const std::string &query);
+    void StartSearch(const std::string &query, int level = -1, size_t length = 0);
     void EndSearch();
     void UpdateSearchTiles();
+    // Songs are read to know how hard they are, a few in each frame, in the order they're shown
+    void GradeSongs();
+    // Only songs of a level are found, -1 for all. Chosen with the buttons below the header.
+    int m_level = -1;
+    size_t m_graded = 0;  // of all the songs
+    std::vector<ButtonState> m_level_buttons;
+    static int s_level;
+    // At least as long, or any length. The button after the levels goes round them.
+    size_t m_length = 0;
+    ButtonState m_length_button;
+    static size_t s_length;
+    std::string LengthText() const;
+    double MinSeconds() const;
+    // A level or a length is chosen
+    bool Filtered() const { return m_level >= 0 || m_length > 0; }
+    // What's said when nothing is found
+    std::string SearchEmptyText() const;
     // Typing is only for the search while nothing covers the library
     void SyncTyping();
     bool m_searching = false;

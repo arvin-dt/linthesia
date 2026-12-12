@@ -94,7 +94,7 @@ namespace TextInput {
     const SDL_Keycode key = event.key.keysym.sym;
     if (key == SDLK_RETURN || key == SDLK_ESCAPE)
       return false;
-    if (pass_navigation && (key == SDLK_UP || key == SDLK_DOWN || key == SDLK_PAGEUP || key == SDLK_PAGEDOWN))
+    if (pass_navigation && (key == SDLK_UP || key == SDLK_DOWN || key == SDLK_PAGEUP || key == SDLK_PAGEDOWN || key == SDLK_TAB))
       return false;
 
     // What was copied, as far as it's text that can be typed

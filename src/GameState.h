@@ -88,7 +88,11 @@ enum GameKey {
   KeyRestart   = 0x40000000,
   KeySearch    = 0x80000000,
   KeyProgress  = 0x100000000,
-  KeySong      = 0x200000000
+  KeySong      = 0x200000000,
+
+  // Only while something is typed, as Tab plays a note otherwise
+  KeyTab       = 0x400000000,
+  KeyBackTab   = 0x800000000
 };
 
 enum MouseButton {

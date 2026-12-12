@@ -36,6 +36,10 @@ namespace PhotoScan {
 
   Check CheckMusicXml(const std::string &xml);
 
+  // homr calls every part a voice, which sounds like a choir. Sheet music
+  // photographed for the game is for the piano.
+  std::string AsPiano(const std::string &xml);
+
   // The place between the pages of an open book, in pixels, or 0
   int FindGutter(const std::vector<unsigned char> &gray, int width, int height);
 

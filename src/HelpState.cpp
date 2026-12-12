@@ -169,6 +169,7 @@ static const vector<HelpTopic> &Topics() {
       { "Use it", "Drop photos (jpg or png), or a folder with only photos, onto the window. Each takes half a minute or more, "
                   "one after the other, with 2 GB of memory. You can play meanwhile, and see how it goes in Uploads. Closing the game stops it." },
       { "Several pages", "Photos called name-1, name-2 and so on, added together, become one song. So do two pages side by side in one photo." },
+      { "Kept", "A copy of the photos is kept beside the song in My Music, and renamed and deleted with it. Drop it again to read it again." },
       { "Good photos", "All of the page, flat and sharp, filling the picture, upright, at least 800 pixels wide. "
                        "Pencil is fine beside the notes, but not on them." },
       { "Check", "Nothing is read perfectly. When it's done you're told which bars have the wrong length, or an octave mark "

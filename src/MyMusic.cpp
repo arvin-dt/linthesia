@@ -74,6 +74,20 @@ namespace MyMusic {
     return extension == ".jpg" || extension == ".jpeg" || extension == ".png";
   }
 
+  bool BelongsTo(const string &filename, const string &song_name) {
+    const size_t dot = filename.find_last_of('.');
+    if (dot == string::npos)
+      return false;
+    const string base = filename.substr(0, dot);
+    if (IsScoreName(filename))
+      return base == song_name;
+    if (!IsPhotoName(filename) || base.compare(0, song_name.size(), song_name) != 0)
+      return false;
+    const string page = base.substr(song_name.size());
+    return page.empty() || (page.size() >= 2 && page.size() <= 3 && page[0] == '-' &&
+                            all_of(page.begin() + 1, page.end(), [](char ch) { return isdigit(static_cast<unsigned char>(ch)) != 0; }));
+  }
+
   bool IsAudioName(const string &filename) {
     const size_t dot = filename.find_last_of('.');
     if (dot == string::npos || dot == 0)
@@ -372,6 +386,12 @@ namespace MyMusic {
       return;
     }
 
+    // A photo kept beside its song, to be read again
+    if (IsInside(from, to) && !IsDirectory(from) && IsPhotoName(from)) {
+      result.scores.push_back(MakeScore(from, from.substr(0, from.find_last_of('/')), true));
+      return;
+    }
+
     // A score that was made here, and then corrected
     if (IsInside(from, to) && !IsDirectory(from) && IsScoreName(from)) {
       ListScore(from, from.substr(0, from.find_last_of('/')), result);
@@ -586,7 +606,7 @@ namespace MyMusic {
       if (DIR *dir = opendir(folder.c_str())) {
         while (struct dirent *ent = readdir(dir)) {
           const string file = ent->d_name, whole = folder + "/" + file;
-          if (IsScoreName(file) && !IsDirectory(whole) && file.substr(0, file.find_last_of('.')) == old_name)
+          if (BelongsTo(file, old_name) && !IsDirectory(whole))
             moves.push_back(make_pair(whole, folder + "/" + name + file.substr(old_name.size())));
         }
         closedir(dir);

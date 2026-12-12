@@ -116,6 +116,26 @@ namespace ScoreImport {
       result.failed++;
   }
 
+  // The photos, beside the song, to look at and to read again. Those
+  // of My Music are there already, and nothing is replaced.
+  static void KeepPhotos(const vector<string> &photos, const string &song) {
+    const string music = MyMusic::Path(), base = song.substr(0, song.find_last_of('.'));
+    for (size_t i = 0; i < photos.size(); ++i) {
+      const string &photo = photos[i];
+      if (photo.compare(0, music.size() + 1, music + "/") == 0)
+        continue;
+      const string extension = StringLower(photo.substr(photo.find_last_of('.')));
+      const string kept = base + (photos.size() > 1 ? STRING("-" << i + 1) : string()) + extension;
+      if (g_file_test(kept.c_str(), G_FILE_TEST_EXISTS))
+        continue;
+      gchar *contents = 0;
+      gsize size = 0;
+      if (g_file_get_contents(photo.c_str(), &contents, &size, 0))
+        g_file_set_contents(kept.c_str(), contents, static_cast<gssize>(size), 0);
+      g_free(contents);
+    }
+  }
+
   // Photos are read into MusicXML, which is kept beside the song to be corrected
   static string ConvertPhoto(const string &program, const string &homr, const MyMusic::Score &photo, MyMusic::Result &result) {
     vector<string> photos(1, photo.source);
@@ -133,21 +153,25 @@ namespace ScoreImport {
       notes.push_back("The pages couldn't be joined");
 
     int used = 0;
+    string first_song;
     for (const PhotoScan::Page &page : pages) {
       if (page.check.Hopeless())
         continue;
 
       const string title = page.number > 0 ? STRING(photo.name << " page " << page.number) : photo.name;
       const int before = result.added;
-      const string song = ConvertData(program, page.xml, ".musicxml", title, photo.folder, result);
+      const string xml = PhotoScan::AsPiano(page.xml);
+      const string song = ConvertData(program, xml, ".musicxml", title, photo.folder, result);
       if (song.empty())
         continue;
       ++used;
+      if (first_song.empty())
+        first_song = song;
 
       const string base = song.substr(0, song.find_last_of('.')), score = base + ".musicxml";
       // It may be corrected already
       if (!g_file_test(score.c_str(), G_FILE_TEST_EXISTS))
-        g_file_set_contents(score.c_str(), page.xml.data(), static_cast<gssize>(page.xml.size()), 0);
+        g_file_set_contents(score.c_str(), xml.data(), static_cast<gssize>(xml.size()), 0);
 
       const string text = page.check.Text();
       if (!text.empty() && result.added > before) {
@@ -155,6 +179,8 @@ namespace ScoreImport {
         notes.push_back((page.number > 0 ? STRING("Page " << page.number << ", check ") : string("Check ")) + text);
       }
     }
+    if (!first_song.empty())
+      KeepPhotos(photos, first_song);
     if (used == 0 && result.failed == 0)
       result.unreadable++;
     if (used > 0 && !joined && used < count)
@@ -170,14 +196,18 @@ namespace ScoreImport {
 
   // A song with a track for each hand, as the program makes it
   static string ConvertAudio(const string &audio, const MyMusic::Score &score, MyMusic::Result &result) {
+    // A folder of its own: the file is only written at the end, and until then
+    // another job that's done could remove the shared one, as it's empty
+    static atomic<int> jobs(0);
     const string working = Working();
-    if (working.empty()) {
+    const string job = working.empty() ? "" : STRING(working << "/audio-" << getpid() << "-" << ++jobs);
+    if (job.empty() || g_mkdir_with_parents(job.c_str(), 0755) != 0) {
       result.failed++;
       return "The folder for it can't be used.";
     }
 
     int shown = -1;
-    AudioScan::Reading reading = AudioScan::Read(audio, score.Readable(), score.cover, working, [&](int percent) {
+    AudioScan::Reading reading = AudioScan::Read(audio, score.Readable(), score.cover, job, [&](int percent) {
       {
         lock_guard<mutex> guard(State().lock);
         if (State().cancelled)
@@ -192,6 +222,7 @@ namespace ScoreImport {
       Uploads::Update(score.upload, Uploads::Working, STRING(shown * 5 << " %"));
       return true;
     }, score.follow);
+    rmdir(job.c_str());
     rmdir(working.c_str());
 
     {

@@ -22,6 +22,8 @@
 #include <glib.h>
 #include <glib/gstdio.h>
 
+#include <regex>
+
 using namespace std;
 
 namespace PhotoScan {
@@ -147,6 +149,15 @@ namespace PhotoScan {
       r.lengths.push_back(make_pair(r.check.bars, r.end * r.beat_type == 4 * r.beats * r.divisions));
     r.end = max(r.end, r.position);
     r.text.clear();
+  }
+
+  string AsPiano(const string &xml) {
+    static const regex name("(<(part-name|instrument-name)>)\\s*Voice\\s*(</\\2>)"),
+                       sound("<instrument-sound>[^<]*</instrument-sound>"),
+                       program("<midi-program>[^<]*</midi-program>");
+    string out = regex_replace(xml, name, "$1Piano$3");
+    out = regex_replace(out, sound, "<instrument-sound>keyboard.piano</instrument-sound>");
+    return regex_replace(out, program, "<midi-program>1</midi-program>");
   }
 
   Check CheckMusicXml(const string &xml) {

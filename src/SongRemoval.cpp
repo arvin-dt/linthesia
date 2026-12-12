@@ -110,13 +110,12 @@ namespace SongRemoval {
       }
       removed.insert(path);
 
-      // The scores that belong to it
+      // The scores and photos that belong to it
       const string parent = path.substr(0, path.find_last_of('/')), name = MyMusic::NameOf(path);
       if (DIR *dir = opendir(parent.c_str())) {
         while (struct dirent *ent = readdir(dir)) {
           const string file = ent->d_name;
-          if (MyMusic::IsScoreName(file) && !MyMusic::IsDirectory(parent + "/" + file) &&
-              file.substr(0, file.find_last_of('.')) == name)
+          if (MyMusic::BelongsTo(file, name) && !MyMusic::IsDirectory(parent + "/" + file))
             files.insert(parent + "/" + file);
         }
         closedir(dir);

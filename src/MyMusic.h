@@ -23,6 +23,10 @@ namespace MyMusic {
   bool IsScoreName(const std::string &filename);
   // Photos or scans of sheet music, which homr can read
   bool IsPhotoName(const std::string &filename);
+
+  // Kept beside a song of that name, and renamed and deleted with it: its
+  // scores, and the photos it was read from (name.png, or name-1.png and on)
+  bool BelongsTo(const std::string &filename, const std::string &song_name);
   // Recordings, which linthesia-audio can read
   bool IsAudioName(const std::string &filename);
   bool IsDirectory(const std::string &path);

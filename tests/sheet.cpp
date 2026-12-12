@@ -1234,6 +1234,17 @@ static string N(int duration, const string &more = "") {
 }
 
 static void TestPhotoCheck() {
+  // A piano, not the voice homr calls every part
+  {
+    const string read = "<part-list><score-part id=\"P1\"><part-name>Voice</part-name><score-instrument id=\"P1-I1\">"
+                        "<instrument-name>Voice</instrument-name><instrument-sound>voice</instrument-sound></score-instrument>"
+                        "<midi-instrument id=\"P1-I1\"><midi-program>54</midi-program></midi-instrument></score-part></part-list>";
+    const string piano = PhotoScan::AsPiano(read);
+    CHECK(piano.find("Voice") == string::npos && piano.find("voice") == string::npos);
+    CHECK(piano.find("<part-name>Piano</part-name>") != string::npos && piano.find("<instrument-name>Piano</instrument-name>") != string::npos);
+    CHECK(piano.find("<instrument-sound>keyboard.piano</instrument-sound>") != string::npos && piano.find("<midi-program>1</midi-program>") != string::npos);
+    CHECK(PhotoScan::AsPiano(Bars({ N(6) })) == Bars({ N(6) }));
+  }
   const string full = N(2) + N(2) + N(2);
   const string hands = full + "<backup><duration>6</duration></backup>" + N(6);
   const string chord = N(6) + N(6, "<chord/>"), graced = N(6) + "<note><grace/></note>";
@@ -1314,6 +1325,15 @@ static void TestPhotos() {
   CHECK(Imported({ dir + "/Page.png" }) == "Added 1 song");
   CHECK(Exists(music + "/Page.mid") && Read(music + "/Page.musicxml") == Read(good) && Lines(log) == 1);
   CHECK(!Exists(SheetMusic::Folder() + "/Working"));
+  // The photo is kept beside it, and goes with it
+  CHECK(Read(music + "/Page.png") == Read(dir + "/Page.png"));
+  CHECK(MyMusic::BelongsTo("Page.png", "Page") && MyMusic::BelongsTo("Page-2.jpg", "Page") && MyMusic::BelongsTo("Page.musicxml", "Page"));
+  CHECK(!MyMusic::BelongsTo("Pages.png", "Page") && !MyMusic::BelongsTo("Page-x.png", "Page") && !MyMusic::BelongsTo("Page-1.musicxml", "Page"));
+  CHECK(!MyMusic::BelongsTo("Page.mid", "Page") && !MyMusic::BelongsTo("Page-2024.png", "Page"));
+  {
+    const SongRemoval::Plan plan = SongRemoval::Find({ music + "/Page.mid" }, "");
+    CHECK(std::find(plan.files.begin(), plan.files.end(), music + "/Page.png") != plan.files.end());
+  }
 
   // A corrected score isn't replaced, and is added when dropped again
   ofstream(music + "/Page.musicxml") << "<score-partwise>corrected";

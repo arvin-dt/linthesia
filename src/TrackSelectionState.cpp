@@ -150,9 +150,13 @@ void TrackSelectionState::Init() {
   if (track_count < tiles_across)
     tiles_across = track_count;
 
+  // As wide as the row has room for, so few tracks aren't crowded
+  const int tile_width = max(TrackTileWidth, min(TrackTileWidestWidth,
+      (GetStateWidth() - 2 * Layout::ScreenMarginX - (tiles_across - 1) * Layout::ScreenMarginX) / max(tiles_across, 1)));
+
   // Determine how wide that many track tiles will
   // actually be, so we can center the list
-  int all_tile_widths = tiles_across * TrackTileWidth + (tiles_across-1) * Layout::ScreenMarginX;
+  int all_tile_widths = tiles_across * tile_width + (tiles_across-1) * Layout::ScreenMarginX;
   int global_x_offset = (GetStateWidth() - all_tile_widths) / 2;
 
   const static int starting_y = TracksY;
@@ -185,15 +189,24 @@ void TrackSelectionState::Init() {
       left_hands[0] > right_hands[0])
     swap(order[0], order[1]);
 
+  // So do the hands a track is split into, among other tracks: the right
+  // one is where the track was, and the left one follows it
+  else if (m.IsSplit()) {
+    const auto right = find(order.begin(), order.end(), m.SplitTrack());
+    const auto left = find(order.begin(), order.end(), m.SplitTrack() + 1);
+    if (right != order.end() && left != order.end() && right < left)
+      iter_swap(right, left);
+  }
+
   for (size_t n = 0; n < order.size(); ++n) {
 
     const size_t i = order[n];
 
-    int x = global_x_offset + (TrackTileWidth + Layout::ScreenMarginX)*tiles_on_this_line;
+    int x = global_x_offset + (tile_width + Layout::ScreenMarginX)*tiles_on_this_line;
     int y = current_y;
 
     const Track::Properties &chosen = m_state.track_properties[i];
-    TrackTile tile(x, y, i, chosen.color, chosen.mode, chosen.is_retry_on);
+    TrackTile tile(x, y, i, chosen.color, chosen.mode, chosen.is_retry_on, tile_width);
 
     tile.SetSplit(m.CanSplit(i), m.IsSplit(i));
     m_track_tiles.push_back(tile);
@@ -427,9 +440,11 @@ void TrackSelectionState::Update() {
 
     t.Update(mouse);
 
-    if (t.ButtonLeft().hovering || t.ButtonRight().hovering) {
-      m_tooltip = ModeTooltip(t.GetMode());
-    }
+    if (t.HoveringGuessedHand())
+      m_tooltip = "* The file doesn't say which hand this is, so it's guessed by how high its notes are.";
+
+    if (t.HoveredMode() >= 0)
+      m_tooltip = ModeTooltip(static_cast<Track::Mode>(t.HoveredMode()));
 
     if (t.ButtonPreview().hovering) {
       if (t.IsPreviewOn())

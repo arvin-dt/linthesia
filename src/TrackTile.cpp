@@ -11,38 +11,55 @@
 #include "TrackTile.h"
 #include "Renderer.h"
 #include "Tga.h"
+#include "TileIcons.h"
 
 const static int GraphicWidth = 36;
 const static int GraphicHeight = 36;
 
+// The box in its picture, stretched to any size. Its left and top keep
+// their size, as Instrument, Notes and the line below them are in them.
+static void DrawBox(Renderer &renderer, const Tga *box, int w, int h) {
+  const int sx = 5, sy = 4, sw = 346, sh = 119;
+  const int left = 95, right = 20, top = 66, bottom = 20;
+  // Where it goes: it reaches a little beyond the tile, with its shadow
+  const int x = -5, y = -2, dw = w + 9, dh = h + 8;
+  const int xs[4] = { x, x + left, x + dw - right, x + dw };
+  const int ys[4] = { y, y + top, y + dh - bottom, y + dh };
+  const int sxs[4] = { sx, sx + left, sx + sw - right, sx + sw };
+  const int sys[4] = { sy, sy + top, sy + sh - bottom, sy + sh };
+  for (int r = 0; r < 3; ++r)
+    for (int c = 0; c < 3; ++c)
+      renderer.DrawStretchedTga(box, xs[c], ys[r], xs[c + 1] - xs[c], ys[r + 1] - ys[r],
+                                sxs[c], sys[r], sxs[c + 1] - sxs[c], sys[r + 1] - sys[r]);
+}
+
 // Only used here
-const static char* ModeText[Track::ModeCount] = {
-  "Played Automatically",
-  "You Play", // You Press, we help
-  "You Play Silently", // You Play
-  "Learning",
-  "Learning Silently",
-  "Played But Hidden",
-  "Not Played"
-};
+// The buttons of the modes, left of the color
+const static int ModesLeft = 10, ModeButtonGap = 3;
 
 TrackTile::TrackTile(int x, int y, size_t track_id, Track::TrackColor color, Track::Mode mode,
-                     bool is_retry_on) :
+                     bool is_retry_on, int width) :
   m_x(x),
   m_y(y),
+  m_w(width),
   m_mode(mode),
   m_color(color),
   m_preview_on(false),
   m_retry_on(is_retry_on),
   m_track_id(track_id) {
 
-  // Initialize the size and position of each button
-  whole_tile = ButtonState(0, 0, TrackTileWidth, TrackTileHeight);
-  button_mode_left  = ButtonState(  2, 68, GraphicWidth, GraphicHeight);
-  button_mode_right = ButtonState(192, 68, GraphicWidth, GraphicHeight);
-  button_color      = ButtonState(264, 68, GraphicWidth, GraphicHeight);
-  button_preview    = ButtonState(258,  8, 68, 24);
-  button_retry      = ButtonState(300, 68, GraphicWidth, GraphicHeight);
+  // From the right edge, which moves as it's wider
+  const int w = m_w;
+  whole_tile = ButtonState(0, 0, w, TrackTileHeight);
+  button_color      = ButtonState(w - 72, 68, GraphicWidth, GraphicHeight);
+  button_preview    = ButtonState(w - 78,  8, 68, 24);
+  button_retry      = ButtonState(w - 36, 68, GraphicWidth, GraphicHeight);
+  button_hand       = ButtonState(w - 136, 34, 126, 22);
+
+  const int modes_right = w - 82;
+  const int mode_width = (modes_right - ModesLeft - (Track::ModeCount - 1) * ModeButtonGap) / Track::ModeCount;
+  for (int i = 0; i < Track::ModeCount; ++i)
+    button_modes[i] = ButtonState(ModesLeft + i * (mode_width + ModeButtonGap), 68, mode_width, 28);
 }
 
 void TrackTile::SetSplit(bool can_split, bool is_split) {
@@ -50,9 +67,9 @@ void TrackTile::SetSplit(bool can_split, bool is_split) {
   m_is_split = is_split;
 
   const int width = is_split ? 44 : 100;
-  button_split = ButtonState(326 - width, 38, width, 24);
-  button_split_lower = ButtonState(206, 38, 20, 24);
-  button_split_higher = ButtonState(258, 38, 20, 24);
+  button_split = ButtonState(m_w - 10 - width, 38, width, 24);
+  button_split_lower = ButtonState(m_w - 130, 38, 20, 24);
+  button_split_higher = ButtonState(m_w - 78, 38, 20, 24);
 }
 
 int TrackTile::SplitStep() const {
@@ -63,31 +80,17 @@ void TrackTile::Update(const MouseInfo &translated_mouse) {
 
   // Update the mouse state of each button
   whole_tile.Update(translated_mouse);
+  button_hand.Update(translated_mouse);
   button_preview.Update(translated_mouse);
   button_retry.Update(translated_mouse);
   button_color.Update(translated_mouse);
-  button_mode_left.Update(translated_mouse);
   button_split.Update(translated_mouse);
   button_split_lower.Update(translated_mouse);
   button_split_higher.Update(translated_mouse);
-  button_mode_right.Update(translated_mouse);
-
-  if (button_mode_left.hit) {
-
-    int mode = static_cast<int>(m_mode) - 1;
-    if (mode < 0)
-      mode = Track::ModeCount - 1;
-
-    m_mode = static_cast<Track::Mode>(mode);
-  }
-
-  if (button_mode_right.hit) {
-
-    int mode = static_cast<int>(m_mode) + 1;
-    if (mode >= Track::ModeCount)
-      mode = 0;
-
-    m_mode = static_cast<Track::Mode>(mode);
+  for (int i = 0; i < Track::ModeCount; ++i) {
+    button_modes[i].Update(translated_mouse);
+    if (button_modes[i].hit)
+      m_mode = static_cast<Track::Mode>(i);
   }
 
   if (button_preview.hit)
@@ -146,31 +149,42 @@ void TrackTile::Draw(Renderer &renderer, const Midi *midi, Tga *buttons, Tga *bo
   renderer.SetOffset(m_x, m_y);
 
   renderer.SetColor(whole_tile.hovering ? color_tile_hovered : color_tile);
-  renderer.DrawTga(box, -10, -6);
+  DrawBox(renderer, box, m_w, TrackTileHeight);
 
   renderer.SetColor(White);
 
   // Write song info to the tile
-  TextWriter instrument(95, 14, renderer, false, 14);
-  instrument.keep_colors() << track.InstrumentName();
+  // Up to Sample
+  int instrument_size = 14;
+  const std::string instrument_name = Layout::Fit(track.InstrumentName(), m_w - 78 - 6 - 95, instrument_size, 10);
+  TextWriter instrument(95, 14 + (14 - instrument_size) / 2, renderer, false, instrument_size);
+  instrument.keep_colors() << instrument_name;
   TextWriter note_count(95, 35, renderer, false, 14);
   note_count.keep_colors() << static_cast<unsigned int>(track.Notes().size());
 
-  // Beside the number of notes, if the buttons are in its place
-  TextWriter hand(m_is_split ? 134 : 200, m_is_split ? 37 : 35, renderer, false, m_is_split ? 12 : 14);
-  hand.keep_colors() << track.HandLabel();
+  // Beside the number of notes, if the buttons are in its place. Marked
+  // with * when it's guessed, by how high its notes are.
+  std::string hand_label = track.HandLabel();
+  if (!hand_label.empty() && hand_label.back() == '?')
+    hand_label = hand_label.substr(0, hand_label.size() - 1) + "*";
+  int hand_size = m_is_split ? 12 : 14;
+  const int hand_x = m_is_split ? 134 : m_w - 136;
+  const int hand_right = m_is_split ? button_split_lower.x - 4 : m_w - 10;
+  hand_label = Layout::Fit(hand_label, hand_right - hand_x, hand_size, 10);
+  TextWriter hand(hand_x, m_is_split ? 37 : 35 + (14 - hand_size) / 2, renderer, false, hand_size);
+  hand.keep_colors() << hand_label;
 
   int color_offset = GraphicHeight * static_cast<int>(m_color);
   if (gray_out_buttons)
     color_offset = GraphicHeight * Track::UserSelectableColorCount;
 
-  renderer.DrawTga(buttons, BUTTON_RECT(button_mode_left),
-                   LookupGraphic(GraphicLeftArrow, button_mode_left.hovering),
-                   color_offset);
-
-  renderer.DrawTga(buttons, BUTTON_RECT(button_mode_right),
-                   LookupGraphic(GraphicRightArrow, button_mode_right.hovering),
-                   color_offset);
+  // The mode chosen is lit
+  for (int i = 0; i < Track::ModeCount; ++i) {
+    const ButtonState &b = button_modes[i];
+    Layout::DrawButtonBox(renderer, b, i == m_mode);
+    TileIcons::DrawMode(renderer, b.x + (b.w - TileIcons::ModeWidth) / 2, b.y + (b.h - TileIcons::ModeHeight) / 2,
+                        static_cast<Track::Mode>(i));
+  }
 
   renderer.DrawTga(buttons, BUTTON_RECT(button_color),
                    LookupGraphic(GraphicColor, button_color.hovering),
@@ -196,10 +210,18 @@ void TrackTile::Draw(Renderer &renderer, const Midi *midi, Tga *buttons, Tga *bo
                        button_split_higher.x, button_split_lower.y + button_split_lower.h / 2, 13);
   }
 
-  // Draw mode text
-  TextWriter mode(42, 81, renderer, false, 12);
-  mode.keep_colors() << ModeText[m_mode];
+  // What the mode chosen is, below them
+  const int modes_left = button_modes[0].x;
+  const int modes_right = button_modes[Track::ModeCount - 1].x + button_modes[Track::ModeCount - 1].w;
+  Layout::DrawFitted(renderer, Track::ModeName(m_mode), modes_left, modes_right, 106, 13);
 
   renderer.ResetOffset();
+}
+
+int TrackTile::HoveredMode() const {
+  for (int i = 0; i < Track::ModeCount; ++i)
+    if (button_modes[i].hovering)
+      return i;
+  return -1;
 }
 

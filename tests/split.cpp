@@ -179,7 +179,7 @@ static void TestTiles(const SharedState &shared) {
   CHECK(midi.SplitNote() == 61);
 
   // Moving it keeps what was chosen
-  ClickOn(0, Tile(0).ButtonRight());
+  ClickOn(0, Tile(0).ButtonMode((Tile(0).GetMode() + 1) % Track::ModeCount));
   const Track::Mode mode = Tile(0).GetMode();
   CHECK(mode != Tile(1).GetMode());
   ClickOn(1, Tile(1).ButtonSplitHigher());
@@ -202,6 +202,29 @@ static void TestTiles(const SharedState &shared) {
   Press(KeyEnter);
   CHECK(Is<PlayingState>());
   Screenshot("playing-split");
+
+  // Among other tracks, the left hand is left of the right one too
+  SharedState others = shared;
+  others.midi = new Midi(Midi::ReadFromFile(Song("Popular/Jonh_Lennon_-_Imagine.mid")));
+  Start(new TrackSelectionState(others));
+  s_tracks = Is<TrackSelectionState>();
+  REQUIRE(s_tracks && s_tracks->m_track_tiles.size() > 2);
+  size_t piano = s_tracks->m_track_tiles.size();
+  for (size_t i = 0; i < s_tracks->m_track_tiles.size() && piano == s_tracks->m_track_tiles.size(); ++i)
+    if (Tile(i).HasSplitButton())
+      piano = i;
+  REQUIRE(piano < s_tracks->m_track_tiles.size());
+  s_tracks->m_current_page = static_cast<int>(piano) / s_tracks->m_tiles_per_page;
+  ClickOn(piano, Tile(piano).ButtonSplit());
+  const Midi &split = *s_tracks->m_state.midi;
+  REQUIRE(split.IsSplit());
+  size_t left = 0, right = 0;
+  for (size_t i = 0; i < s_tracks->m_track_tiles.size(); ++i) {
+    if (Tile(i).GetTrackId() == split.SplitTrack() + 1) left = i;
+    if (Tile(i).GetTrackId() == split.SplitTrack()) right = i;
+  }
+  CHECK(left + 1 == right);
+  CHECK(split.Tracks()[Tile(left).GetTrackId()].Hand() == HandLeft);
 }
 
 static void TestStored(const SharedState &shared) {

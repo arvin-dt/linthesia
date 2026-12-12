@@ -18,8 +18,11 @@
 
 #include <vector>
 
+// At least, and wider when there are few, up to the widest
 const int TrackTileWidth = 336;
-const int TrackTileHeight = 110;
+const int TrackTileWidestWidth = 560;
+// With the name of its mode below the buttons of the modes
+const int TrackTileHeight = 124;
 
 enum TrackTileGraphic {
 
@@ -42,7 +45,7 @@ public:
 
   TrackTile(int x, int y, size_t track_id,
             Track::TrackColor color, Track::Mode mode,
-            bool is_retry_on);
+            bool is_retry_on, int width = TrackTileWidth);
 
   void Update(const MouseInfo &translated_mouse);
   void Draw(Renderer &renderer, const Midi *midi, Tga *buttons, Tga *box) const;
@@ -103,9 +106,11 @@ public:
     return button_retry;
   }
 
-  const ButtonState ButtonLeft() const {
-    return button_mode_left;
+  // One for each mode, with its icon as above all tracks. The mode hovered, or -1.
+  const ButtonState ButtonMode(int mode) const {
+    return button_modes[mode];
   }
+  int HoveredMode() const;
 
   // Splitting the hands, or joining them again
   void SetSplit(bool can_split, bool is_split);
@@ -119,15 +124,16 @@ public:
   const ButtonState ButtonSplitLower() const { return button_split_lower; }
   const ButtonState ButtonSplitHigher() const { return button_split_higher; }
   bool HasSplitButton() const { return m_can_split || m_is_split; }
-  bool IsSplit() const { return m_is_split; }
 
-  const ButtonState ButtonRight() const {
-    return button_mode_right;
-  }
+  // Over its hand, when the file doesn't say which it is
+  bool HoveringGuessedHand() const { return m_hand_guessed && button_hand.hovering; }
+  bool IsSplit() const { return m_is_split; }
 
 private:
   int m_x;
   int m_y;
+  int m_w;
+  bool m_hand_guessed = false;
 
   Track::Mode m_mode;
   Track::TrackColor m_color;
@@ -138,10 +144,10 @@ private:
 
   ButtonState whole_tile;
   ButtonState button_preview;
+  ButtonState button_hand;
   ButtonState button_color;
   ButtonState button_retry;
-  ButtonState button_mode_left;
-  ButtonState button_mode_right;
+  ButtonState button_modes[Track::ModeCount];
   ButtonState button_split, button_split_lower, button_split_higher;
 
   int LookupGraphic(TrackTileGraphic graphic, bool button_hovering) const;

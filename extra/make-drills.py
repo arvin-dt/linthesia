@@ -13,6 +13,12 @@ KEYS = ['C', 'Db', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'Ab', 'A', 'Bb', 'B']
 MAJOR = [0, 2, 4, 5, 7, 9, 11]
 HARMONIC_MINOR = [0, 2, 3, 5, 7, 8, 11]
 NATURAL_MINOR = [0, 2, 3, 5, 7, 8, 10]
+BLUES = [0, 3, 5, 6, 7, 10]
+BEBOP_DOMINANT = [0, 2, 4, 5, 7, 9, 10, 11]
+BEBOP_MAJOR = [0, 2, 4, 5, 7, 8, 9, 11]
+
+# Swung eighths: the first two thirds of the beat, the second one third
+SWING = (PPQ * 2 // 3, PPQ // 3)
 
 
 def varlen(n):
@@ -67,6 +73,63 @@ def line(notes, length):
     steps = [([n], length) for n in notes[:-1]]
     used = sum(s[1] for s in steps) % WHOLE
     return steps + [([notes[-1]], WHOLE - used)]
+
+
+def swung(notes):
+    """Like line, in swung eighths"""
+    steps = [([n], SWING[i % 2]) for i, n in enumerate(notes[:-1])]
+    used = sum(s[1] for s in steps) % WHOLE
+    return steps + [([notes[-1]], WHOLE - used)]
+
+
+def voiced(root, degrees, low):
+    """Each degree in the octave from root + low up, lowest first"""
+    return sorted(root + low + (d - low) % 12 for d in degrees)
+
+
+def jazz(root):
+    """Drills/Jazz, in the key of root"""
+    key = KEYS[root % 12]
+
+    save('Jazz/Blues_Scales', f'{key} Blues Scale', 80,
+         *both(swung(up_and_down(scale(root, BLUES, 2)))))
+
+    # Down first, as they're meant to be played
+    for name, degrees in (('Dominant', BEBOP_DOMINANT), ('Major', BEBOP_MAJOR)):
+        down = scale(root, degrees, 2)[::-1]
+        save('Jazz/Bebop_Scales', f'{key} Bebop {name} Scale', 80, *both(swung(up_and_down(down))))
+
+    # Rootless voicings in the right hand, A then B forms, over a walking
+    # bass: ii and V a bar each, I two bars
+    bass = root - 24
+    for name, a, b, walk, end in (
+            ('Major ii V I',
+             [[5, 9, 12, 16], [5, 9, 11, 16], [4, 7, 11, 14]],
+             [[0, 4, 5, 9], [-1, 4, 5, 9], [-1, 2, 4, 7]],
+             [2, 5, 9, 8, 7, 11, 14, 13, 12, 16, 19, 16], [12, 9, 7, 3]),
+            ('Minor ii V i',
+             [[5, 8, 12, 14], [5, 8, 11, 15], [3, 7, 9, 14]],
+             [[0, 2, 5, 8], [-1, 3, 5, 8], [-3, 2, 3, 7]],
+             [2, 5, 8, 6, 7, 11, 14, 13, 12, 15, 19, 15], [12, 8, 7, 3])):
+        right = []
+        for form in (a, b):
+            right += [([root + n for n in form[0]], WHOLE), ([root + n for n in form[1]], WHOLE),
+                      ([root + n for n in form[2]], WHOLE * 2)]
+        left = [([bass + n], QUARTER) for n in walk + end + walk] + [([bass], WHOLE)]
+        save('Jazz/ii_V_I', f'{key} {name} Rootless', 100, right, left)
+
+    # 3, 7 and 9 of each chord in the right hand, in the Charleston rhythm
+    # (on 1 and the swung and of 2), and the root and fifth in the left
+    hit = QUARTER + SWING[0]
+    right, left = [], []
+    for chord in [0, 5, 0, 0, 5, 5, 0, 0, 7, 5, 0, 7]:
+        notes = voiced(root, [chord + 4, chord + 10, chord + 14], 3)
+        right += [(notes, hit), (notes, WHOLE - hit)]
+        fifth = root - 12 + chord + (7 if chord == 0 else -5)
+        left += [([root - 12 + chord], HALF), ([fifth], HALF)]
+    right.append((voiced(root, [4, 10, 14], 3), WHOLE))
+    left.append(([root - 12], WHOLE))
+    save('Jazz/Blues', f'{key} Jazz Blues', 90, right, left)
 
 
 def both(steps):
@@ -136,6 +199,8 @@ def main():
 
         save('Scales', f'Chromatic from {key}', 80,
              *both(line(up_and_down(list(range(root, root + 13))), EIGHTH)))
+
+        jazz(root)
 
 
 main()

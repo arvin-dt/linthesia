@@ -114,7 +114,8 @@ static const vector<HelpTopic> &Topics() {
       { "Speed", "At the bottom right. How fast the tape plays. It doesn't change the recording." } } },
 
     { "Library", {
-      { "Drills", "Scales, arpeggios, chords, progressions and five finger exercises, in every key." },
+      { "Drills", "Scales, arpeggios, chords, progressions and five finger exercises, in every key. Jazz has blues and bebop scales, "
+                  "ii V I with rootless voicings over a walking bass, and a jazz blues, swung." },
       { "Learning", "Songs sorted from first steps to harder ones." },
       { "My Music", "Add music, its first tile, opens a window to choose files. Or drop files or folders onto the game. With MuseScore 4 "
                    "also scores: MusicXML (musicxml, mxl, xml) and its own (mscz, mscx). They become songs, with a track for each staff. And photos of sheet music: see Photos. "

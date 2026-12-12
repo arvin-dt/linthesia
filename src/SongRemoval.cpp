@@ -6,6 +6,7 @@
 
 #include "SongRemoval.h"
 #include "HandEdit.h"
+#include "SongTrim.h"
 #include "MyMusic.h"
 #include "Notation.h"
 #include "ProfileSettings.h"
@@ -154,10 +155,13 @@ namespace SongRemoval {
           ListSheets(song, files);
       }
 
-    // As it was before its hands were changed
-    for (const string &song : removed)
+    // As it was before its hands were changed, or it was trimmed
+    for (const string &song : removed) {
       if (HandEdit::HasBackup(song))
         files.insert(HandEdit::Backup(song));
+      if (SongTrim::HasBackup(song))
+        files.insert(SongTrim::Backup(song));
+    }
 
     // The recording songs were made of, once no song of it is left
     for (const string &song : removed) {

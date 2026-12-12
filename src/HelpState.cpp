@@ -77,6 +77,9 @@ static const vector<HelpTopic> &Topics() {
       { "Repeat", "On, the section plays over and over. Off, it plays once and pauses, and Space plays it again. Also F4." },
       { "Start again", "Enter goes back to the start of the section." },
       { "Whole song", "Leaves the section, and the song goes on from there. Also F5, a right click on the bar, or Esc (if Remember isn't checked)." },
+      { "Trim", "For songs of yours in My Music, such as a recording that caught the start of the next song: Trim, then Sure?, keeps "
+                "only the section, and cuts the rest from the file. Undo trim, where Repeat is while paused, brings the whole song back. "
+                "A trimmed song starts over in Progress." },
       { "Back", "Leaves the song but not the section, which is still there if you open the song again "
                 "before another one. The house does the same, and so does Esc if Remember is checked." },
       { "Remember", "Checked, the song opens with this section next time. Only unchecking it forgets the section, "

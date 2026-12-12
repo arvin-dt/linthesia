@@ -274,6 +274,18 @@ private:
   // The section was played once, and can be started again
   bool m_section_done = false;
 
+  // Keeps only the section, of a song of the user's (see SongTrim). Asks first.
+  void updateTrim();
+  void readTrimmed(const std::string &done);
+  ButtonState m_trim_button;
+  int m_trimmable = -1;  // not known yet
+  bool m_trim_sure = false, m_trim_reloaded = false;
+  size_t m_trim_first = 0, m_trim_last = 0;
+  std::string m_trim_message;
+  microseconds_t m_trim_message_left = 0;
+  // Said once the song is played again, trimmed
+  static std::string s_trim_message;
+
   double CalculateScoreMultiplier() const;
 
   bool m_paused;

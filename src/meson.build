@@ -42,6 +42,8 @@ game_sources = files(
   'Playability.cpp',
   'Versions.cpp',
   'HandEdit.cpp',
+  'SongFile.cpp',
+  'SongTrim.cpp',
   'Learn.cpp',
   'LearnState.cpp',
   'AudioScan.cpp',

@@ -8,6 +8,7 @@
 
 #include "PlayingState.h"
 #include "HandEdit.h"
+#include "SongTrim.h"
 #include "LearnState.h"
 #include "SongLibState.h"
 #include "SectionStore.h"
@@ -1558,7 +1559,7 @@ void PlayingState::updateCursor() {
   // Don't take the button away from under the cursor
   const bool visible = moved || (m_cursor_visible && (m_cursor_idle < HideAfter || m_home_button.Hovering() || m_fullscreen.Hovering() || m_volume.Hovering() ||
                         m_section_dragging || m_back_button.hovering || m_section_bar.hovering || m_repeat_button.hovering || m_clear_button.hovering || m_remember_button.hovering || m_sheet_button.hovering ||
-                        m_hands_button.hovering || m_hands_undo.hovering || isOverControls()));
+                        m_hands_button.hovering || m_hands_undo.hovering || m_trim_button.hovering || isOverControls()));
   if (visible != m_cursor_visible) {
     m_cursor_visible = visible;
 
@@ -1897,6 +1898,9 @@ void PlayingState::Update() {
   }
 
   updateSection();
+  // Read again, trimmed, by another
+  if (m_trim_reloaded)
+    return;
   updateSheet();
   updatePlayed();
 
@@ -2255,6 +2259,9 @@ void PlayingState::Draw(Renderer &renderer) const {
   if (m_no_piano_left > 0 && !isSheetFull())
     drawMessage(renderer, "No piano connected: playing automatically", bottom - 34);
 
+  if (m_trim_message_left > 0 && !m_hand_editing && !isSheetFull())
+    drawMessage(renderer, m_trim_message, bottom - 30);
+
   if (m_hand_editing && !isSheetFull())
     drawMessage(renderer, m_hand_message_left > 0 ? m_hand_message
                           : "Right click or double click a note to give it to the other hand. Hands or Space ends it.",
@@ -2291,7 +2298,8 @@ void PlayingState::Draw(Renderer &renderer) const {
   // Clear of the buttons, whether they're shown or not
   int name_size = Layout::ButtonFontSize;
   const int name_right = GetStateWidth() - Layout::ScreenMarginX;
-  const int name_space = name_right - (m_remember_button.x + m_remember_button.w + 12) - 2*Layout::LabelPadding;
+  const ButtonState &last_button = m_trim_button.w > 0 && m_trim_button.x > m_remember_button.x ? m_trim_button : m_remember_button;
+  const int name_space = name_right - (last_button.x + last_button.w + 12) - 2*Layout::LabelPadding;
   const string name = Layout::Fit(m_state.song_title, name_space, name_size);
   Layout::DrawLabel(renderer, name, name_right - TextWriter::Width(name, name_size) - 2*Layout::LabelPadding,
                     16 + (Layout::ButtonFontSize - name_size) / 2, name_size);
@@ -2761,6 +2769,105 @@ void PlayingState::setRemember(bool remember)
     m_state.section.remember = remember;
 }
 
+string PlayingState::s_trim_message;
+const static microseconds_t TrimMessageTime = 5000000;
+
+void PlayingState::updateTrim()
+{
+  const Section &section = m_state.section;
+  m_trim_button = ButtonState();
+  m_trim_button.hit = false;
+  m_trim_message_left = max<microseconds_t>(0, m_trim_message_left - static_cast<microseconds_t>(GetDeltaMicroseconds()));
+  if (!s_trim_message.empty()) {
+    m_trim_message = s_trim_message;
+    m_trim_message_left = TrimMessageTime;
+    s_trim_message.clear();
+  }
+
+  // Asked once, as it reads the file
+  if (m_trimmable < 0)
+    m_trimmable = SongTrim::Why(m_state.song_path).empty() ? 1 : 0;
+  if (m_trimmable != 1)
+    return;
+
+  // A question about another section, or one that wasn't answered, is gone
+  if (m_trim_sure && (!section.active || section.first != m_trim_first || section.last != m_trim_last || m_trim_message_left == 0)) {
+    m_trim_sure = false;
+    m_trim_message_left = 0;
+  }
+
+  // After Remember, or Undo where Repeat is, while paused
+  const bool undo = !section.active && m_paused && SongTrim::HasBackup(m_state.song_path);
+  if (section.active)
+    m_trim_button = ButtonState(m_remember_button.x + m_remember_button.w + 6, 8, 64, 34);
+  else if (undo)
+    m_trim_button = ButtonState(m_repeat_button.x, 8, 100, 34);
+  else
+    return;
+  if (!m_cursor_visible)
+    return;
+  m_trim_button.Update(Mouse());
+  if (!m_trim_button.hit)
+    return;
+
+  if (undo) {
+    const string why = SongTrim::Restore(m_state.song_path);
+    if (why.empty())
+      readTrimmed("The whole song is back, as it was before it was trimmed.");
+    else {
+      m_trim_message = why;
+      m_trim_message_left = TrimMessageTime;
+    }
+    return;
+  }
+
+  if (!m_trim_sure) {
+    m_trim_sure = true;
+    m_trim_first = section.first;
+    m_trim_last = section.last;
+    m_trim_message = "Keep only " + (section.measures > 0 ? string("this section") : sectionText(section.first, section.last)) +
+                     " of the song? Click Sure? to cut the rest. Undo trim, while paused, brings it back.";
+    m_trim_message_left = TrimMessageTime;
+    return;
+  }
+
+  m_trim_sure = false;
+  const string why = SongTrim::Trim(m_state.song_path, *m_state.midi, sectionStart(), sectionEnd());
+  if (why.empty())
+    readTrimmed("Trimmed. Pause for Undo trim, to have the whole song back.");
+  else {
+    m_trim_message = why;
+    m_trim_message_left = TrimMessageTime;
+  }
+}
+
+// Its file changed, and so did its bars: it starts again from the beginning
+void PlayingState::readTrimmed(const string &done)
+{
+  Midi *again = 0;
+  try {
+    again = new Midi(Midi::ReadFromFile(m_state.song_path));
+  }
+  catch (...) {
+    m_trim_message = "The song couldn't be read again.";
+    m_trim_message_left = TrimMessageTime;
+    return;
+  }
+
+  // Its bars are others now
+  if (m_state.section.remember)
+    SectionStore::Forget(m_song_id);
+  const long long profile = m_state.section.profile;
+  m_state.section = Section();
+  m_state.section.profile = profile;
+
+  delete m_state.midi;
+  m_state.midi = again;
+  m_trim_reloaded = true;
+  s_trim_message = done;
+  ChangeState(new PlayingState(m_state));
+}
+
 void PlayingState::updateSection()
 {
   Section &section = m_state.section;
@@ -2804,6 +2911,10 @@ void PlayingState::updateSection()
 
   if ((section.active || section.remember) && IsKeyPressed(KeyRemember))
     setRemember(!section.remember);
+
+  updateTrim();
+  if (m_trim_button.hit)
+    return;
 
   const microseconds_t delta = static_cast<microseconds_t>(GetDeltaMicroseconds());
   if (m_since_click >= 0)
@@ -3055,6 +3166,9 @@ void PlayingState::drawSection(Renderer &renderer) const
     TextWriter remember(x + 26, r.y + r.h / 2 - 9, renderer, false, 14);
     remember << "Remember";
   }
+
+  if (m_cursor_visible && m_trim_button.w > 0)
+    Layout::DrawTextButton(renderer, m_trim_button, !section.active ? "Undo trim" : m_trim_sure ? "Sure?" : "Trim", m_trim_sure);
 
   renderer.SetColor(White);
 }

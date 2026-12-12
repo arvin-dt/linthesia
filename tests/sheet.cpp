@@ -9,6 +9,7 @@
 #include "AudioSources.h"
 #include "Versions.h"
 #include "HandEdit.h"
+#include "SongTrim.h"
 #include "Notation.h"
 #include "FilePicker.h"
 #include "PhotoScan.h"
@@ -2894,6 +2895,102 @@ static void TestHands() {
   s_play->m_paused = true;
 }
 
+// A section of a song of the user's can be all that's kept of it, such as a
+// recording that caught the start of the next song. Asked first, and undone while paused.
+static void TestTrim() {
+  const string music = MyMusic::Path(), path = music + "/Trim.mid";
+  REQUIRE(g_file_set_contents(path.c_str(), Read(Song(Clementi)).data(), Read(Song(Clementi)).size(), 0));
+  const string before = Read(path);
+  CHECK(!SongTrim::Why(Song(Clementi)).empty() && SongTrim::Why(path).empty());
+
+  SharedState state = NewState();
+  state.midi = new Midi(Midi::ReadFromFile(path));
+  state.song_path = path;
+  state.track_properties = TrackStore::Load(*state.midi, true);
+  for (Track::Properties &t : state.track_properties)
+    t.mode = Track::ModePlayedAutomatically;
+  s_play = new PlayingState(state);
+  s_play->m_manager = state_manager;
+  s_play->Init();
+  state_manager->m_current_state = s_play;
+  Step();
+  Step();
+  MoveMouse(10, 10);
+  Step();
+  // Only with a section
+  CHECK(s_play->m_trimmable == 1 && s_play->m_trim_button.w == 0);
+
+  const size_t first = 2, last = 5;
+  s_play->selectSection(first, last);
+  const microseconds_t from = s_play->barStart(first), to = s_play->barEnd(last);
+  size_t kept = 0;
+  for (const TranslatedNote &n : s_play->m_state.midi->Notes())
+    kept += n.start >= from && n.start < to;
+  const size_t all = s_play->m_state.midi->Notes().size();
+  REQUIRE(kept > 0 && kept < all);
+  MoveMouse(10, 10);
+  Step();
+  REQUIRE(s_play->m_trim_button.w > 0);
+  CHECK(s_play->m_trim_button.x >= s_play->m_remember_button.x + s_play->m_remember_button.w);
+
+  // Asked first
+  Click(s_play->m_trim_button);
+  CHECK(s_play->m_trim_sure && Read(path) == before);
+  CHECK(s_play->m_trim_message.find("Bars 3 to 6") != string::npos);
+  Screenshot("trim-sure");
+  // Another section asks again
+  s_play->selectSection(first, last + 1);
+  Step();
+  CHECK(!s_play->m_trim_sure);
+  s_play->selectSection(first, last);
+  Step();
+  Click(s_play->m_trim_button);
+  REQUIRE(s_play->m_trim_sure);
+  MoveMouse(s_play->m_trim_button.x + 5, s_play->m_trim_button.y + 5);
+  MouseDown();
+  MouseUp();
+  Frame();
+  Frame();
+  s_play = Is<PlayingState>();
+  REQUIRE(s_play);
+  Step();
+
+  // Only the notes that began in it, from the start
+  CHECK(SongTrim::HasBackup(path) && Read(SongTrim::Backup(path)) == before && Read(path) != before);
+  {
+    const Midi midi = Midi::ReadFromFile(path);
+    CHECK(midi.Notes().size() == kept);
+    CHECK(midi.Tracks().size() == Midi::ReadFromFile(Song(Clementi)).Tracks().size());
+    CHECK(midi.Notes().begin()->start - midi.TimeOfBeat(0) < to - from);
+  }
+  CHECK(!s_play->m_state.section.active && s_play->m_trim_message_left > 0);
+  CHECK(s_play->m_trim_message.find("Trimmed") == 0);
+  CHECK(s_play->m_state.midi->Notes().size() == kept);
+
+  // Undone while paused, all of it
+  s_play->m_paused = true;
+  MoveMouse(10, 10);
+  Step();
+  REQUIRE(s_play->m_trim_button.w > 0);
+  Screenshot("trim-undo");
+  MoveMouse(s_play->m_trim_button.x + 5, s_play->m_trim_button.y + 5);
+  MouseDown();
+  MouseUp();
+  Frame();
+  Frame();
+  s_play = Is<PlayingState>();
+  REQUIRE(s_play);
+  CHECK(!SongTrim::HasBackup(path) && Read(path) == before);
+  CHECK(s_play->m_state.midi->Notes().size() == all);
+
+  // Deleted with its song
+  g_file_set_contents(SongTrim::Backup(path).c_str(), "x", 1, 0);
+  const SongRemoval::Plan plan = SongRemoval::Find({ path }, "");
+  CHECK(std::find(plan.files.begin(), plan.files.end(), SongTrim::Backup(path)) != plan.files.end());
+  unlink(SongTrim::Backup(path).c_str());
+  unlink(path.c_str());
+}
+
 static void TestPicker() {
   const string dir = TestDir() + "/picked", picker = TestDir() + "/picker", music = MyMusic::Path();
   mkdir(dir.c_str(), 0755);
@@ -3101,5 +3198,6 @@ int main(int argc, char **argv) {
   TestTimes();
   TestView();
   TestMissing();
+  TestTrim();
   Finish();
 }

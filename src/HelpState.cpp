@@ -40,7 +40,10 @@ static const vector<HelpTopic> &Topics() {
                           "Play sample and Test keys let you try them." },
       { "No piano?", "Without one, songs play automatically, and what you chose is kept for when it's connected. "
                      "Learn and You Play need a piano: the computer's keyboard, the mouse and touch are for Free Play." },
-      { "Choose tracks", "Decide who plays each track, or hand, then press Play Song." },
+      { "Choose tracks", "Decide who plays each track, or hand, then press Play Song. "
+                         "A track's instrument is a button too. Of a song of yours in My Music, another one is kept in the song; "
+                         "of the game's own, it's remembered and the file stays as it is. As in the song puts back what it had. "
+                         "Various lists the instruments a track changes between." },
       { "Play", "Press each key when its note reaches the keyboard. Afterwards you see your grade, "
                 "your timing and the wrong notes." },
       { "Bottom line", "While playing, shows how each hand or track is played, next to the color of its notes." },

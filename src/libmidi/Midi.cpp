@@ -218,6 +218,14 @@ bool Midi::Split(size_t track, int note) {
   return true;
 }
 
+void Midi::SetInstrument(int channel, int program) {
+  for (MidiTrack &t : m_tracks)
+    t.SetProgram(channel, program);
+  for (MidiTrack &t : m_unsplit)
+    t.SetProgram(channel, program);
+  GoTo(m_microsecond_song_position);
+}
+
 void Midi::Unsplit() {
   if (!IsSplit())
     return;

@@ -125,6 +125,11 @@ public:
   const ButtonState ButtonSplitHigher() const { return button_split_higher; }
   bool HasSplitButton() const { return m_can_split || m_is_split; }
 
+  // Its instrument is a button, if it can be changed (see SongInstrument)
+  void SetInstrumentChangeable(bool changeable) { m_instrument_changeable = changeable; }
+  bool HitInstrument() const { return m_instrument_changeable && button_instrument.hit; }
+  const ButtonState ButtonInstrument() const { return button_instrument; }
+
   // Over its hand, when the file doesn't say which it is
   bool HoveringGuessedHand() const { return m_hand_guessed && button_hand.hovering; }
   bool IsSplit() const { return m_is_split; }
@@ -141,9 +146,11 @@ private:
   bool m_preview_on;
   bool m_retry_on;
   bool m_can_split = false, m_is_split = false;
+  bool m_instrument_changeable = false;
 
   ButtonState whole_tile;
   ButtonState button_preview;
+  ButtonState button_instrument;
   ButtonState button_hand;
   ButtonState button_color;
   ButtonState button_retry;

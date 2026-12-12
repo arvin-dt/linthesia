@@ -100,6 +100,10 @@ public:
 
   // Also moves a split. Both hands keep at least a note.
   bool Split(size_t track, int note);
+
+  // Plays a channel with one instrument, in all of its tracks, also those
+  // the split hands are made of. The file isn't changed.
+  void SetInstrument(int channel, int program);
   void Unsplit();
 
   microseconds_t GetNextBarInMicroseconds(const microseconds_t point) const;

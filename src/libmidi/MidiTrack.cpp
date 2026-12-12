@@ -7,6 +7,8 @@
 // See COPYING for license information
 
 #include "MidiTrack.h"
+
+#include <algorithm>
 #include "MidiEvent.h"
 #include "MidiUtil.h"
 #include "Midi.h"
@@ -151,6 +153,36 @@ void MidiTrack::BuildNoteSet() {
     // promiscuous MIDI files.  As-is, a note just won't be
     // inserted if it isn't closed properly.
   }
+}
+
+std::vector<int> MidiTrack::Programs() const {
+  std::vector<int> programs;
+  for (const MidiEvent &ev : m_events)
+    if (ev.Type() == MidiEventType_ProgramChange &&
+        std::find(programs.begin(), programs.end(), ev.ProgramNumber()) == programs.end())
+      programs.push_back(ev.ProgramNumber());
+  return programs;
+}
+
+void MidiTrack::SetProgram(int channel, int program) {
+  bool changed = false, notes = false;
+  for (MidiEvent &ev : m_events) {
+    if (ev.Type() == MidiEventType_ProgramChange && ev.Channel() == channel) {
+      ev.SetProgram(program);
+      changed = true;
+    }
+    notes = notes || (ev.Type() == MidiEventType_NoteOn && ev.Channel() == channel);
+  }
+
+  // Or one at the very start, before its notes
+  if (!changed && notes && m_event_pulses.size() == m_events.size()) {
+    m_events.insert(m_events.begin(), MidiEvent::Build(MidiEventSimple(static_cast<unsigned char>(0xC0 | channel),
+                                                                       static_cast<unsigned char>(program), 0)));
+    m_event_pulses.insert(m_event_pulses.begin(), 0);
+    if (!m_event_usecs.empty())
+      m_event_usecs.insert(m_event_usecs.begin(), m_event_usecs.front() < 0 ? m_event_usecs.front() : 0);
+  }
+  DiscoverInstrument();
 }
 
 void MidiTrack::DiscoverInstrument() {

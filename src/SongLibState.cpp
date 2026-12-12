@@ -28,6 +28,7 @@
 #include "UserSettings.h"
 #include "MenuLayout.h"
 #include "TitleState.h"
+#include "SongInstrument.h"
 #include "PlayingState.h"
 #include "TrackStore.h"
 #include "FreePlayState.h"
@@ -1283,6 +1284,8 @@ Midi *SongLibState::ReadSong(const string &path) {
 
     try {
         midi = new Midi(Midi::ReadFromFile(path.c_str()));
+        // The instruments chosen for a song of the game
+        SongInstrument::ApplyRemembered(*midi);
     }
 
     catch (const MidiError &e) {

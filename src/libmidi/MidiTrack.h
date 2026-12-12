@@ -68,6 +68,17 @@ public:
     return InstrumentNames[m_instrument_id];
   }
 
+  // A General MIDI program, or InstrumentIdVarious or InstrumentIdPercussion
+  int InstrumentId() const {
+    return m_instrument_id;
+  }
+
+  // Each instrument it changes to, in the order it first does (for Various)
+  std::vector<int> Programs() const;
+
+  // Plays the notes of a channel with one instrument, from the start on
+  void SetProgram(int channel, int program);
+
   bool IsPercussion() const {
     return m_instrument_id == InstrumentIdPercussion;
   }

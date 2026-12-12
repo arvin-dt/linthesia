@@ -7,6 +7,7 @@
 #include "SongRemoval.h"
 #include "HandEdit.h"
 #include "SongTrim.h"
+#include "SongInstrument.h"
 #include "MyMusic.h"
 #include "Notation.h"
 #include "ProfileSettings.h"
@@ -161,6 +162,8 @@ namespace SongRemoval {
         files.insert(HandEdit::Backup(song));
       if (SongTrim::HasBackup(song))
         files.insert(SongTrim::Backup(song));
+      if (g_file_test(SongInstrument::Backup(song).c_str(), G_FILE_TEST_IS_REGULAR))
+        files.insert(SongInstrument::Backup(song));
     }
 
     // The recording songs were made of, once no song of it is left

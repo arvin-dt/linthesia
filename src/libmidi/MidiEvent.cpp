@@ -264,6 +264,13 @@ void MidiEvent::SetChannel(unsigned char channel) {
   m_status = m_status | channel;
 }
 
+void MidiEvent::SetProgram(int program) {
+  if (Type() != MidiEventType_ProgramChange)
+    return;
+
+  m_data1 = static_cast<unsigned char>(program);
+}
+
 void MidiEvent::SetVelocity(int velocity) {
   if (Type() != MidiEventType_NoteOn)
     return;

@@ -39,6 +39,18 @@ private:
   // Splits a track at a note, moves the split there, or joins the hands (note -1)
   void SplitHands(size_t track, int note);
 
+  // Another instrument for a track of a song of the user's, chosen among
+  // others over the whole screen. It's written in the song.
+  void UpdateInstruments();
+  void DrawInstruments(Renderer &renderer) const;
+  void ReadSongAgain();
+  int m_instrument_track = -1;  // none, while it isn't chosen
+  std::vector<ButtonState> m_instrument_buttons;
+  ButtonState m_instrument_cancel, m_instrument_revert, m_instrument_revert_all;
+  // So it, or all of them, can be put back as the song has them
+  bool m_instrument_changed = false, m_any_instrument_changed = false;
+  std::string m_instrument_error;
+
   int m_page_count;
   int m_current_page;
   int m_tiles_per_page;

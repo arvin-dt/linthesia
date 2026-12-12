@@ -24,6 +24,7 @@
 #include "SharedState.h"
 #include "GameState.h"
 #include "TitleState.h"
+#include "SongInstrument.h"
 #include "DpmsThread.h"
 #include "SongLibState.h"
 
@@ -695,6 +696,7 @@ int main(int argc, char *argv[]) {
     if (file_opt != "") {
       try {
         midi = new Midi(Midi::ReadFromFile(file_opt));
+        SongInstrument::ApplyRemembered(*midi);
       }
 
       catch (const MidiError &e) {

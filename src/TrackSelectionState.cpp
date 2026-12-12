@@ -23,6 +23,8 @@
 #include "MidiComm.h"
 
 #include "TrackStore.h"
+#include "SongInstrument.h"
+#include "StringUtil.h"
 
 using namespace std;
 
@@ -209,6 +211,7 @@ void TrackSelectionState::Init() {
     TrackTile tile(x, y, i, chosen.color, chosen.mode, chosen.is_retry_on, tile_width);
 
     tile.SetSplit(m.CanSplit(i), m.IsSplit(i));
+    tile.SetInstrumentChangeable(SongInstrument::Why(m_state.song_path, m, i).empty());
     m_track_tiles.push_back(tile);
 
 
@@ -285,6 +288,11 @@ vector<Track::Properties> TrackSelectionState::BuildTrackProperties() const {
 }
 
 void TrackSelectionState::Update() {
+  if (m_instrument_track >= 0) {
+    UpdateInstruments();
+    return;
+  }
+
   for (int i = 0; i < Track::ModeCount; ++i)
     m_apply_all[i].Update(MouseInfo(Mouse()));
 
@@ -446,6 +454,21 @@ void TrackSelectionState::Update() {
     if (t.HoveredMode() >= 0)
       m_tooltip = ModeTooltip(static_cast<Track::Mode>(t.HoveredMode()));
 
+    // Only hovered when it can be changed
+    if (t.ButtonInstrument().hovering)
+      m_tooltip = SongInstrument::Name(m_state.midi->Tracks()[t.GetTrackId()]) +
+                  (SongInstrument::InFile(m_state.song_path) ? ". Click for another: it's kept in the song's file."
+                                                             : ". Click for another: the game remembers it, and the file stays as it is.");
+
+    if (t.HitInstrument()) {
+      StopTrackPreview();
+      m_instrument_track = static_cast<int>(t.GetTrackId());
+      m_instrument_error = "";
+      m_instrument_changed = SongInstrument::Changed(m_state.song_path, *m_state.midi, t.GetTrackId());
+      m_any_instrument_changed = SongInstrument::AnyChanged(m_state.song_path, *m_state.midi);
+      return;
+    }
+
     if (t.ButtonPreview().hovering) {
       if (t.IsPreviewOn())
         m_tooltip = "Stop the sample.";
@@ -564,6 +587,10 @@ void TrackSelectionState::PlayTrackPreview(microseconds_t delta_microseconds) {
 }
 
 void TrackSelectionState::Draw(Renderer &renderer) const {
+  if (m_instrument_track >= 0) {
+    DrawInstruments(renderer);
+    return;
+  }
 
   Header::Draw(renderer, GetTexture(TitleLogo, true), GetStateWidth());
   m_home_button.Draw(renderer);
@@ -648,4 +675,122 @@ void TrackSelectionState::Draw(Renderer &renderer) const {
   for (size_t i = start; i < end; ++i) {
     m_track_tiles[i].Draw(renderer, m_state.midi, buttons, box);
   }
+}
+
+// Three columns of them, below the title
+void TrackSelectionState::UpdateInstruments() {
+  const vector<int> &choices = SongInstrument::Choices();
+  const int columns = 3, rows = static_cast<int>(choices.size() + columns - 1) / columns, gap = 8, height = 34;
+  const int width = min(240, (GetStateWidth() - 2*Layout::ScreenMarginX - (columns - 1)*gap) / columns);
+  const int left = (GetStateWidth() - columns*width - (columns - 1)*gap) / 2;
+  const int top = max(Layout::ScreenMarginY + 30, (GetStateHeight() - rows*(height + 6) - 60) / 2);
+  m_instrument_buttons.clear();
+  for (size_t i = 0; i < choices.size(); ++i)
+    m_instrument_buttons.push_back(ButtonState(left + static_cast<int>(i / rows) * (width + gap),
+                                               top + static_cast<int>(i % rows) * (height + 6), width, height));
+  // Below them, in the middle
+  const int buttons_y = top + rows*(height + 6) + 14, buttons_left = GetStateWidth()/2 - (180 + 220 + 110 + 2*10)/2;
+  m_instrument_revert = ButtonState(buttons_left, buttons_y, 180, 32);
+  m_instrument_revert_all = ButtonState(buttons_left + 190, buttons_y, 220, 32);
+  m_instrument_cancel = ButtonState(buttons_left + 420, buttons_y, 110, 32);
+
+  const MouseInfo mouse = MouseInfo(Mouse());
+  m_instrument_cancel.Update(mouse);
+  m_instrument_revert.Update(mouse);
+  m_instrument_revert_all.Update(mouse);
+  for (ButtonState &b : m_instrument_buttons)
+    b.Update(mouse);
+
+  if (IsKeyPressed(KeyEscape) || m_instrument_cancel.hit) {
+    m_instrument_track = -1;
+    return;
+  }
+
+  const size_t track = static_cast<size_t>(m_instrument_track);
+
+  // What the song has, again: read again, as it's gone from what's played
+  if ((m_instrument_changed && m_instrument_revert.hit) || (m_any_instrument_changed && m_instrument_revert_all.hit)) {
+    m_instrument_error = m_instrument_revert.hit ? SongInstrument::Revert(m_state.song_path, track, *m_state.midi)
+                                                 : SongInstrument::RevertAll(m_state.song_path, *m_state.midi);
+    if (!m_instrument_error.empty())
+      return;
+    m_instrument_track = -1;
+    ReadSongAgain();
+    return;
+  }
+
+  for (size_t i = 0; i < choices.size(); ++i) {
+    if (!m_instrument_buttons[i].hit)
+      continue;
+    if (choices[i] != m_state.midi->Tracks()[track].InstrumentId())
+      m_instrument_error = SongInstrument::Set(m_state.song_path, *m_state.midi, track, choices[i]);
+    if (!m_instrument_error.empty())
+      return;
+    // Changed as it's played, too: only the tiles are made again
+    m_instrument_track = -1;
+    m_state.track_properties = BuildTrackProperties();
+    Init();
+    m_current_page = max(0, min(m_current_page, m_page_count - 1));
+    return;
+  }
+}
+
+void TrackSelectionState::DrawInstruments(Renderer &renderer) const {
+  Header::DrawLogo(renderer, GetTexture(TitleLogo, true));
+  if (m_instrument_buttons.empty())
+    return;
+
+  const MidiTrack &track = m_state.midi->Tracks()[static_cast<size_t>(m_instrument_track)];
+  string hand = track.HandLabel();
+  if (!hand.empty() && hand.back() == '?')
+    hand.erase(hand.size() - 1);
+  // In one piece, as it's centered
+  const string text = "Instrument of " + (hand.empty() ? string("this track") : "the " + StringLower(hand));
+  TextWriter title(GetStateWidth() / 2, m_instrument_buttons[0].y - 52, renderer, true, Layout::TitleFontSize);
+  title << text;
+  int now_size = 14;
+  const string now = Layout::Fit("Now: " + SongInstrument::Name(track), GetStateWidth() - 2*Layout::ScreenMarginX, now_size, 10);
+  TextWriter now_text(GetStateWidth() / 2, m_instrument_buttons[0].y - 24, renderer, true, now_size);
+  now_text << Text(now, Gray);
+
+  const vector<int> &choices = SongInstrument::Choices();
+  for (size_t i = 0; i < choices.size(); ++i) {
+    int size = 14;
+    Layout::DrawTextButton(renderer, m_instrument_buttons[i],
+                           Layout::Fit(InstrumentNames[choices[i]], m_instrument_buttons[i].w - 12, size, 10),
+                           choices[i] == track.InstrumentId());
+  }
+  Layout::DrawTextButton(renderer, m_instrument_revert, "As in the song", false, m_instrument_changed);
+  Layout::DrawTextButton(renderer, m_instrument_revert_all, "All tracks as in the song", false, m_any_instrument_changed);
+  Layout::DrawTextButton(renderer, m_instrument_cancel, "Cancel");
+
+  TextWriter error(GetStateWidth() / 2, m_instrument_cancel.y + 44, renderer, true, 14);
+  error << m_instrument_error;
+}
+
+// Of its file, which changed: the hands stay split, and the tracks as they were chosen
+void TrackSelectionState::ReadSongAgain() {
+  Midi *again = 0;
+  try {
+    again = new Midi(Midi::ReadFromFile(m_state.song_path));
+  }
+  catch (...) {
+    m_tooltip = "The song couldn't be read again.";
+    return;
+  }
+  SongInstrument::ApplyRemembered(*again);
+  if (m_state.midi->IsSplit())
+    again->Split(m_state.midi->SplitTrack(), m_state.midi->SplitNote());
+
+  const vector<Track::Properties> tracks = BuildTrackProperties();
+  if (again->Tracks().size() != tracks.size()) {
+    delete again;
+    m_tooltip = "The song changed too much to go on with it.";
+    return;
+  }
+  delete m_state.midi;
+  m_state.midi = again;
+  m_state.track_properties = tracks;
+  Init();
+  m_current_page = max(0, min(m_current_page, m_page_count - 1));
 }

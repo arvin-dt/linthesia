@@ -81,6 +81,9 @@ public:
 
   void SetVelocity(int velocity);
 
+  // Of a Program Change event, which instrument it changes to
+  void SetProgram(int program);
+
   // Returns which type of meta event this is (or
   // MetaEvent_Unknown if type() is not EventType_Meta).
   MidiMetaEventType MetaType() const;

@@ -44,6 +44,7 @@ game_sources = files(
   'HandEdit.cpp',
   'SongFile.cpp',
   'SongTrim.cpp',
+  'SongInstrument.cpp',
   'Learn.cpp',
   'LearnState.cpp',
   'AudioScan.cpp',

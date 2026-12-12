@@ -10,6 +10,8 @@
 #include "Versions.h"
 #include "HandEdit.h"
 #include "SongTrim.h"
+#include "SongInstrument.h"
+#include "SongFile.h"
 #include "Notation.h"
 #include "FilePicker.h"
 #include "PhotoScan.h"
@@ -2991,6 +2993,144 @@ static void TestTrim() {
   unlink(path.c_str());
 }
 
+// A track of a song of the user's can be played by another instrument, kept in the song
+static void TestInstrument() {
+  const string music = MyMusic::Path(), path = music + "/Instrument.mid";
+  const string original = Read(Song("Popular/Jonh_Lennon_-_Imagine.mid"));
+  REQUIRE(g_file_set_contents(path.c_str(), original.data(), original.size(), 0));
+
+  SharedState state = NewState();
+  state.midi = new Midi(Midi::ReadFromFile(path));
+  state.song_path = path;
+  Start(new TrackSelectionState(state));
+  TrackSelectionState *tracks = Is<TrackSelectionState>();
+  REQUIRE(tracks);
+
+  // Not of drums
+  TrackTile *tile = nullptr;
+  for (TrackTile &t : tracks->m_track_tiles) {
+    const MidiTrack &track = tracks->m_state.midi->Tracks()[t.GetTrackId()];
+    CHECK(t.m_instrument_changeable == (!track.IsPercussion() && !track.Notes().empty()));
+    if (!tile && t.m_instrument_changeable && track.InstrumentId() != 19)
+      tile = &t;
+  }
+  REQUIRE(tile);
+  const size_t id = tile->GetTrackId();
+  // Various says which
+  for (const MidiTrack &t : tracks->m_state.midi->Tracks())
+    if (t.InstrumentId() == InstrumentIdVarious && !t.Programs().empty())
+      CHECK(SongInstrument::Name(t).find("Various: " + InstrumentNames[t.Programs()[0]]) == 0);
+  CHECK(!SongInstrument::Changed(path, *tracks->m_state.midi, id));
+  const size_t notes = tracks->m_state.midi->Tracks()[id].Notes().size();
+
+  const ButtonState b = tile->ButtonInstrument();
+  Click(tile->GetX() + b.x + b.w / 2, tile->GetY() + b.y + b.h / 2);
+  REQUIRE(tracks->m_instrument_track == static_cast<int>(id));
+  Frame();
+  LeaveMouse();
+  Screenshot("instrument-picker");
+
+  // Escape leaves it as it was
+  Press(KeyEscape);
+  CHECK(tracks->m_instrument_track == -1 && Read(path) == original);
+
+  // The church organ, in the file
+  Click(tile->GetX() + b.x + b.w / 2, tile->GetY() + b.y + b.h / 2);
+  Frame();
+  const vector<int> &choices = SongInstrument::Choices();
+  const size_t organ = std::find(choices.begin(), choices.end(), 19) - choices.begin();
+  REQUIRE(organ < choices.size() && organ < tracks->m_instrument_buttons.size());
+  Click(tracks->m_instrument_buttons[organ]);
+  CHECK(tracks->m_instrument_track == -1 && tracks->m_instrument_error.empty());
+  CHECK(tracks->m_state.midi->Tracks()[id].InstrumentId() == 19);
+  {
+    const Midi midi = Midi::ReadFromFile(path);
+    CHECK(midi.Tracks()[id].InstrumentId() == 19 && midi.Tracks()[id].Notes().size() == notes);
+    CHECK(Progress::SongId(midi.Notes()) == Progress::SongId(Midi::ReadFromFile(Song("Popular/Jonh_Lennon_-_Imagine.mid")).Notes()));
+  }
+  LeaveMouse();
+  Screenshot("instrument-changed");
+
+  // And back as the song has it, which needs no copy any more
+  CHECK(Read(SongInstrument::Backup(path)) == original && SongInstrument::Changed(path, *tracks->m_state.midi, id));
+  {
+    TrackTile &t = tracks->m_track_tiles[0];
+    for (TrackTile &each : tracks->m_track_tiles)
+      if (each.GetTrackId() == id)
+        t = each;
+    const ButtonState ib = t.ButtonInstrument();
+    Click(t.GetX() + ib.x + ib.w / 2, t.GetY() + ib.y + ib.h / 2);
+  }
+  REQUIRE(tracks->m_instrument_track == static_cast<int>(id) && tracks->m_instrument_changed);
+  Frame();
+  Screenshot("instrument-revert");
+  Click(tracks->m_instrument_revert);
+  CHECK(tracks->m_instrument_track == -1 && tracks->m_instrument_error.empty());
+  CHECK(Read(path) == original && !Exists(SongInstrument::Backup(path)));
+  CHECK(tracks->m_state.midi->Tracks()[id].InstrumentId() != 19);
+
+  // A song of the game: remembered, and the file is as it was
+  {
+    const string game = Song(Clementi), game_data = Read(game);
+    Midi *midi = SongLibState::ReadSong(game);
+    REQUIRE(midi);
+    size_t hand = 0;
+    while (hand < midi->Tracks().size() && midi->Tracks()[hand].Notes().empty())
+      ++hand;
+    REQUIRE(hand < midi->Tracks().size() && SongInstrument::Why(game, *midi, hand).empty() && !SongInstrument::InFile(game));
+    CHECK(SongInstrument::Set(game, *midi, hand, 24).empty() && midi->Tracks()[hand].InstrumentId() == 24);
+    CHECK(Read(game) == game_data && SongInstrument::Changed(game, *midi, hand));
+    delete midi;
+    midi = SongLibState::ReadSong(game);
+    CHECK(midi->Tracks()[hand].InstrumentId() == 24);
+    CHECK(SongInstrument::Revert(game, hand, *midi).empty() && !SongInstrument::Changed(game, *midi, hand));
+    CHECK(!SongInstrument::AnyChanged(game, *midi));
+
+    // All of them at once
+    size_t other = hand + 1;
+    while (other < midi->Tracks().size() && midi->Tracks()[other].Notes().empty())
+      ++other;
+    REQUIRE(other < midi->Tracks().size());
+    CHECK(SongInstrument::Set(game, *midi, hand, 24).empty() && SongInstrument::Set(game, *midi, other, 40).empty());
+    CHECK(SongInstrument::AnyChanged(game, *midi) && SongInstrument::RevertAll(game, *midi).empty());
+    CHECK(!SongInstrument::AnyChanged(game, *midi) && Read(game) == game_data);
+    delete midi;
+    midi = SongLibState::ReadSong(game);
+    CHECK(midi->Tracks()[hand].InstrumentId() != 24);
+    delete midi;
+  }
+
+  // Every track of a song of the user's back at once, as it was
+  {
+    Midi mine = Midi::ReadFromFile(path);
+    vector<size_t> two;
+    for (size_t i = 0; i < mine.Tracks().size() && two.size() < 2; ++i)
+      if (SongInstrument::Why(path, mine, i).empty())
+        two.push_back(i);
+    REQUIRE(two.size() == 2);
+    CHECK(SongInstrument::Set(path, mine, two[0], 19).empty() && SongInstrument::Set(path, mine, two[1], 40).empty());
+    CHECK(SongInstrument::AnyChanged(path, mine) && Read(path) != original);
+    CHECK(SongInstrument::RevertAll(path, mine).empty());
+    CHECK(Read(path) == original && !SongInstrument::AnyChanged(path, mine));
+  }
+
+  // A song that never says which: from the start
+  SongFile::File file;
+  REQUIRE(SongFile::ReadFile(path, file));
+  for (vector<SongFile::Event> &events : file.tracks)
+    events.erase(std::remove_if(events.begin(), events.end(), [](const SongFile::Event &e) {
+      return e.bytes.size() == 2 && (static_cast<unsigned char>(e.bytes[0]) & 0xF0) == 0xC0;
+    }), events.end());
+  REQUIRE(SongFile::Replace(path, SongFile::Write(file)));
+  {
+    Midi plain = Midi::ReadFromFile(path);
+    CHECK(SongInstrument::Set(path, plain, id, 40).empty());
+    CHECK(Midi::ReadFromFile(path).Tracks()[id].InstrumentId() == 40);
+  }
+  unlink(path.c_str());
+  Start(new SongLibState(NewState()));
+}
+
 static void TestPicker() {
   const string dir = TestDir() + "/picked", picker = TestDir() + "/picker", music = MyMusic::Path();
   mkdir(dir.c_str(), 0755);
@@ -3199,5 +3339,6 @@ int main(int argc, char **argv) {
   TestView();
   TestMissing();
   TestTrim();
+  TestInstrument();
   Finish();
 }

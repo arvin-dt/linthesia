@@ -53,6 +53,7 @@ TrackTile::TrackTile(int x, int y, size_t track_id, Track::TrackColor color, Tra
   whole_tile = ButtonState(0, 0, w, TrackTileHeight);
   button_color      = ButtonState(w - 72, 68, GraphicWidth, GraphicHeight);
   button_preview    = ButtonState(w - 78,  8, 68, 24);
+  button_instrument = ButtonState(89, 8, w - 78 - 6 - 89, 24);
   button_retry      = ButtonState(w - 36, 68, GraphicWidth, GraphicHeight);
   button_hand       = ButtonState(w - 136, 34, 126, 22);
 
@@ -82,6 +83,8 @@ void TrackTile::Update(const MouseInfo &translated_mouse) {
   whole_tile.Update(translated_mouse);
   button_hand.Update(translated_mouse);
   button_preview.Update(translated_mouse);
+  if (m_instrument_changeable)
+    button_instrument.Update(translated_mouse);
   button_retry.Update(translated_mouse);
   button_color.Update(translated_mouse);
   button_split.Update(translated_mouse);
@@ -154,9 +157,11 @@ void TrackTile::Draw(Renderer &renderer, const Midi *midi, Tga *buttons, Tga *bo
   renderer.SetColor(White);
 
   // Write song info to the tile
-  // Up to Sample
   int instrument_size = 14;
-  const std::string instrument_name = Layout::Fit(track.InstrumentName(), m_w - 78 - 6 - 95, instrument_size, 10);
+  // Various only: which ones is said below, when it's pointed at
+  const std::string instrument_name = Layout::Fit(track.InstrumentName(), button_instrument.w - 12, instrument_size, 10);
+  if (m_instrument_changeable)
+    Layout::DrawButtonBox(renderer, button_instrument);
   TextWriter instrument(95, 14 + (14 - instrument_size) / 2, renderer, false, instrument_size);
   instrument.keep_colors() << instrument_name;
   TextWriter note_count(95, 35, renderer, false, 14);

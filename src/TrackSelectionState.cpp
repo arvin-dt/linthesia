@@ -257,10 +257,11 @@ void TrackSelectionState::SplitHands(size_t track, int note) {
     m.Split(track, note);
 
   if (m.IsSplit() && !was_split) {
-    // The left hand is played the same way, in another color
+    // The left hand is played the same way, in a color no other track has
     Track::Properties left = tracks[track];
-    left.color = static_cast<Track::TrackColor>((left.color + 1) % Track::UserSelectableColorCount);
     tracks.insert(tracks.begin() + track + 1, left);
+    tracks[track + 1].color = TrackStore::FreeColor(tracks, track + 1,
+        static_cast<Track::TrackColor>((left.color + 1) % Track::UserSelectableColorCount));
   }
   else if (was_split && !m.IsSplit())
     tracks.erase(tracks.begin() + track + 1);
@@ -338,7 +339,7 @@ void TrackSelectionState::Update() {
     if (m_state.midi_out)
       m_state.midi_out->Reset();
 
-    m_state.track_properties = BuildTrackProperties();
+    KeepTracks();
     ChangeState(new SongLibState(m_state, true));
     return;
   }
@@ -349,7 +350,7 @@ void TrackSelectionState::Update() {
       m_state.midi_out->Reset();
 
     m_devices.KeepKeyboard(m_state);
-    m_state.track_properties = BuildTrackProperties();
+    KeepTracks();
     ChangeState(new SongLibState(m_state));
     return;
   }
@@ -357,6 +358,7 @@ void TrackSelectionState::Update() {
   m_exit_button.Update(MouseInfo(Mouse()));
   if (m_exit_button.hit) {
     StopTrackPreview();
+    KeepTracks();
     delete m_state.midi_out;
     m_state.midi_out = 0;
     delete m_state.midi_in;
@@ -383,7 +385,7 @@ void TrackSelectionState::Update() {
       m_state.midi_in->Reset();
     m_state.midi->Reset(0, 0);
     m_devices.KeepKeyboard(m_state);
-    m_state.track_properties = BuildTrackProperties();
+    KeepTracks();
     ChangeState(new LearnState(m_state));
     return;
   }
@@ -399,6 +401,10 @@ void TrackSelectionState::Update() {
 
     for (size_t i = 0; i < m_track_tiles.size(); ++i)
       m_track_tiles[i].SetMode(static_cast<Track::Mode>(mode));
+
+    // Those that are shown now differ, as far as they can
+    for (size_t i = 0; i < m_track_tiles.size(); ++i)
+      DistinctColor(i, false);
   }
 
   const bool play_requested = IsKeyPressed(KeyEnter) || m_continue_button.hit;
@@ -411,8 +417,7 @@ void TrackSelectionState::Update() {
       m_state.midi_in->Reset();
 
     m_devices.KeepKeyboard(m_state);
-    m_state.track_properties = BuildTrackProperties();
-    TrackStore::Save(*m_state.midi, m_state.track_properties);
+    KeepTracks();
     ChangeState(new PlayingState(m_state));
 
     return;
@@ -506,7 +511,12 @@ void TrackSelectionState::Update() {
     mouse.x -= t.GetX();
     mouse.y -= t.GetY();
 
+    const Track::Mode was_mode = t.GetMode();
     t.Update(mouse);
+
+    // Shown again, or another color: not one another shown track has
+    if (t.HitColor() || (!TrackStore::IsShown(was_mode) && TrackStore::IsShown(t.GetMode())))
+      DistinctColor(i, t.HitColor());
 
     if (t.HoveringGuessedHand())
       m_tooltip = "* The file doesn't say which hand this is, so it's guessed by how high its notes are.";
@@ -864,4 +874,28 @@ void TrackSelectionState::ReadSongAgain() {
   m_state.track_properties = tracks;
   Init();
   m_current_page = max(0, min(m_current_page, m_page_count - 1));
+}
+
+// Of a tile, so that no other shown track has the same one. Further on in
+// turn, if it was just chosen, or else the first one free.
+void TrackSelectionState::DistinctColor(size_t tile, bool onwards) {
+  TrackTile &t = m_track_tiles[tile];
+  if (!TrackStore::IsShown(t.GetMode()))
+    return;
+  vector<Track::Properties> tracks = BuildTrackProperties();
+  const size_t id = t.GetTrackId();
+  Track::TrackColor color = t.GetColor();
+  if (onwards)
+    for (int tries = 0; tries < Track::UserSelectableColorCount &&
+                        TrackStore::FreeColor(tracks, id, color) != color; ++tries)
+      color = static_cast<Track::TrackColor>((color + 1) % Track::UserSelectableColorCount);
+  else
+    color = TrackStore::FreeColor(tracks, id, color);
+  t.SetColor(color);
+}
+
+// For the song, in the profile, however it's left: and so the colors of the hands for the next songs
+void TrackSelectionState::KeepTracks() {
+  m_state.track_properties = BuildTrackProperties();
+  TrackStore::Save(*m_state.midi, m_state.track_properties);
 }

@@ -35,7 +35,9 @@ namespace Track {
   // with a few changes.  (e.g. Chameleon NoteBlack is a little
   // darker to distinguish it from NoteWhite, ScarletRed is a
   // little brighter to make it easier on the eyes, etc.)
-  const static int ColorCount = 8;
+  // Teal, pink and brown were added later, so tracks seldom share one.
+  // The pictures of notes, keys and buttons have a column (or row) for each.
+  const static int ColorCount = 11;
   const static int UserSelectableColorCount = ColorCount - 2;
 
   enum TrackColor {
@@ -46,6 +48,9 @@ namespace Track {
     TangoButter,
     TangoPlum,
     TangoScarletRed,
+    Teal,
+    Pink,
+    Brown,
 
     FlatGray,
     MissedNote
@@ -58,6 +63,9 @@ namespace Track {
     { 252, 235,  87, 0xFF },
     { 173, 104, 180, 0xFF },
     { 238,  94,  94, 0xFF },
+    {  64, 196, 182, 0xFF },
+    { 240, 120, 190, 0xFF },
+    { 190, 140,  96, 0xFF },
 
     {  90,  90,  90, 0xFF },
     {  60,  60,  60, 0xFF }
@@ -70,6 +78,9 @@ namespace Track {
     { 255, 247, 178, 0xFF },
     { 255, 218, 251, 0xFF },
     { 255, 178, 178, 0xFF },
+    { 178, 245, 236, 0xFF },
+    { 255, 196, 232, 0xFF },
+    { 232, 206, 178, 0xFF },
 
     { 180, 180, 180, 0xFF },
     {  60,  60,  60, 0xFF }
@@ -82,6 +93,9 @@ namespace Track {
     { 218, 195,   0, 0xFF },
     { 108,  76, 113, 0xFF },
     { 233,  49,  49, 0xFF },
+    {  21, 128, 118, 0xFF },
+    { 178,  52, 128, 0xFF },
+    { 122,  82,  46, 0xFF },
 
     {  90,  90,  90, 0xFF },
     {  60,  60,  60, 0xFF }

@@ -40,6 +40,12 @@ private:
   // Splits a track at a note, moves the split there, or joins the hands (note -1)
   void SplitHands(size_t track, int note);
 
+  // Gives a tile a color no other shown track has, if there's one left
+  void DistinctColor(size_t tile, bool onwards);
+
+  // What was chosen of the tracks, kept in the profile
+  void KeepTracks();
+
   // Another instrument for a track of a song of the user's, chosen among
   // others over the whole screen. It's written in the song.
   void UpdateInstruments();

@@ -26,6 +26,32 @@ namespace TrackStore {
     return IsLearning(mode) || mode == Track::ModeYouPlay || mode == Track::ModeYouPlaySilently;
   }
 
+  bool IsShown(Track::Mode mode) {
+    return mode != Track::ModePlayedButHidden && mode != Track::ModeNotPlayed;
+  }
+
+  Track::TrackColor FreeColor(const vector<Track::Properties> &tracks, size_t except, Track::TrackColor preferred) {
+    vector<bool> used(Track::UserSelectableColorCount, false);
+    for (size_t i = 0; i < tracks.size(); ++i)
+      if (i != except && IsShown(tracks[i].mode) && tracks[i].color < Track::UserSelectableColorCount)
+        used[tracks[i].color] = true;
+    if (preferred < Track::UserSelectableColorCount && !used[preferred])
+      return preferred;
+    for (int c = 0; c < Track::UserSelectableColorCount; ++c)
+      if (!used[(preferred + c) % Track::UserSelectableColorCount])
+        return static_cast<Track::TrackColor>((preferred + c) % Track::UserSelectableColorCount);
+    return preferred;
+  }
+
+  // In turn: those that are shown first, so they differ if they can, then the others
+  static void SpreadColors(const Midi &midi, vector<Track::Properties> &tracks) {
+    int color = 0;
+    for (int shown = 1; shown >= 0; --shown)
+      for (size_t i = 0; i < tracks.size(); ++i)
+        if (midi.Tracks()[i].hasNotes() && IsShown(tracks[i].mode) == (shown == 1))
+          tracks[i].color = static_cast<Track::TrackColor>(color++ % Track::UserSelectableColorCount);
+  }
+
   // For the tests, which have no devices
   static bool assume_piano = false;
 
@@ -123,6 +149,22 @@ namespace TrackStore {
       for (size_t i = 0; has_piano && !user_plays && i < tracks.size(); ++i)
         if (!Part(midi, i).empty())
           tracks[i].mode = Track::ModeLearning;
+
+      // Once it's known which are shown. The hands as they were the last
+      // time, and the others not as those.
+      SpreadColors(midi, tracks);
+      vector<bool> kept(tracks.size(), false);
+      for (size_t i = 0; i < tracks.size(); ++i) {
+        const string part = Part(midi, i);
+        vector<int> color;
+        if (!part.empty() && ReadList(file, DefaultsGroup, (part + "-color").c_str(), 1, Track::UserSelectableColorCount, color)) {
+          tracks[i].color = static_cast<Track::TrackColor>(color[0]);
+          kept[i] = true;
+        }
+      }
+      for (size_t i = 0; i < tracks.size(); ++i)
+        if (!kept[i] && midi.Tracks()[i].hasNotes())
+          tracks[i].color = FreeColor(tracks, i, tracks[i].color);
     }
 
     g_key_file_free(file);
@@ -172,6 +214,13 @@ namespace TrackStore {
         gint value[] = { tracks[i].mode, tracks[i].is_retry_on };
         if (!part.empty())
           g_key_file_set_integer_list(file, DefaultsGroup, part.c_str(), value, 2);
+      }
+
+      // But the colors of the hands are for the next songs, whatever plays them
+      for (size_t i = 0; i < tracks.size(); ++i) {
+        const string part = Part(midi, i);
+        if (!part.empty() && tracks[i].color < Track::UserSelectableColorCount)
+          g_key_file_set_integer(file, DefaultsGroup, (part + "-color").c_str(), tracks[i].color);
       }
 
       ProfileSettings::WriteOwn(file, FileName);

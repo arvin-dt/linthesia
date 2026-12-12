@@ -225,6 +225,42 @@ static void TestTiles(const SharedState &shared) {
   }
   CHECK(left + 1 == right);
   CHECK(split.Tracks()[Tile(left).GetTrackId()].Hand() == HandLeft);
+
+  // Colors: those shown differ from each other, also the new hand's
+  const auto distinct = [&]() {
+    vector<int> seen;
+    for (size_t i = 0; i < s_tracks->m_track_tiles.size(); ++i)
+      if (TrackStore::IsShown(Tile(i).GetMode())) {
+        if (std::find(seen.begin(), seen.end(), Tile(i).GetColor()) != seen.end())
+          return false;
+        seen.push_back(Tile(i).GetColor());
+      }
+    return true;
+  };
+  size_t shown = 0;
+  for (size_t i = 0; i < s_tracks->m_track_tiles.size(); ++i)
+    shown += TrackStore::IsShown(Tile(i).GetMode());
+  REQUIRE(shown <= static_cast<size_t>(Track::UserSelectableColorCount));
+  CHECK(distinct());
+
+  // Hidden, its color can be another's. Shown again, it's one that's free.
+  size_t hidden = s_tracks->m_track_tiles.size();
+  for (size_t i = 0; i < s_tracks->m_track_tiles.size(); ++i)
+    if (!TrackStore::IsShown(Tile(i).GetMode()))
+      hidden = i;
+  if (hidden < s_tracks->m_track_tiles.size() && shown < static_cast<size_t>(Track::UserSelectableColorCount)) {
+    s_tracks->m_current_page = static_cast<int>(hidden) / s_tracks->m_tiles_per_page;
+    ClickOn(hidden, Tile(hidden).ButtonMode(Track::ModePlayedAutomatically));
+    CHECK(TrackStore::IsShown(Tile(hidden).GetMode()) && distinct());
+  }
+
+  // The color button skips those that are taken
+  const Track::TrackColor before = Tile(0).GetColor();
+  s_tracks->m_current_page = 0;
+  ClickOn(0, Tile(0).ButtonColor());
+  CHECK(Tile(0).GetColor() != before && distinct());
+  LeaveMouse();
+  Screenshot("tracks-colors");
 }
 
 static void TestStored(const SharedState &shared) {

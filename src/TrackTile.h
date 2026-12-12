@@ -70,6 +70,14 @@ public:
     return m_color;
   }
 
+  void SetColor(Track::TrackColor color) {
+    m_color = color;
+  }
+
+  bool HitColor() const {
+    return button_color.hit;
+  }
+
   bool HitPreviewButton() const {
     return button_preview.hit;
   }

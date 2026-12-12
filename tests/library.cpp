@@ -264,6 +264,49 @@ static void TestSpeed() {
   Press(KeyHome);
 }
 
+// A color chosen is kept, also when leaving by Back, and the hands' are those of the next songs
+static void TestColors() {
+  const auto hand_tile = [](TrackSelectionState *tracks, TrackHand hand) -> TrackTile * {
+    for (TrackTile &t : tracks->m_track_tiles)
+      if (tracks->m_state.midi->Tracks()[t.GetTrackId()].Hand() == hand)
+        return &t;
+    return nullptr;
+  };
+
+  OpenClassics();
+  OpenSong("Clementi");
+  TrackSelectionState *tracks = Is<TrackSelectionState>();
+  REQUIRE(tracks);
+  TrackTile *left = hand_tile(tracks, HandLeft);
+  REQUIRE(left);
+  left->SetColor(Track::Brown);
+  Press(KeyEscape);
+  REQUIRE(Is<SongLibState>());
+
+  OpenSong("Clementi");
+  tracks = Is<TrackSelectionState>();
+  REQUIRE(tracks && hand_tile(tracks, HandLeft));
+  CHECK(hand_tile(tracks, HandLeft)->GetColor() == Track::Brown);
+  Press(KeyEscape);
+
+  // A song that was never opened (on the second page, in a small window)
+  REQUIRE(Is<SongLibState>());
+  state_manager->m_inside_update = true;
+  Is<SongLibState>()->OpenSongScreen(Song("Keyboard_Classics/Russian_Folksong-Beethoven.mid"));
+  state_manager->m_inside_update = false;
+  Frame();
+  tracks = Is<TrackSelectionState>();
+  REQUIRE(tracks);
+  TrackTile *other = hand_tile(tracks, HandLeft);
+  REQUIRE(other);
+  CHECK(other->GetColor() == Track::Brown);
+  // And no other track has it
+  for (const TrackTile &t : tracks->m_track_tiles)
+    if (&t != other && TrackStore::IsShown(t.GetMode()))
+      CHECK(t.GetColor() != Track::Brown);
+  Press(KeyHome);
+}
+
 // The house at the bottom left, and the logo, lead to the top
 static void TestHome() {
   OpenClassics();
@@ -899,6 +942,7 @@ int main(int argc, char **argv) {
   TestPlaylists();
   TestProgress();
   TestSpeed();
+  TestColors();
   TestPianos();
   TestNoInput(a);
   TestBack(a);

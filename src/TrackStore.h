@@ -30,6 +30,13 @@ namespace TrackStore {
   bool IsLearning(Track::Mode mode);
   bool IsPlayedByUser(Track::Mode mode);
 
+  // Whether its notes are seen falling, in its color
+  bool IsShown(Track::Mode mode);
+
+  // Its color, if no other shown track has it, or else one none of them
+  // has (if there's one left). Not of the track except.
+  Track::TrackColor FreeColor(const std::vector<Track::Properties> &tracks, size_t except, Track::TrackColor preferred);
+
   // Songs can only be played on a piano. The computer's keyboard, the mouse and
   // touch are for Free Play.
   bool HasPiano(const MidiCommIn *in);

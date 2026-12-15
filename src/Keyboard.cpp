@@ -24,6 +24,7 @@ KeyboardSize::KeyboardSize(std::string key)
     int val = std::stoi(key);
     switch (val)
     {
+      case Size25:
       case Size37:
       case Size49:
       case Size61:
@@ -47,6 +48,9 @@ void KeyboardSize::next()
 {
   switch (value)
   {
+    case Size25:
+      value = Size37;
+      break;
     case Size37:
       value = Size49;
       break;
@@ -67,7 +71,10 @@ void KeyboardSize::previous()
 {
   switch (value)
   {
+    case Size25:
     case Size37:
+      value = Size25;
+      break;
     case Size49:
       value = Size37;
       break;
@@ -90,6 +97,8 @@ std::string KeyboardSize::AsText() const
 {
   switch (value)
   {
+    case Size25:
+      return "25 keys";
     case Size37:
       return "37 keys";
     case Size49:
@@ -165,11 +174,13 @@ KeyboardSize Keyboard::GetSize() const
 Keyboard Keyboard::GetKeyboardDefaults(KeyboardSize size)
 {
   // Source: Various "Specification" pages at Yamaha's website
+  constexpr int StartingOctaveOn25 = 3;
   constexpr int StartingOctaveOn37 = 3;
   constexpr int StartingOctaveOn49 = 2;
   constexpr int StartingOctaveOn61 = 2;
   constexpr int StartingOctaveOn76 = 1;
   constexpr int StartingOctaveOn88 = 0;
+  constexpr char StartingKeyOn25 = 'C'; // C3-C5, as on the MiniLab 3
   constexpr char StartingKeyOn37 = 'C'; // C3-C6, as on most 37-key controllers
   constexpr char StartingKeyOn49 = 'C'; // C2-C6
   constexpr char StartingKeyOn61 = 'C'; // C2-C7
@@ -177,6 +188,7 @@ Keyboard Keyboard::GetKeyboardDefaults(KeyboardSize size)
   constexpr char StartingKeyOn88 = 'A'; // A0-C8
 
   // Source: Google Image Search
+  constexpr int WhiteKeysOn25 = 15;
   constexpr int WhiteKeysOn37 = 22;
   constexpr int WhiteKeysOn49 = 29;
   constexpr int WhiteKeysOn61 = 36;
@@ -185,6 +197,7 @@ Keyboard Keyboard::GetKeyboardDefaults(KeyboardSize size)
 
 
   // The notes of the keys drawn, where C4 (middle C) is 60
+  constexpr int MinKeyOn25 = 48, MaxKeyOn25 =  72;
   constexpr int MinKeyOn37 = 48, MaxKeyOn37 =  84;
   constexpr int MinKeyOn49 = 36, MaxKeyOn49 =  84;
   constexpr int MinKeyOn61 = 36, MaxKeyOn61 =  96;
@@ -193,6 +206,7 @@ Keyboard Keyboard::GetKeyboardDefaults(KeyboardSize size)
   
   // The constants used in the switch below refer to the number
   // of white keys off 'C' that type of piano starts on
+  constexpr int KeyboardOffsetOn25 = 7;
   constexpr int KeyboardOffsetOn37 = 7;
   constexpr int KeyboardOffsetOn49 = 7;
   constexpr int KeyboardOffsetOn61 = 7;
@@ -201,6 +215,7 @@ Keyboard Keyboard::GetKeyboardDefaults(KeyboardSize size)
 
   switch (size)
   {
+    case KeyboardSize::Size25: return Keyboard(size, StartingOctaveOn25, StartingKeyOn25, WhiteKeysOn25, MinKeyOn25, MaxKeyOn25, KeyboardOffsetOn25);
     case KeyboardSize::Size37: return Keyboard(size, StartingOctaveOn37, StartingKeyOn37, WhiteKeysOn37, MinKeyOn37, MaxKeyOn37, KeyboardOffsetOn37);
     case KeyboardSize::Size49: return Keyboard(size, StartingOctaveOn49, StartingKeyOn49, WhiteKeysOn49, MinKeyOn49, MaxKeyOn49, KeyboardOffsetOn49);
     case KeyboardSize::Size61: return Keyboard(size, StartingOctaveOn61, StartingKeyOn61, WhiteKeysOn61, MinKeyOn61, MaxKeyOn61, KeyboardOffsetOn61);
@@ -211,7 +226,7 @@ Keyboard Keyboard::GetKeyboardDefaults(KeyboardSize size)
 }
 
 
-static const KeyboardSize::Value Sizes[] = { KeyboardSize::Size37, KeyboardSize::Size49, KeyboardSize::Size61,
+static const KeyboardSize::Value Sizes[] = { KeyboardSize::Size25, KeyboardSize::Size37, KeyboardSize::Size49, KeyboardSize::Size61,
                                              KeyboardSize::Size76, KeyboardSize::Size88 };
 
 std::vector<std::string> KeyboardSize::Choices() const
@@ -224,14 +239,15 @@ std::vector<std::string> KeyboardSize::Choices() const
 
 int KeyboardSize::Index() const
 {
-  for (int i = 0; i < 5; ++i)
+  const int count = sizeof(Sizes) / sizeof(Sizes[0]);
+  for (int i = 0; i < count; ++i)
     if (Sizes[i] == value)
       return i;
-  return 4;
+  return count - 1;
 }
 
 void KeyboardSize::Choose(int index)
 {
-  if (index >= 0 && index < 5)
+  if (index >= 0 && index < static_cast<int>(sizeof(Sizes) / sizeof(Sizes[0])))
     value = Sizes[index];
 }

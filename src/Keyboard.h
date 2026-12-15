@@ -24,6 +24,7 @@ class KeyboardSize
 public:
   enum Value
   {
+    Size25 = 25,
     Size37 = 37,
     Size49 = 49,
     Size61 = 61,

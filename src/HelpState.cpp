@@ -117,7 +117,7 @@ static const vector<HelpTopic> &Topics() {
       { "Drills", "Scales, arpeggios, chords, progressions and five finger exercises, in every key. Jazz has blues, bebop and pentatonic "
                   "scales and modes, swung, and rootless voicings over a walking bass: ii V I (also with a tritone sub or altered), "
                   "turnarounds, rhythm changes, and a jazz and a minor blues." },
-      { "Learning", "Songs sorted from first steps to harder ones." },
+      { "Learning", "Songs sorted from first steps to harder ones. Jazz has blues, a rag and a slow blues ballad, of all levels." },
       { "Graded", "Well-known tunes, arranged for each level from first steps to medium. They grow from one hand alone to both hands with chords." },
       { "Holiday, Popular", "Christmas songs, and tunes that were popular long ago, of several levels. Search can find those of one level." },
       { "My Music", "Add music, its first tile, opens a window to choose files. Or drop files or folders onto the game. With MuseScore 4 "

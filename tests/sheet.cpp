@@ -3177,7 +3177,7 @@ static void TestFolders() {
     more.push_back(n);
   const vector<int> all = TileIcons::FolderColors(more);
   CHECK(set<int>(all.begin(), all.end()).size() == more.size() && equal(colors.begin(), colors.end(), all.begin()));
-  CHECK(TileIcons::FolderColors({ "Learning" })[0] == colors[2]);
+  CHECK(TileIcons::FolderColors({ "Learning" })[0] == colors[3]);
   for (int i = 0; i < 40; ++i)
     more.push_back(STRING("Folder " << i));
   for (int c : TileIcons::FolderColors(more))

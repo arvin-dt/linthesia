@@ -954,7 +954,7 @@ static void TestBack(const Midi &a) {
 
   // Not in another song
   ClickBack();
-  PlaySong("Aria");
+  PlaySong("Rondino");
   CHECK(!Current().active);
   ClickBack();
 

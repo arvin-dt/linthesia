@@ -90,12 +90,22 @@ Magnetic_Rag (id 441), Eugenia (id 496).
 
 Piano arrangements by Gil DeBenedetti, from the free piano music of
 [G Major Music Theory](https://www.gmajormusictheory.org). The site says
-"All Rights Reserved", and some pieces are his own compositions.
+"All Rights Reserved", and some pieces are his own compositions. Gil
+DeBenedetti gave written permission, by email (December 2026), to use any or
+all of his work freely.
 
 `Keyboard_Classics` is named as on his site, and most likely his too: Aria
 (Notebook for Anna Magdalena Bach), Minuet in F (Leopold Mozart), Russian
 Folksong (Beethoven) and Sonatina in C (Latour). Their files are made like
 those of Learning, unlike the Mutopia ones.
+
+`Learning/Jazz` gathers his jazz and blues pieces: his own Rock Solid Blues,
+Big Bad Goblin Blues and Caribbean Cruise (from 5_-_Harder), and, added in
+December 2026 from the PDFs on his site, written out by hand and checked
+against them bar by bar:
+- Blue Ditty, his own (First Pieces A). Without its teacher's accompaniment.
+- Careless Love, traditional, his arrangement (Intermediate Level 1).
+- Maple Leaf Rag, Scott Joplin, his arrangement (Level 3C), with its repeat.
 
 ## Moved to My Music
 

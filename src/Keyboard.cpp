@@ -170,7 +170,7 @@ Keyboard Keyboard::GetKeyboardDefaults(KeyboardSize size)
   constexpr int StartingOctaveOn61 = 2;
   constexpr int StartingOctaveOn76 = 1;
   constexpr int StartingOctaveOn88 = 0;
-  constexpr char StartingKeyOn37 = 'F'; // F3-F6
+  constexpr char StartingKeyOn37 = 'C'; // C3-C6, as on most 37-key controllers
   constexpr char StartingKeyOn49 = 'C'; // C2-C6
   constexpr char StartingKeyOn61 = 'C'; // C2-C7
   constexpr char StartingKeyOn76 = 'E'; // E1-G7 
@@ -184,15 +184,16 @@ Keyboard Keyboard::GetKeyboardDefaults(KeyboardSize size)
   constexpr int WhiteKeysOn88 = 52;
 
 
-  constexpr int MinKeyOn37 = 65, MaxKeyOn37 = 101;
-  constexpr int MinKeyOn49 = 48, MaxKeyOn49 =  96;
+  // The notes of the keys drawn, where C4 (middle C) is 60
+  constexpr int MinKeyOn37 = 48, MaxKeyOn37 =  84;
+  constexpr int MinKeyOn49 = 36, MaxKeyOn49 =  84;
   constexpr int MinKeyOn61 = 36, MaxKeyOn61 =  96;
-  constexpr int MinKeyOn76 = 40, MaxKeyOn76 = 115;
+  constexpr int MinKeyOn76 = 28, MaxKeyOn76 = 103;
   constexpr int MinKeyOn88 =  0, MaxKeyOn88 = 120;
   
   // The constants used in the switch below refer to the number
   // of white keys off 'C' that type of piano starts on
-  constexpr int KeyboardOffsetOn37 = 4;
+  constexpr int KeyboardOffsetOn37 = 7;
   constexpr int KeyboardOffsetOn49 = 7;
   constexpr int KeyboardOffsetOn61 = 7;
   constexpr int KeyboardOffsetOn76 = 5;

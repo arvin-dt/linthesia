@@ -27,6 +27,12 @@ namespace TrackStore {
   // Splits the hands as they were the last time, before Load
   void LoadSplit(Midi &midi);
 
+  // Whether holding the piano's lowest key and pressing one of the next white
+  // keys pauses, restarts or closes the song. On, unless it was turned off
+  // for the song, as one that needs those keys together.
+  bool PianoCommands(const Midi &midi);
+  void SetPianoCommands(const Midi &midi, bool on);
+
   bool IsLearning(Track::Mode mode);
   bool IsPlayedByUser(Track::Mode mode);
 

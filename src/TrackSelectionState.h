@@ -80,6 +80,10 @@ private:
   ButtonState m_sheet_button;
   bool m_sheet_shown = false, m_sheet_all = false;
 
+  // Whether the piano's key combinations pause, restart and close this song
+  ButtonState m_combos_button;
+  bool m_combos_on = true;
+
   // How fast the song is played, beside the volume
   ButtonState m_slower, m_speed_box, m_faster;
 

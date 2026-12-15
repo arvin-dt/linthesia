@@ -183,6 +183,36 @@ namespace TrackStore {
     g_key_file_free(file);
   }
 
+  bool PianoCommands(const Midi &midi) {
+    GKeyFile *file = g_key_file_new();
+    ProfileSettings::ReadOwn(file, FileName);
+    const string song_id = Progress::SongId(midi.Notes());
+    GError *error = nullptr;
+    const gboolean on = g_key_file_get_boolean(file, song_id.c_str(), "piano-commands", &error);
+    g_key_file_free(file);
+    if (error) {
+      g_error_free(error);
+      return true;
+    }
+    return on;
+  }
+
+  void SetPianoCommands(const Midi &midi, bool on) {
+    GKeyFile *file = g_key_file_new();
+
+    // A file that can't be read is left alone
+    if (ProfileSettings::ReadOwn(file, FileName)) {
+      const string song_id = Progress::SongId(midi.Notes());
+      if (on)
+        g_key_file_remove_key(file, song_id.c_str(), "piano-commands", nullptr);
+      else
+        g_key_file_set_boolean(file, song_id.c_str(), "piano-commands", FALSE);
+      ProfileSettings::WriteOwn(file, FileName);
+    }
+
+    g_key_file_free(file);
+  }
+
   void Save(const Midi &midi, const vector<Track::Properties> &tracks) {
     GKeyFile *file = g_key_file_new();
 

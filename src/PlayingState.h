@@ -121,6 +121,7 @@ private:
   enum PianoCommand { PianoNone, PianoPause, PianoRestart, PianoClose };
   PianoCommand m_piano_command = PianoNone;
   bool m_lowest_held = false;
+  bool m_piano_commands = true;  // unless turned off for the song
   std::set<int> m_command_keys;  // until they're released
   int lowestKey() const;
 

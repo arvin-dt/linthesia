@@ -38,6 +38,7 @@ const static int ApplyAllHeight = 46;
 const static int TracksRuleY = ApplyAllY + ApplyAllHeight + 10;
 const static int TracksY = TracksRuleY + 12;
 const static int SheetButtonWidth = 150;
+const static int CombosButtonWidth = 150;
 
 // How fast the song is played, as while playing (where it also goes down to 0)
 const static int SpeedArrow = 26, SpeedBoxWidth = 110, SpeedHeight = 28;
@@ -137,6 +138,12 @@ void TrackSelectionState::Init() {
   m_sheet_button = Layout::BottomLeft(1, GetStateHeight());
   m_sheet_button.w = SheetButtonWidth;
   m_sheet_all = SheetTracks::All();
+
+  // After it, where it is when it's shown
+  m_combos_button = m_sheet_button;
+  m_combos_button.x = m_sheet_button.x + SheetButtonWidth + Layout::BottomButtonGap;
+  m_combos_button.w = CombosButtonWidth;
+  m_combos_on = TrackStore::PianoCommands(*m_state.midi);
 
   // Determine how many track tiles we can fit
   // horizontally and vertically. Integer division
@@ -395,6 +402,16 @@ void TrackSelectionState::Update() {
   if (m_sheet_shown && m_sheet_button.hit && SheetTracks::SetAll(!m_sheet_all))
     m_sheet_all = !m_sheet_all;
 
+  if (!m_sheet_shown)
+    m_combos_button.x = m_sheet_button.x;
+  else
+    m_combos_button.x = m_sheet_button.x + SheetButtonWidth + Layout::BottomButtonGap;
+  m_combos_button.Update(MouseInfo(Mouse()));
+  if (m_combos_button.hit) {
+    m_combos_on = !m_combos_on;
+    TrackStore::SetPianoCommands(*m_state.midi, m_combos_on);
+  }
+
   for (int mode = 0; mode < Track::ModeCount; ++mode) {
     if (!m_apply_all[mode].hit)
       continue;
@@ -468,6 +485,10 @@ void TrackSelectionState::Update() {
   if (m_sheet_shown && m_sheet_button.hovering)
     m_tooltip = m_sheet_all ? "Sheet music has all but hidden tracks."
                             : "Sheet music only has the piano.";
+
+  if (m_combos_button.hovering)
+    m_tooltip = m_combos_on ? "Lowest key with the next white keys pauses, restarts or closes. Off for songs that need them."
+                            : "The lowest key and the next ones are only notes, for this song.";
 
   if (m_continue_button.hovering)
     m_tooltip = "Click to begin playing with these settings.";
@@ -721,10 +742,11 @@ void TrackSelectionState::Draw(Renderer &renderer) const {
   Layout::DrawIconButton(renderer, m_back_button, Layout::IconBack, "Back");
   if (m_sheet_shown)
     Layout::DrawTextButton(renderer, m_sheet_button, m_sheet_all ? "Sheet: all tracks" : "Sheet: piano only", m_sheet_all);
+  Layout::DrawTextButton(renderer, m_combos_button, m_combos_on ? "Key combos: on" : "Key combos: off", m_combos_on);
 
   // Write our page count on the screen
   // Centered between the two buttons, and as large as fits there
-  const int text_left = (m_sheet_shown ? m_sheet_button : m_back_button).x + (m_sheet_shown ? m_sheet_button : m_back_button).w + 12;
+  const int text_left = m_combos_button.x + m_combos_button.w + 12;
   const int text_width = m_learn_button.x - 12 - text_left, text_x = text_left + text_width / 2;
   // With one page there's nothing to turn to
   const string page_text = m_page_count <= 1 ? "" : STRING("Page " << (m_current_page+1) << " of " <<

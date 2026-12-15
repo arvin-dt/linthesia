@@ -464,6 +464,8 @@ void PlayingState::Init() {
   if (!m_state.midi)
     throw GameStateError("PlayingState: Init was passed a null MIDI!");
 
+  m_piano_commands = TrackStore::PianoCommands(*m_state.midi);
+
   if (!canPlay()) {
     const vector<Track::Properties> chosen = m_state.track_properties;
     if (TrackStore::MakeAutomatic(m_state.track_properties)) {
@@ -977,6 +979,15 @@ void PlayingState::Play(microseconds_t delta_microseconds) {
         && ev.Type() != MidiEventType_NoteOff)
       play = true;
 
+    // Notes beyond a smaller keyboard can't be played, so they aren't asked
+    // for. Where the track is heard, the computer plays them, so the music
+    // is whole. Silently, they're left out, as the track's notes are.
+    const Track::Mode mode = m_state.track_properties[track_id].mode;
+    if ((mode == Track::ModeYouPlay || mode == Track::ModeLearning) &&
+        (ev.Type() == MidiEventType_NoteOn || ev.Type() == MidiEventType_NoteOff) &&
+        !isNoteInPlayableRange(ev.NoteNumber()))
+      play = true;
+
     // Only the section is heard, not what leads to it or follows it
     if (muted && ev.Type() == MidiEventType_NoteOn && ev.NoteVelocity() > 0)
       continue;
@@ -1076,6 +1087,8 @@ int PlayingState::lowestKey() const {
 }
 
 bool PlayingState::pianoCommand(const MidiEvent &ev) {
+  if (!m_piano_commands)
+    return false;
   if (ev.Type() != MidiEventType_NoteOn && ev.Type() != MidiEventType_NoteOff)
     return false;
 

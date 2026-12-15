@@ -3169,7 +3169,7 @@ static void TestPicker() {
 
 static void TestFolders() {
   // Different ones, that stay the same when others come and go
-  const vector<string> shipped = { "Drills", "Classical", "Learning" };
+  const vector<string> shipped = { "Drills", "Classical", "Keyboard_Classics", "Learning" };
   const vector<int> colors = TileIcons::FolderColors(shipped);
   CHECK(set<int>(colors.begin(), colors.end()).size() == shipped.size() && !count(colors.begin(), colors.end(), TileIcons::NoColor));
   vector<string> more = shipped;

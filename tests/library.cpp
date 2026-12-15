@@ -142,7 +142,15 @@ static void TestGrades() {
 }
 
 static void ClickTile(const string &name, int x) {
-  for (auto &t : Is<SongLibState>()->m_song_tiles) {
+  // On its page, however many songs come before it
+  SongLibState *library = Is<SongLibState>();
+  for (size_t i = 0; i < library->m_song_tiles.size(); ++i)
+    if (library->m_song_tiles[i].GetPath().find(name) != string::npos && !library->m_song_tiles[i].IsVisible()) {
+      library->m_current_page = static_cast<int>(i) / library->m_tiles_per_page;
+      library->UpdateSongTilesPage();
+      break;
+    }
+  for (auto &t : library->m_song_tiles) {
     if (t.IsVisible() && t.GetPath().find(name) != string::npos) {
       Click(t.GetX() + x, t.GetY() + 40);
       return;
@@ -292,7 +300,7 @@ static void TestColors() {
   // A song that was never opened (on the second page, in a small window)
   REQUIRE(Is<SongLibState>());
   state_manager->m_inside_update = true;
-  Is<SongLibState>()->OpenSongScreen(Song("Classical/Russian_Folksong-Beethoven.mid"));
+  Is<SongLibState>()->OpenSongScreen(Song("Keyboard_Classics/Russian_Folksong-Beethoven.mid"));
   state_manager->m_inside_update = false;
   Frame();
   tracks = Is<TrackSelectionState>();
@@ -996,12 +1004,38 @@ static void TestDamaged(const Midi &a, const Tracks &chosen) {
   CHECK(ReadSetting("tracks.ini") == "garbage");
 }
 
+// The songs arranged here (extra/make-songs.py) are as hard as they're meant to be
+static void TestGraded() {
+  using Playability::Grade;
+  ifstream list(Song(TEST_MUSIC "song-levels.txt"));
+  int count = 0, graded = 0;
+  for (string line; getline(list, line);) {
+    const size_t tab = line.find('\t');
+    REQUIRE(tab != string::npos);
+    const string path = line.substr(0, tab);
+    const int level = Grade::FirstSteps + atoi(line.c_str() + tab + 1);
+    const Grade g = Playability::OfFile(Song(path));
+    ++count;
+    graded += path.compare(0, 7, "Graded/") == 0;
+    if (getenv("PRINT_GRADES") || g.level != level)
+      printf("%s is %s (%.2f), meant to be %s\n", path.c_str(), Playability::Name(g.level), g.score,
+             Playability::Name(static_cast<Grade::Level>(level)));
+    // Each hand is told, so none is guessed, but of one hand alone
+    CHECK(g.level == level && (level == Grade::FirstSteps || !g.guessed));
+    // In Graded, in the folder of its level
+    if (path.compare(0, 7, "Graded/") == 0)
+      CHECK(path[7] - '0' == level - Grade::FirstSteps);
+  }
+  CHECK(graded >= 16 && count > graded);
+}
+
 int main(int argc, char **argv) {
   StartGame(argc, argv);
   const Midi a = Midi::ReadFromFile(Song(Clementi));
   const Midi b = Midi::ReadFromFile(Song(Sonatina));
 
   TestPlayability();
+  TestGraded();
   const Tracks chosen = TestTrackStore(a, b);
   Start(new SongLibState(NewState()));
   TestPlay(chosen);

@@ -118,6 +118,8 @@ static const vector<HelpTopic> &Topics() {
                   "scales and modes, swung, and rootless voicings over a walking bass: ii V I (also with a tritone sub or altered), "
                   "turnarounds, rhythm changes, and a jazz and a minor blues." },
       { "Learning", "Songs sorted from first steps to harder ones." },
+      { "Graded", "Well-known tunes, arranged for each level from first steps to medium. They grow from one hand alone to both hands with chords." },
+      { "Holiday, Popular", "Christmas songs, and tunes that were popular long ago, of several levels. Search can find those of one level." },
       { "My Music", "Add music, its first tile, opens a window to choose files. Or drop files or folders onto the game. With MuseScore 4 "
                    "also scores: MusicXML (musicxml, mxl, xml) and its own (mscz, mscx). They become songs, with a track for each staff. And photos of sheet music: see Photos. "
                    "Record audio and Add from a link make recordings, which become songs: see Audio." },

@@ -21,7 +21,9 @@
 #include <cstdio>
 #include <dirent.h>
 #include <mutex>
+#ifdef __linux__
 #include <sys/prctl.h>
+#endif
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <thread>
@@ -75,6 +77,10 @@ namespace AudioCapture {
       { "parecord", { "--raw", "--format=s16le", "--rate=44100", "--channels=2" } },
       { "ffmpeg", { "-nostdin", "-loglevel", "error", "-f", "pulse", "-i", "default", "-ac", "2", "-ar", "44100", "-f", "s16le", "-" } },
       { "arecord", { "-q", "-f", "cd", "-t", "raw" } },
+#ifdef __APPLE__
+      // The first microphone
+      { "ffmpeg", { "-nostdin", "-loglevel", "error", "-f", "avfoundation", "-i", ":0", "-ac", "2", "-ar", "44100", "-f", "s16le", "-" } },
+#endif
     };
   }
 
@@ -119,7 +125,9 @@ namespace AudioCapture {
 
   // It ends with the game
   static void EndsWithParent(gpointer) {
+#ifdef __linux__
     prctl(PR_SET_PDEATHSIG, SIGINT);
+#endif
   }
 
   // How loud a window must be to be more than the quiet of the room, or of a pause in the song.

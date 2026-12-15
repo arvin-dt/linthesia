@@ -8,6 +8,7 @@
 
 #include "UserSettings.h"
 #include "StringUtil.h"
+#include <glib.h>
 #include <giomm/init.h>
 #include <giomm/settings.h>
 
@@ -21,6 +22,11 @@ namespace UserSetting {
   void Initialize() {
     if (g_initialized) 
       return;
+
+#if defined(__APPLE__) && defined(SCHEMADIR)
+    // Where make install put the schema, which glib doesn't look in there
+    g_setenv("GSETTINGS_SCHEMA_DIR", SCHEMADIR, FALSE);
+#endif
 
     // Registers the wrapper types, which settings need
     Gio::init();

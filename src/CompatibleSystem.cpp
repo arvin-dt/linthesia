@@ -82,6 +82,7 @@ namespace Compatible {
   static double ui_scale = 1.0;
   static double ui_scale_override = 0.0;
   static double largest_ui_scale = 1.0;
+  static double pixel_scale = 1.0;
 
   void SetRequestedUIScale(double scale) {
     requested_ui_scale = scale;
@@ -163,6 +164,15 @@ namespace Compatible {
     fit = max(1.0, floor(fit * 4.0) / 4.0);
     largest_ui_scale = fit;
     ui_scale = min(GetRequestedUIScale(), fit);
+
+    // The window in points, what's drawn in pixels (more of them on Retina)
+    int drawable_w = w;
+    SDL_GL_GetDrawableSize(sdl_window, &drawable_w, nullptr);
+    pixel_scale = ui_scale * (w > 0 && drawable_w > 0 ? static_cast<double>(drawable_w) / w : 1.0);
+  }
+
+  double GetPixelScale() {
+    return pixel_scale;
   }
 
 

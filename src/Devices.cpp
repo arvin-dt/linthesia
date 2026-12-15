@@ -165,6 +165,8 @@ static string ChoiceText(const MidiCommDescriptionList &list, size_t i, bool out
   if (Starts(name, "Midi Through"))
     return output ? "Midi Through passes the notes on to other programs. It makes no sound itself."
                   : "Midi Through: notes other programs send. It isn't a piano, so songs are played for you.";
+  if (name == "Built-in synth")
+    return "Built-in synth: piano and other instruments made by macOS, on this computer's speakers.";
   if (Starts(name, "FluidSynth"))
     return "FluidSynth: piano sound made by this computer.";
   if (Starts(name, "TiMidity") || Starts(name, "Timidity"))

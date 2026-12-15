@@ -2,6 +2,8 @@
 // through the real ALSA sequencer, with a client of its own.
 
 #include "harness.h"
+
+#include <alsa/asoundlib.h>
 #include <atomic>
 #include <chrono>
 #include <mutex>

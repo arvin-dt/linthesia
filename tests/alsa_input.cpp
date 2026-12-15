@@ -2,6 +2,8 @@
 
 #include "harness.h"
 
+#include <alsa/asoundlib.h>
+
 static FreePlayState *s_free;
 
 static void Wait(unsigned long ms) {

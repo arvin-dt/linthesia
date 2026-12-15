@@ -56,6 +56,11 @@ namespace Compatible {
   double GetUIScale();
   void UpdateUIScale();
 
+  // Pixels drawn per logical unit: GetUIScale() times the screen's own scale,
+  // which is 2 on a Retina Mac, where the window is measured in points. Text
+  // is rasterized at this size, so it's sharp. Elsewhere it's GetUIScale().
+  double GetPixelScale();
+
   void HideMouseCursor();
   void ShowMouseCursor();
    

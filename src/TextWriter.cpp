@@ -92,7 +92,7 @@ TextWriter::TextWriter(int in_x, int in_y, Renderer &in_renderer,
     fontname = "FreeSans.ttf";
 
   // Rasterize at the on-screen size, so scaled text stays sharp
-  const int pixel_size = static_cast<int>(lround(in_size * Compatible::GetUIScale()));
+  const int pixel_size = static_cast<int>(lround(in_size * Compatible::GetPixelScale()));
   font = get_font(max(1, pixel_size), fontname);
 }
 
@@ -126,7 +126,7 @@ int TextWriter::Width(const string &text, int size) {
     fontname = "FreeSans.ttf";
 
   // Measured like it's drawn
-  const double scale = Compatible::GetUIScale();
+  const double scale = Compatible::GetPixelScale();
   int w = 0;
   SizeText(get_font(max(1, static_cast<int>(lround(size * scale))), fontname), text, &w, nullptr);
   return static_cast<int>(ceil(w / scale));
@@ -171,8 +171,8 @@ void Text::DrawText(TextWriter& tw, SDL_Color color, int draw_x, int draw_y) con
 
   glPushMatrix();
 
-  // The surface is in window pixels, but we draw in logical units
-  const double scale = Compatible::GetUIScale();
+  // The surface is in pixels, but we draw in logical units
+  const double scale = Compatible::GetPixelScale();
   const float w = static_cast<float>(sFont->w / scale);
   const float h = static_cast<float>(sFont->h / scale);
 
@@ -218,7 +218,7 @@ void Text::calculate_position_and_advance_cursor(TextWriter &tw, int *out_x, int
     throw LinthesiaSDLTTFError("measuring text returned an error");
   }
 
-  w = static_cast<int>(ceil(w / Compatible::GetUIScale()));
+  w = static_cast<int>(ceil(w / Compatible::GetPixelScale()));
 
   if (tw.centered) {
     *out_x = tw.x - w / 2;

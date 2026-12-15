@@ -236,7 +236,12 @@ namespace MyMusic {
 
   string Score::Readable() const {
     // Wherever it is now, through this process
+#ifdef __APPLE__
+    char path[PATH_MAX];
+    return open && fcntl(*open, F_GETPATH, path) != -1 ? string(path) : source;
+#else
     return open ? STRING("/proc/" << getpid() << "/fd/" << *open) : source;
+#endif
   }
 
   static shared_ptr<int> KeepOpen(const string &path) {

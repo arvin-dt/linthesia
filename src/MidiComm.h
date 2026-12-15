@@ -12,10 +12,10 @@
 #include <string>
 #include <vector>
 #include <queue>
-#include <alsa/asoundlib.h>
 
 #include "libmidi/MidiEvent.h"
 
+// ALSA's client and port, or on macOS CoreMIDI's unique ID and 0
 struct MidiCommDescription {
 
   unsigned int id;

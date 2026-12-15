@@ -15,6 +15,18 @@ To compile, you need a basic c++ toolchain, and satisfy all dependences which ar
     $ ninja -C build
     $ ninja -C build install #probably with sudo
 
+### macOS
+
+With [Homebrew](https://brew.sh) and Xcode's command line tools (`xcode-select --install`):
+
+    $ make prereqs   # brew install of what's needed
+    $ make install   # into Homebrew's folder, without sudo
+    $ make app       # and Linthesia in /Applications, for Launchpad, Spotlight and the Dock
+
+MIDI goes through CoreMIDI. The sound is the *Built-in synth* (macOS's own General MIDI instruments), unless another output is chosen, so FluidSynth and `make service` aren't needed, and are only for Linux.
+
+Not done yet for macOS: the optional programs (sheet music, photos, recordings of a piano, links and the file chooser) are installed with snap and apt-get, so `make sheet-music`, `photos`, `audio`, `extras` and `links` are only for Linux. `make help` marks every target that is.
+
 ## Test
 
     $ make test       # the game itself, without MIDI or a screen

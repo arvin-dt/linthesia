@@ -21,7 +21,7 @@ export GSETTINGS_BACKEND=memory GSETTINGS_SCHEMA_DIR="$dir/schema"
 export SDL_VIDEODRIVER=offscreen
 # A test that needs one brings its own
 export LINTHESIA_MUSESCORE= LINTHESIA_HOMR= LINTHESIA_AUDIO= LINTHESIA_PICKER= LINTHESIA_SOURCE=
-[ "$alsa" = alsa ] || export ALSA_CONFIG_PATH=/dev/null
+[ "$alsa" = alsa ] || export ALSA_CONFIG_PATH=/dev/null LINTHESIA_NO_MIDI=1
 
 status=0
 "$@" || status=$?

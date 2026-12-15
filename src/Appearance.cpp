@@ -276,6 +276,11 @@ namespace Appearance {
     seen.insert(BundledFont.name);
     ScanFonts("/usr/share/fonts", seen, fonts, 0);
     ScanFonts("/usr/local/share/fonts", seen, fonts, 0);
+#ifdef __APPLE__
+    ScanFonts("/System/Library/Fonts", seen, fonts, 0);
+    ScanFonts("/Library/Fonts", seen, fonts, 0);
+    ScanFonts(Glib::build_filename(Glib::get_home_dir(), "Library", "Fonts"), seen, fonts, 0);
+#endif
     ScanFonts(Glib::build_filename(Glib::get_user_data_dir(), "fonts"), seen, fonts, 0);
 
     sort(fonts.begin(), fonts.end(),

@@ -27,7 +27,13 @@ game = static_library('game-for-tests', game_sources, config,
 # Tests look inside of the game. Not all of them use all of the harness.
 test_flags = test_args + ['-fno-access-control', '-Wno-unused-function', '-Wno-unused-variable']
 
-foreach name : ['tape', 'versions', 'sections', 'library', 'freeplay', 'split', 'streak', 'help', 'sheet', 'alsa_metronome', 'alsa_input']
+# The ALSA ones only where there's ALSA
+names = ['tape', 'versions', 'sections', 'library', 'freeplay', 'split', 'streak', 'help', 'sheet']
+if host_machine.system() == 'linux'
+  names += ['alsa_metronome', 'alsa_input']
+endif
+
+foreach name : names
   program = executable('test-' + name, name + '.cpp', config,
                        cpp_args: test_flags,
                        dependencies: dependencies,

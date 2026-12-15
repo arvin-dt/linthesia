@@ -43,6 +43,9 @@
 
 #include <iostream>
 #include <libgen.h>
+#ifdef __APPLE__
+#include <mach-o/dyld.h>
+#endif
 
 #include <SDL_image.h>
 
@@ -138,6 +141,12 @@ protected:
     int h;
     SDL_GetWindowSize(m_sdl_window, nullptr, &h);
     return h;
+  }
+
+  // In pixels, which on a Retina Mac are more than the window's points
+  void get_drawable_size(int *w, int *h) const
+  {
+    SDL_GL_GetDrawableSize(m_sdl_window, w, h);
   }
 
 
@@ -510,7 +519,9 @@ void DrawingArea::on_configure_event() {
   const int logical_width = static_cast<int>(get_width() / scale);
   const int logical_height = static_cast<int>(get_height() / scale);
 
-  glViewport(0, 0, get_width(), get_height());
+  int drawable_w, drawable_h;
+  get_drawable_size(&drawable_w, &drawable_h);
+  glViewport(0, 0, drawable_w, drawable_h);
   glMatrixMode(GL_PROJECTION);
   glLoadIdentity();
   glOrtho(0, logical_width, 0, logical_height, -1, 1);
@@ -575,11 +586,19 @@ bool cmdOptionExists(char** begin, char** end, const std::string & option)
 }
 
 std::string getExePath()
-// https://stackoverflow.com/questions/23943239/how-to-get-path-to-current-exe-file-on-linux
 {
-  char result[ PATH_MAX ];
-  ssize_t count = readlink( "/proc/self/exe", result, PATH_MAX );
-  return std::string( dirname(result), (count > 0) ? count : 0 );
+  char result[PATH_MAX] = "";
+#ifdef __APPLE__
+  uint32_t size = sizeof(result);
+  if (_NSGetExecutablePath(result, &size) != 0)
+    return ".";
+#else
+  const ssize_t count = readlink("/proc/self/exe", result, sizeof(result) - 1);
+  if (count <= 0)
+    return ".";
+  result[count] = 0;
+#endif
+  return dirname(result);
 }
 
 void print_version() {
@@ -596,7 +615,11 @@ void show_help() {
      << "\t" << "--max-key" << " " << _("to define max key") << endl
      << "\t" << "--lib-path" << " " << _("to define directory for music library") << endl
      << "\t" << "--reset-lib-path" << " " << _("reset directory for music library to " MUSICDIR) << endl
+#ifdef __APPLE__
+     << "\t" << "--scale" << " " << _("to set the interface and text scale, from 1 to 4 (default 1), unless a size was chosen in the font picker") << endl
+#else
      << "\t" << "--scale" << " " << _("to set the interface and text scale, from 1 to 4 (default 2), unless a size was chosen in the font picker") << endl
+#endif
      << "\t" << "-h, --help" << " " << _("show this help") << endl
      << "\t" << "-v, --version" << " " << _("show linthesia version") << endl
      << endl;
@@ -751,7 +774,12 @@ int main(int argc, char *argv[]) {
 
     Progress::Open(UserSetting::Get(SQLITE_DB_KEY, ""));
 
+#ifdef __APPLE__
+    // macOS already enlarges everything on a Retina screen
+    double scale = 1.0;
+#else
     double scale = 2.0;
+#endif
     if (cmdOptionExists(argv, argv+argc, "--scale")) {
       const char *scale_opt = getCmdOption(argv, argv+argc, "--scale");
       istringstream iss(scale_opt ? scale_opt : "");
@@ -788,6 +816,11 @@ int main(int argc, char *argv[]) {
 
     // For when full screen is left
     flags |= SDL_WINDOW_RESIZABLE;
+
+#ifdef __APPLE__
+    // Every pixel of a Retina screen, so text is sharp
+    flags |= SDL_WINDOW_ALLOW_HIGHDPI;
+#endif
 
     sdl_window = SDL_CreateWindow(
         friendly_app_name.c_str(),         // window title

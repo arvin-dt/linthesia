@@ -5,8 +5,20 @@ conf_data.set_quoted('PACKAGE_VERSION', meson.project_version())
 config = configure_file(output : 'config.h',
                         configuration : conf_data)
 
-dependencies = [
-  dependency('alsa'),
+# MIDI: ALSA's sequencer on Linux, CoreMIDI (and its synth) on macOS
+if host_machine.system() == 'darwin'
+  platform_dependencies = [
+    dependency('appleframeworks', modules: ['CoreMIDI', 'AudioToolbox', 'CoreFoundation']),
+    # gettext isn't in the C library, as it is with glibc
+    meson.get_compiler('cpp').find_library('intl'),
+  ]
+  midi_source = files('MidiCommMac.cpp')
+else
+  platform_dependencies = [dependency('alsa')]
+  midi_source = files('MidiComm.cpp')
+endif
+
+dependencies = platform_dependencies + [
   dependency('gl'),
   dependency('giomm-2.4'),
   dependency('sqlite3'),
@@ -75,7 +87,6 @@ game_sources = files(
   'TrackSelectionState.cpp',
   'GameState.cpp',
   'Keyboard.cpp',
-  'MidiComm.cpp',
   'Renderer.cpp',
   'Fireworks.cpp',
   'FrameAverage.cpp',
@@ -84,7 +95,7 @@ game_sources = files(
   'SongLibState.cpp',
   'DpmsThread.cpp',
   'FileSelector.cpp',
-)
+) + midi_source
 
 executable('linthesia',
            config,
@@ -92,4 +103,6 @@ executable('linthesia',
            'main.cpp',
            dependencies : dependencies,
            link_with: libmidi,
+           # Where libmidi is installed, which macOS doesn't look in by itself
+           install_rpath: host_machine.system() == 'darwin' ? prefix / get_option('libdir') : '',
            install : true)

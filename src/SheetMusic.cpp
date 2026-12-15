@@ -15,7 +15,9 @@
 #include <cstdlib>
 #include <mutex>
 #include <poll.h>
+#ifdef __linux__
 #include <sys/prctl.h>
+#endif
 #include <sys/wait.h>
 #include <thread>
 #include <unistd.h>
@@ -45,7 +47,9 @@ namespace SheetMusic {
   // It ends with the thread that waits for it, and so with the game
   static void OwnGroup(gpointer) {
     setpgid(0, 0);
+#ifdef __linux__
     prctl(PR_SET_PDEATHSIG, SIGKILL);
+#endif
   }
 
   bool Run(const vector<string> &command, int timeout, string *output, const function<bool()> &go_on) {
@@ -297,7 +301,11 @@ namespace SheetMusic {
 
   // Not waited for: it may go on for as long as the file is shown
   bool Open(const string &path) {
+#ifdef __APPLE__
+    string program = "open", file = path;
+#else
     string program = "xdg-open", file = path;
+#endif
     gchar *args[] = { &program[0], &file[0], 0 };
     const GSpawnFlags flags = static_cast<GSpawnFlags>(G_SPAWN_SEARCH_PATH | G_SPAWN_STDOUT_TO_DEV_NULL |
                                                        G_SPAWN_STDERR_TO_DEV_NULL);

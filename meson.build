@@ -27,6 +27,11 @@ common_flags += [
   '-DGRAPHDIR="@0@"'.format(prefix / graphdir)
 ]
 
+# Where the settings' schema is installed, for a glib that doesn't look there
+common_flags += [
+  '-DSCHEMADIR="@0@"'.format(prefix / datadir / 'glib-2.0' / 'schemas')
+]
+
 # The version of homr that's known to work, and where make can install it
 common_flags += [
   '-DHOMR_COMMIT="@0@"'.format(import('fs').read('extra/homr.version').strip()),
@@ -49,5 +54,6 @@ subdir('tests')
 
 import('gnome').post_install(
   glib_compile_schemas: true,
-  gtk_update_icon_cache: true,
+  # There's no icon theme on macOS, nor its tool without GTK
+  gtk_update_icon_cache: host_machine.system() != 'darwin',
 )

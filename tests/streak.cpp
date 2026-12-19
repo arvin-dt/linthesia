@@ -209,6 +209,7 @@ static void TestPlaying() {
   // As much as can be shown at once, in a narrow place
   s_play->m_state.stats.left_score = 1234567;
   s_play->m_state.stats.score = 3456789;
+  s_play->m_state.stats.longest_streak = 1048;
   s_play->m_should_retry = true;
   s_play->m_state.song_title = "A very long name of a song that can't possibly fit into the top of a small screen";
   Screenshot("streak-wide");

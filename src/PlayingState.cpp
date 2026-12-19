@@ -1747,12 +1747,28 @@ void PlayingState::drawScore(Renderer &renderer) const {
   }
 }
 
-// With the saves banked, to forgive a slip
-string PlayingState::streakText() const {
+// A flame, the count, and a shield for each save banked to forgive a slip.
+// Boxed over the sheet, like its messages.
+void PlayingState::drawStreakCount(Renderer &renderer, int center_x, int y, int size, bool boxed) const {
+  const string text = STRING(m_streak.Count() << " in a row");
   const int saves = m_streak.Saves();
-  if (saves == 0)
-    return STRING(m_streak.Count() << " in a row");
-  return STRING(m_streak.Count() << " in a row  (" << saves << (saves == 1 ? " save)" : " saves)"));
+  const int icon = size, gap = size / 3, shield = size * 4 / 5;
+  const int width = icon + gap + TextWriter::Width(text, size) + (saves ? gap + saves * (shield + 3) : 0);
+  int x = center_x - width / 2;
+
+  renderer.ForceTexture(0);
+  if (boxed) {
+    renderer.SetColor(0, 0, 0, 0xE0);
+    renderer.DrawQuad(x - Layout::LabelPadding, y - 4, width + 2 * Layout::LabelPadding, 26);
+  }
+
+  StatIcons::Draw(renderer, StatIcons::Streak, x, y + size / 10, icon);
+  x += icon + gap;
+  TextWriter count(x, y, renderer, false, size);
+  count.keep_colors() << Text(text, White);
+  x += TextWriter::Width(text, size) + gap;
+  for (int i = 0; i < saves; ++i, x += shield + 3)
+    StatIcons::Draw(renderer, StatIcons::Save, x, y + size / 10 + (icon - shield) / 2, shield);
 }
 
 void PlayingState::drawStreak(Renderer &renderer) const {
@@ -1762,16 +1778,16 @@ void PlayingState::drawStreak(Renderer &renderer) const {
 
   // There's only music where they would be
   if (isSheetFull()) {
-    if (m_praise_left > 0 || m_streak.Count() >= ShownFrom)
-      drawMessage(renderer, m_praise_left > 0 ? m_praise : streakText(),
-                  sheetBottom() - MessageHeight + 2);
+    if (m_praise_left > 0)
+      drawMessage(renderer, m_praise, sheetBottom() - MessageHeight + 2);
+    else if (m_streak.Count() >= ShownFrom)
+      drawStreakCount(renderer, GetStateWidth() / 2, sheetBottom() - MessageHeight + 6, 14, true);
     return;
   }
 
   if (m_streak.Count() >= ShownFrom) {
     const int size = 18 + min(12, m_streak.Count() / 8);
-    TextWriter count(GetStateWidth() / 2, m_notes_top + (m_notes_top ? 70 : 150) - size / 2, renderer, true, size);
-    count.keep_colors() << streakText();
+    drawStreakCount(renderer, GetStateWidth() / 2, m_notes_top + (m_notes_top ? 70 : 150) - size / 2, size, false);
   }
 
   if (m_praise_left > 0) {

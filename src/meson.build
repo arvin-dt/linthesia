@@ -38,6 +38,7 @@ game_sources = files(
   'MenuLayout.cpp',
   'CompatibleSystem.cpp',
   'Streak.cpp',
+  'StatIcons.cpp',
   'SystemTheme.cpp',
   'TileIcons.cpp',
   'HomeButton.cpp',

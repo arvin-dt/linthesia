@@ -21,6 +21,7 @@
 #include "FullscreenButton.h"
 #include "VolumeSlider.h"
 #include "Streak.h"
+#include "StatIcons.h"
 #include "Fireworks.h"
 #include "SheetView.h"
 #include "KeyboardDisplay.h"
@@ -326,7 +327,7 @@ private:
   microseconds_t m_praise_left = 0;
   void countStreak(microseconds_t note_start);
   void slip();
-  std::string streakText() const;
+  void drawStreakCount(Renderer &renderer, int center_x, int y, int size, bool boxed) const;
   ButtonState m_pause, m_backward, m_forward, m_slower, m_speed_box, m_faster, m_zoom_out, m_zoom_box, m_zoom_in,
               m_octave_down, m_octave_box, m_octave_up, m_quieter, m_louder, m_volume_box;
   int m_current_combo;

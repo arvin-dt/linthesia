@@ -12,6 +12,7 @@
 #include "PlayingState.h"
 #include "Renderer.h"
 #include "Textures.h"
+#include "StatIcons.h"
 
 #include <iomanip>
 
@@ -67,6 +68,14 @@ void StatsState::Update() {
 
   if (m_continue_button.hovering)
     m_tooltip = "Try this song again with the same settings.";
+}
+
+// With commas between the thousands: 1,234,567
+static string Grouped(long long n) {
+  string digits = STRING((n < 0 ? -n : n));
+  for (int i = static_cast<int>(digits.size()) - 3; i > 0; i -= 3)
+    digits.insert(i, ",");
+  return (n < 0 ? "-" : "") + digits;
 }
 
 void StatsState::Draw(Renderer &renderer) const {
@@ -126,36 +135,51 @@ void StatsState::Draw(Renderer &renderer) const {
 
   string timing = "-", timing_error = "-";
   if (a.notes_hit > 0) {
-    timing = STRING(a.on_time << " on time, " << a.early << " early, " << a.late << " late");
-    timing_error = STRING(a.timing_error_us / a.notes_hit / 1000 << " ms");
+    timing = Grouped(a.on_time) + " on time, " + Grouped(a.early) + " early, " + Grouped(a.late) + " late";
+    timing_error = Grouped(a.timing_error_us / a.notes_hit / 1000) + " ms";
   }
 
-  string wrong = STRING(a.wrong_presses);
+  string wrong = Grouped(a.wrong_presses);
   if (a.replay_wrong > 0)
-    wrong += STRING("  (+ " << a.replay_wrong << " in repeats)");
+    wrong += "  (+ " + Grouped(a.replay_wrong) + " in repeats)";
 
   string saved = "Saved";
   if (!s.saved)
     saved = (s.total_notes_user_pressed == 0) ? "Not saved (no keys pressed)" : "Not saved (no database)";
 
-  vector<pair<string, string> > rows;
-  string score = STRING(s.Points());
+  const long long waited = (a.wait_us + 50000) / 100000;  // in tenths of a second
+
+  // Each with its picture. Some values have more after one of their own.
+  struct Row {
+    Row(StatIcons::Icon icon, const string &label, const string &value)
+      : icon(icon), label(label), value(value), more_icon(StatIcons::Save) { }
+    StatIcons::Icon icon;
+    string label, value;
+    StatIcons::Icon more_icon;
+    string more;
+  };
+  vector<Row> rows;
+  string score = Grouped(s.Points());
   if (a.hand == "both")
-    score += STRING("  (left " << s.LeftPoints() << ", right " << s.RightPoints() << ")");
-  rows.push_back(make_pair("Score", score));
-  rows.push_back(make_pair("Average speed", STRING(average_speed << " %")));
-  rows.push_back(make_pair("Good notes", STRING(a.notes_correct << " / " << s.notes_user_could_have_played <<
-                                               "  (" << static_cast<int>(hit_percent) << " %)")));
-  rows.push_back(make_pair("Wrong notes", wrong));
-  rows.push_back(make_pair("Longest combo", STRING(s.longest_combo)));
-  string streak = STRING(s.best_streak);
-  if (s.longest_streak > s.best_streak)
-    streak += STRING("  (" << s.longest_streak << " with slips saved)");
-  rows.push_back(make_pair("Best streak", streak));
-  rows.push_back(make_pair("Timing", timing));
-  rows.push_back(make_pair("Average timing error", timing_error));
-  rows.push_back(make_pair("Waited for you", STRING(fixed << setprecision(1) << a.wait_us / 1000000.0 << " s")));
-  rows.push_back(make_pair("Progress", saved));
+    score += "  (left " + Grouped(s.LeftPoints()) + ", right " + Grouped(s.RightPoints()) + ")";
+  rows.push_back({ StatIcons::Score, "Score", score });
+  rows.push_back({ StatIcons::Speed, "Average speed", Grouped(average_speed) + " %" });
+  rows.push_back({ StatIcons::Good, "Good notes", Grouped(a.notes_correct) + " / " + Grouped(s.notes_user_could_have_played) +
+                                             "  (" + Grouped(static_cast<int>(hit_percent)) + " %)" });
+  rows.push_back({ StatIcons::Wrong, "Wrong notes", wrong });
+  rows.push_back({ StatIcons::Combo, "Longest combo", Grouped(s.longest_combo) });
+
+  // Only a clean one is the best, the one with slips forgiven is apart
+  Row streak = { StatIcons::Streak, "Best streak", Grouped(s.best_streak) };
+  if (s.longest_streak > s.best_streak) {
+    streak.more_icon = StatIcons::Save;
+    streak.more = Grouped(s.longest_streak) + " with slips saved";
+  }
+  rows.push_back(streak);
+  rows.push_back({ StatIcons::Timing, "Timing", timing });
+  rows.push_back({ StatIcons::TimingError, "Average timing error", timing_error });
+  rows.push_back({ StatIcons::Waited, "Waited for you", Grouped(waited / 10) + STRING("." << waited % 10 << " s") });
+  rows.push_back({ StatIcons::Progress, "Progress", saved });
 
   // One table, between the two rules whatever the window size. The
   // grade is the first row, twice as tall as the others.
@@ -170,6 +194,11 @@ void StatsState::Draw(Renderer &renderer) const {
   const int value_x = GetStateWidth() / 2;
   int y = top + (available - row_height * (row_count + 2)) / 2;
 
+  // Beside the labels, about as tall as their letters
+  const int icon_size = font_size;
+  const int icon_x = label_x - icon_size - 12;
+
+  StatIcons::Draw(renderer, StatIcons::Grade, icon_x, y + row_height - font_size * 2 / 3, icon_size);
   TextWriter grade_label(label_x, y + row_height - font_size * 2 / 3, renderer, false, font_size);
   grade_label << Text("Grade", Gray);
   TextWriter grade_text(value_x, y + row_height - grade_size * 2 / 3, renderer, false, grade_size);
@@ -177,10 +206,18 @@ void StatsState::Draw(Renderer &renderer) const {
   y += row_height * 2;
 
   for (int i = 0; i < row_count; ++i) {
+    const Row &row = rows[i];
+    StatIcons::Draw(renderer, row.icon, icon_x, y + 2, icon_size);
     TextWriter label(label_x, y, renderer, false, font_size);
-    label << Text(rows[i].first, Gray);
+    label << Text(row.label, Gray);
     TextWriter value(value_x, y, renderer, false, font_size);
-    value << rows[i].second;
+    value << row.value;
+    if (!row.more.empty()) {
+      const int more_x = value_x + TextWriter::Width(row.value, font_size) + 16;
+      StatIcons::Draw(renderer, row.more_icon, more_x, y + 2, icon_size);
+      TextWriter more(more_x + icon_size + 6, y, renderer, false, font_size);
+      more << Text(row.more, Gray);
+    }
     y += row_height;
   }
 

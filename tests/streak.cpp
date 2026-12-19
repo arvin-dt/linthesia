@@ -48,8 +48,66 @@ static void TestRewards() {
   loop.NewPass();
   CHECK(loop.Hit(0) == 0 && loop.Count() == 2);
 
-  for (int level = 0; level < 20; ++level)
+  for (int level = 0; level < 20; ++level) {
     CHECK(!Streak::Praise(level).empty());
+    CHECK(Streak::SavedPraise(level) != "Unstoppable!" && Streak::SavedPraise(level) != "Brilliant!");
+  }
+}
+
+// Saves banked at 20, 50, 100, 200..., each forgiving a slip
+static void TestSaves() {
+  Streak s;
+  vector<int> banked;
+  for (int i = 1; i <= 420; ++i) {
+    s.Hit(i * 100000LL);
+    if (s.JustSaved())
+      banked.push_back(i);
+  }
+  CHECK(banked == vector<int>({ 20, 50, 100 }));  // at most 3
+  CHECK(s.Saves() == Streak::MaxSaves);
+
+  // A slip, and all that goes wrong before the next right note, is one
+  s.Break();
+  s.Break();
+  s.Break();
+  CHECK(s.Count() == 420 && s.Saves() == 2 && s.Slips() == 1 && s.Clean() == 0);
+  CHECK(s.Best() == 420 && s.Longest() == 420);
+
+  // It goes on, but isn't the best: that's only clean
+  for (int i = 421; i <= 460; ++i)
+    s.Hit(i * 100000LL);
+  CHECK(s.Count() == 460 && s.Clean() == 40 && s.Best() == 420 && s.Longest() == 460);
+  CHECK(!s.IsRecord() && s.IsSavedRecord());
+  CHECK(s.Saves() == 2);
+
+  // Banked again where it got to
+  for (int i = 461; i <= 520; ++i)
+    s.Hit(i * 100000LL);
+  CHECK(s.Saves() == 3);
+
+  // Out of saves, it's over
+  for (int i = 0; i < 3; ++i) {
+    s.Break();
+    s.Hit((600 + i) * 100000LL);
+  }
+  CHECK(s.Saves() == 0 && s.Slips() == 4 && s.Count() == 523);
+  s.Break();
+  CHECK(s.Count() == 0 && s.Slips() == 0 && s.Best() == 420 && s.Longest() == 523);
+
+  // From the start, the next is at 20 again
+  s.NewPass();
+  for (int i = 1; i <= 20; ++i)
+    s.Hit(i * 100000LL);
+  CHECK(s.JustSaved() && s.Saves() == 1);
+
+  // Seeking ends the run, saves too
+  s.Reset();
+  CHECK(s.Count() == 0 && s.Saves() == 0);
+
+  // No save on a run that isn't
+  Streak none;
+  none.Break();
+  CHECK(none.Count() == 0 && none.Saves() == 0);
 }
 
 static void TestFireworks() {
@@ -114,7 +172,16 @@ static void TestPlaying() {
   CHECK(fabs(stats.left_score + stats.right_score - stats.score) < 0.01);
   CHECK(stats.LeftPoints() + stats.RightPoints() == stats.Points());
 
-  // A wrong key, and the sparks when it comes back
+  // A wrong key, forgiven by the save banked at 20
+  CHECK(s_play->m_streak.Saves() == 1);
+  s_play->m_required_notes.clear();
+  Play({ 21 });
+  CHECK(s_play->m_streak.Count() == 45 && s_play->m_streak.Saves() == 0);
+  CHECK(s_play->m_praise == "Slip saved" && s_play->m_praise_left > 0);
+  PlayUntil(48);
+  CHECK(stats.best_streak == 45 && stats.longest_streak == 48);
+
+  // Another, and the sparks when it comes back
   s_play->m_required_notes.clear();
   Play({ 21 });
   CHECK(s_play->m_streak.Count() == 0 && stats.best_streak == 45);
@@ -575,6 +642,7 @@ static void TestLearnAhead() {
 int main(int argc, char **argv) {
   StartGame(argc, argv);
   TestRewards();
+  TestSaves();
   TestFireworks();
   TestPlaying();
   TestModes();

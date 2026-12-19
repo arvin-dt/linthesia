@@ -367,12 +367,40 @@ void PlayingState::countStreak(microseconds_t note_start) {
 
   const int level = m_streak.Hit(note_start);
   m_state.stats.best_streak = max(m_state.stats.best_streak, m_streak.Best());
+  m_state.stats.longest_streak = max(m_state.stats.longest_streak, m_streak.Longest());
+  if (m_streak.JustSaved()) {
+    m_fireworks.Launch(max(1, level), true, GetStateWidth(), CalcKeyboardHeight());
+    m_praise = STRING(m_streak.Count() << " in a row! Earned a save");
+    m_praise_left = PraiseTime;
+    return;
+  }
   if (level == 0)
     return;
 
-  m_fireworks.Launch(level, m_streak.IsRecord(), GetStateWidth(), CalcKeyboardHeight());
-  m_praise = m_streak.IsRecord() ? Streak::Praise(level) : "Back on track!";
+  // Only a clean run gets the most
+  if (m_streak.IsRecord()) {
+    m_fireworks.Launch(level, true, GetStateWidth(), CalcKeyboardHeight());
+    m_praise = Streak::Praise(level);
+  }
+  else if (m_streak.IsSavedRecord()) {
+    m_fireworks.Launch(min(3, level), true, GetStateWidth(), CalcKeyboardHeight());
+    m_praise = Streak::SavedPraise(level);
+  }
+  else {
+    m_fireworks.Launch(level, false, GetStateWidth(), CalcKeyboardHeight());
+    m_praise = "Back on track!";
+  }
   m_praise_left = PraiseTime;
+}
+
+// A mistake, which a banked save may forgive
+void PlayingState::slip() {
+  const int saves = m_streak.Saves();
+  m_streak.Break();
+  if (m_streak.Saves() < saves) {
+    m_praise = m_streak.Saves() ? STRING("Slip saved, " << m_streak.Saves() << " left") : "Slip saved";
+    m_praise_left = 1500000;
+  }
 }
 
 void PlayingState::recordWrong() {
@@ -1285,7 +1313,7 @@ void PlayingState::HandleNote(MidiEvent ev) {
     else {
       logPress(note_number, nullptr, false);
       m_state.stats.stray_notes++;
-      m_streak.Break();
+      slip();
       recordWrong();
     }
   }
@@ -1478,7 +1506,7 @@ void PlayingState::goToMeasure(size_t measure) {
   m_backing_notes.clear();
   m_wait_time = 0;
   m_keyboard->ResetActiveKeys();
-  m_streak.Break();
+  m_streak.Reset();
   m_streak.NewPass();
 
   // What is skipped wasn't missed
@@ -1719,6 +1747,14 @@ void PlayingState::drawScore(Renderer &renderer) const {
   }
 }
 
+// With the saves banked, to forgive a slip
+string PlayingState::streakText() const {
+  const int saves = m_streak.Saves();
+  if (saves == 0)
+    return STRING(m_streak.Count() << " in a row");
+  return STRING(m_streak.Count() << " in a row  (" << saves << (saves == 1 ? " save)" : " saves)"));
+}
+
 void PlayingState::drawStreak(Renderer &renderer) const {
   const static int ShownFrom = 5;
 
@@ -1727,7 +1763,7 @@ void PlayingState::drawStreak(Renderer &renderer) const {
   // There's only music where they would be
   if (isSheetFull()) {
     if (m_praise_left > 0 || m_streak.Count() >= ShownFrom)
-      drawMessage(renderer, m_praise_left > 0 ? m_praise : STRING(m_streak.Count() << " in a row"),
+      drawMessage(renderer, m_praise_left > 0 ? m_praise : streakText(),
                   sheetBottom() - MessageHeight + 2);
     return;
   }
@@ -1735,7 +1771,7 @@ void PlayingState::drawStreak(Renderer &renderer) const {
   if (m_streak.Count() >= ShownFrom) {
     const int size = 18 + min(12, m_streak.Count() / 8);
     TextWriter count(GetStateWidth() / 2, m_notes_top + (m_notes_top ? 70 : 150) - size / 2, renderer, true, size);
-    count.keep_colors() << STRING(m_streak.Count() << " in a row");
+    count.keep_colors() << streakText();
   }
 
   if (m_praise_left > 0) {
@@ -1847,7 +1883,7 @@ void PlayingState::Update() {
       // Looking for the right keys is fine, but not for this long
       const static microseconds_t MaxStreakWait = 3000000;
       if (m_wait_time >= MaxStreakWait)
-        m_streak.Break();
+        slip();
 
       if (m_wait_time >= MaxBackingRing)
         silenceBackingNotes();
@@ -1873,7 +1909,7 @@ void PlayingState::Update() {
     if (m_state.midi_in && note->state == UserPlayable && window_end <= cur_time){
       TranslatedNote note_copy = *note;
       note_copy.state = UserMissed;
-      m_streak.Break();
+      slip();
 
       // Counted right away, since a retry may come before the note ends
       if (m_recorder.Miss(note_copy, m_state.song_speed)) {
@@ -1973,7 +2009,7 @@ void PlayingState::Update() {
     m_retry_start = new_time;
 
     // It would be the same notes again
-    m_streak.Break();
+    m_streak.Reset();
     m_streak.NewPass();
   }
   else
@@ -1999,7 +2035,7 @@ void PlayingState::Update() {
     m_retry_start = new_time;
 
     // It would be the same notes again
-    m_streak.Break();
+    m_streak.Reset();
     m_streak.NewPass();
   }
   else
@@ -2652,7 +2688,7 @@ void PlayingState::playFromBar(size_t bar)
   m_should_retry = false;
   m_should_wait_after_retry = false;
   m_retry_start = time;
-  m_streak.Break();
+  m_streak.Reset();
   m_streak.NewPass();
 
   m_paused = false;

@@ -148,7 +148,10 @@ void StatsState::Draw(Renderer &renderer) const {
                                                "  (" << static_cast<int>(hit_percent) << " %)")));
   rows.push_back(make_pair("Wrong notes", wrong));
   rows.push_back(make_pair("Longest combo", STRING(s.longest_combo)));
-  rows.push_back(make_pair("Best streak", STRING(s.best_streak)));
+  string streak = STRING(s.best_streak);
+  if (s.longest_streak > s.best_streak)
+    streak += STRING("  (" << s.longest_streak << " with slips saved)");
+  rows.push_back(make_pair("Best streak", streak));
   rows.push_back(make_pair("Timing", timing));
   rows.push_back(make_pair("Average timing error", timing_error));
   rows.push_back(make_pair("Waited for you", STRING(fixed << setprecision(1) << a.wait_us / 1000000.0 << " s")));

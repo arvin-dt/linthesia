@@ -33,6 +33,7 @@ struct SongStatistics {
     left_score(0),
     right_score(0),
     best_streak(0),
+    longest_streak(0),
     saved(false) {
   }
 
@@ -51,7 +52,8 @@ struct SongStatistics {
 
   // What each hand added to it, and the moments played right in a row (see Streak)
   double left_score, right_score;
-  int best_streak;
+  int best_streak;     // clean, without a slip
+  int longest_streak;  // slips forgiven by saves
 
   // In whole points, where the hands add up to the score
   int Points() const { return static_cast<int>(score); }

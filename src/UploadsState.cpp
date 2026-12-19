@@ -5,6 +5,7 @@
 // See COPYING for license information
 
 #include "UploadsState.h"
+#include "DataPaths.h"
 #include "Header.h"
 #include "MyMusic.h"
 #include "Playability.h"
@@ -292,7 +293,7 @@ void UploadsState::AskRemove(const Uploads::Entry &entry) {
   vector<string> paths;
   for (const string &song : entry.songs)
     paths.push_back(MyMusic::Path() + "/" + song);
-  m_plan = SongRemoval::Find(paths, UserSetting::Get(SONG_LIB_PATH_KEY, MUSICDIR));
+  m_plan = SongRemoval::Find(paths, UserSetting::Get(SONG_LIB_PATH_KEY, DataPaths::Music()));
   if (m_plan.Empty()) {
     // Nothing is there to lose
     Uploads::Remove(entry.id);

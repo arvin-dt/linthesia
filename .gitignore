@@ -30,3 +30,6 @@ config.h.in
 depcomp
 install-sh
 ltmain.sh
+
+# make packages
+/build-release/

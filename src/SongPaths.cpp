@@ -5,6 +5,7 @@
 // See COPYING for license information
 
 #include "SongPaths.h"
+#include "DataPaths.h"
 #include "FileSelector.h"
 #include "MyMusic.h"
 #include "Progress.h"
@@ -104,7 +105,7 @@ namespace SongPaths {
     if (!path.empty() && IsFile(path))
       return path;
 
-    for (const string &root : { MyMusic::Path(), UserSetting::Get(SONG_LIB_PATH_KEY, MUSICDIR), string(MUSICDIR) }) {
+    for (const string &root : { MyMusic::Path(), UserSetting::Get(SONG_LIB_PATH_KEY, DataPaths::Music()), DataPaths::Music() }) {
       path = Search(root, song_id, title, 4);
       if (!path.empty()) {
         Remember(song_id, path);

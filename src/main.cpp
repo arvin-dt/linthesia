@@ -12,6 +12,7 @@
 #include <libintl.h>
 
 #include "OSGraphics.h"
+#include "DataPaths.h"
 #include "StringUtil.h"
 #include "FileSelector.h"
 #include "UserSettings.h"
@@ -614,7 +615,7 @@ void show_help() {
      << "\t" << "--min-key" << " " << _("to define min key") << endl
      << "\t" << "--max-key" << " " << _("to define max key") << endl
      << "\t" << "--lib-path" << " " << _("to define directory for music library") << endl
-     << "\t" << "--reset-lib-path" << " " << _("reset directory for music library to " MUSICDIR) << endl
+     << "\t" << "--reset-lib-path" << " " << _("reset directory for music library to ") << DataPaths::Music() << endl
 #ifdef __APPLE__
      << "\t" << "--scale" << " " << _("to set the interface and text scale, from 1 to 4 (default 1), unless a size was chosen in the font picker") << endl
 #else
@@ -699,8 +700,8 @@ int main(int argc, char *argv[]) {
       UserSetting::Set(SONG_LIB_DIR_SETTINGS_KEY, path);
     }
     if (cmdOptionExists(argv, argv+argc, "--reset-lib-path")) {
-      UserSetting::Set(SONG_LIB_PATH_KEY, MUSICDIR);
-      UserSetting::Set(SONG_LIB_DIR_SETTINGS_KEY, MUSICDIR);
+      UserSetting::Set(SONG_LIB_PATH_KEY, DataPaths::Music());
+      UserSetting::Set(SONG_LIB_DIR_SETTINGS_KEY, DataPaths::Music());
     }
 
     // strip any leading or trailing quotes from the filename
@@ -853,9 +854,9 @@ int main(int argc, char *argv[]) {
       cerr << "Could not change to the directory of the program" << endl;
 
     
-    if ( !stat((GRAPHDIR +  std::string("/linthesia.png")).c_str(),&st) == 0) {
-      throw LinthesiaError(_("FATAL : File not found : make install not done ?") + 
-                            std::string(GRAPHDIR) +  std::string("/linthesia.png"));
+    if ( !stat((DataPaths::Graphics() + "/linthesia.png").c_str(),&st) == 0) {
+      throw LinthesiaError(_("FATAL : File not found : make install not done ?") +
+                            DataPaths::Graphics() + "/linthesia.png");
     }
 
     int imgFlags = IMG_INIT_PNG;
@@ -867,7 +868,7 @@ int main(int argc, char *argv[]) {
 
     Appearance::Load();
 
-    std::string path = GRAPHDIR + std::string("/linthesia.png");
+    std::string path = DataPaths::Graphics() + "/linthesia.png";
     SDL_Surface* image = IMG_Load(path.c_str());
     if (image == nullptr)
       throw LinthesiaSDLImageError(_("Unable to load image ") + path + _("! SDL_image Error"));

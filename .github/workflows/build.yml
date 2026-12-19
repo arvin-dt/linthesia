@@ -1,12 +1,15 @@
-# Builds on Linux and macOS, and runs the tests on Linux. Only for the ci
-# branch: push (or force-push, after a rebase) what should be checked there:
-#   git push --force fork HEAD:ci
+# Builds on Linux and macOS, runs the tests on Linux, and makes the packages
+# (.deb, AppImage, .dmg). Only for the ci branch and version tags:
+#   make ci        the last commit, on the ci branch
+#   make release   a tag of the version in meson.build, which also becomes
+#                  a release on GitHub with the packages
 # Or start it by hand from the Actions tab.
 name: Build
 
 on:
   push:
     branches: [ ci ]
+    tags: [ 'v*' ]
   workflow_dispatch:
 
 # A newer push to the same branch makes an older run pointless
@@ -15,8 +18,9 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # The current Ubuntu: build, test, and the .deb for it
   linux:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
 
@@ -25,7 +29,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y build-essential pkg-config meson ninja-build gettext \
-            libgl-dev libglib2.0-bin gtk-update-icon-cache libegl1 libgl1-mesa-dri \
+            libgl-dev libglib2.0-bin gtk-update-icon-cache libegl1 libgl1-mesa-dri dpkg-dev \
             $(grep -v '^ *#' BUILD-DEPENDS)
 
       - name: Build
@@ -41,16 +45,72 @@ jobs:
           name: linux-testlog
           path: build/meson-logs/
 
+      - name: .deb
+        run: make deb
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: deb
+          path: build/packages/*.deb
+
+  # The AppImage, on an older Ubuntu: it runs on systems at least as new
+  appimage:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential pkg-config meson ninja-build gettext \
+            libgl-dev libglib2.0-bin gtk-update-icon-cache file \
+            $(grep -v '^ *#' BUILD-DEPENDS)
+
+      - name: AppImage
+        run: make appimage
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: appimage
+          path: build/packages/*.AppImage
+
+  # Apple Silicon
   macos:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
 
       - name: Install dependencies
-        run: make prereqs
+        run: make prereqs && brew install dylibbundler
         env:
           HOMEBREW_NO_AUTO_UPDATE: 1
           HOMEBREW_NO_INSTALL_CLEANUP: 1
 
       - name: Build
         run: make build
+
+      - name: .dmg
+        run: make dmg
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dmg
+          path: build/packages/*.dmg
+
+  # For a version tag: a release on GitHub, with all of them
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [ linux, appimage, macos ]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: packages
+          merge-multiple: true
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: packages/*
+          generate_release_notes: true

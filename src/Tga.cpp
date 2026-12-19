@@ -10,6 +10,7 @@
 #include <fstream>
 #include <string>
 #include "Tga.h"
+#include "DataPaths.h"
 #include "Appearance.h"
 #include <set>
 #include "OSGraphics.h"
@@ -61,7 +62,7 @@ Tga* Tga::Load(const string &resource_name) {
   // Append extension
   string full_name = resource_name + ".tga";
 
-  full_name = string(GRAPHDIR) + "/" + full_name;
+  full_name = DataPaths::Graphics() + "/" + full_name;
   ifstream file(full_name.c_str(), ios::in|ios::binary|ios::ate);
   if (!file.is_open())
     throw LinthesiaError("Couldn't open TGA resource (" + full_name + ").");

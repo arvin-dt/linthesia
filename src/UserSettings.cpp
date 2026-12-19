@@ -7,6 +7,7 @@
 // See COPYING for license information
 
 #include "UserSettings.h"
+#include "DataPaths.h"
 #include "StringUtil.h"
 #include <glib.h>
 #include <giomm/init.h>
@@ -23,10 +24,18 @@ namespace UserSetting {
     if (g_initialized) 
       return;
 
-#if defined(__APPLE__) && defined(SCHEMADIR)
-    // Where make install put the schema, which glib doesn't look in there
-    g_setenv("GSETTINGS_SCHEMA_DIR", SCHEMADIR, FALSE);
+    // Where make install put the schema, which glib doesn't look in on
+    // macOS, or the one that came with the program
+#ifdef __APPLE__
+    g_setenv("GSETTINGS_SCHEMA_DIR", DataPaths::Schemas().c_str(), FALSE);
+#else
+    if (DataPaths::Relocated())
+      g_setenv("GSETTINGS_SCHEMA_DIR", DataPaths::Schemas().c_str(), FALSE);
 #endif
+    // An AppImage brings its own glib, which shouldn't load the system's
+    // dconf module: the settings go in a file of their own instead
+    if (getenv("APPIMAGE"))
+      g_setenv("GSETTINGS_BACKEND", "keyfile", FALSE);
 
     // Registers the wrapper types, which settings need
     Gio::init();

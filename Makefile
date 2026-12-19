@@ -7,6 +7,13 @@ BUILD_DIR ?= build
 # Where make ci sends the commit to be built
 CI_REMOTE ?= fork
 
+VERSION := $(shell sed -n "s/^ *version *: *'\([^']*\)'.*/\1/p" meson.build | head -n 1)
+
+# Packages: built apart from build/, into build/packages/
+RELEASE_DIR := build-release
+PACKAGES    := $(BUILD_DIR)/packages
+STAGE       := $(RELEASE_DIR)/stage
+
 # Darwin on macOS, Linux otherwise
 UNAME := $(shell uname -s 2>/dev/null)
 MACOS := $(filter Darwin,$(UNAME))
@@ -27,7 +34,6 @@ export PKG_CONFIG_PATH := $(subst $(SPACE),:,$(foreach f,$(KEG_ONLY),$(BREW_PREF
 # make app: Linthesia in /Applications, which starts the game make install installed
 APP_DIR     ?= /Applications
 APP         := $(APP_DIR)/Linthesia.app
-VERSION     := $(shell sed -n "s/^ *version *: *'\([^']*\)'.*/\1/p" meson.build | head -n 1)
 LSREGISTER  := /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
 else
 PREFIX ?= /usr
@@ -66,7 +72,7 @@ DRIVER = $(shell systemctl --user is-active --quiet pipewire.service && \
            fluidsynth -a help 2>&1 | grep -q "'pipewire'" && echo pipewire || echo pulseaudio)
 
 .DEFAULT_GOAL := help
-.PHONY: clean ci ci-status app app-uninstall macos-only sheet-music photos audio links audio-uninstall extras extras-status extras-check photos-uninstall help prereqs build test test-alsa install linux-only not-root service service-update \
+.PHONY: clean uninstall ci ci-status packages deb appimage dmg release release-build app app-uninstall macos-only sheet-music photos audio links audio-uninstall extras extras-status extras-check photos-uninstall help prereqs build test test-alsa install linux-only not-root service service-update \
         service-restart service-status service-uninstall salamander salamander-uninstall
 
 help: ## Show this help
@@ -96,7 +102,7 @@ clean: ## Remove build/, so the next build sets it up again
 test: build ## Run the tests, without MIDI or a screen
 	meson test -C '$(BUILD_DIR)' --suite game --print-errorlogs
 
-test-alsa: linux-only build ## Run the tests which need the ALSA sequencer (takes a while) (Linux only)
+test-alsa: linux-only build ## (Linux only) Run the tests which need the ALSA sequencer (takes a while)
 	meson test -C '$(BUILD_DIR)' --suite alsa --print-errorlogs
 
 # GitHub builds the ci branch (.github/workflows/build.yml). It's moved to
@@ -112,10 +118,115 @@ ci-status: ## Where to see how the build on GitHub goes
 	@url=$$(git remote get-url '$(CI_REMOTE)' | sed -E 's#^git@github.com:#https://github.com/#; s#\.git$$##'); \
 	  echo "Builds of $$(git rev-parse --short HEAD) ($$(git log -1 --format=%s)): $$url/actions?query=branch%3Aci"
 
-install: build ## Build, and install the game (uses sudo if the prefix needs it)
-	$(SUDO) ninja -C '$(BUILD_DIR)' install
+# A tag of the version in meson.build. GitHub builds the packages for it,
+# and makes them a release.
+release: ## Tag the last commit with the version in meson.build and push it, for GitHub to make a release of its packages (CI_REMOTE=fork)
+	@git diff --quiet HEAD || echo "Not in the release, as they aren't committed: $$(git diff --name-only HEAD | tr '\n' ' ')"
+	@! git rev-parse -q --verify 'refs/tags/v$(VERSION)' >/dev/null || \
+	  { echo "v$(VERSION) is tagged already. Raise the version in meson.build first."; exit 1; }
+	git tag -a 'v$(VERSION)' -m 'Linthesia $(VERSION)'
+	git push '$(CI_REMOTE)' 'v$(VERSION)'
+	@url=$$(git remote get-url '$(CI_REMOTE)' | sed -E 's#^git@github.com:#https://github.com/#; s#\.git$$##'); \
+	  echo "The packages will be at $$url/releases/tag/v$(VERSION) when the build is done: $$url/actions"
 
-app: macos-only install ## Add Linthesia to /Applications, for Launchpad, Spotlight and the Dock (macOS only)
+# Built for /usr (or /usr/local on macOS), installed into a folder of its own
+release-build:
+	@test -f '$(RELEASE_DIR)/build.ninja' || $(MESON_ENV) meson setup --buildtype release --prefix '$(if $(MACOS),/usr/local,/usr)' '$(RELEASE_DIR)'
+	ninja -C '$(RELEASE_DIR)'
+	rm -rf 'build-release/stage'
+	DESTDIR="$(CURDIR)/$(STAGE)" meson install -C '$(RELEASE_DIR)' --no-rebuild --quiet
+
+packages: $(if $(MACOS),dmg,deb appimage) ## Make the packages for this system, into build/packages/
+
+deb: linux-only release-build ## (Linux only) Make a .deb, for Debian and Ubuntu
+	@rm -rf 'build-release/deb'
+	@cp -a '$(STAGE)' '$(RELEASE_DIR)/deb'
+	@# Made by dpkg when it installs, for every package
+	@rm -f '$(RELEASE_DIR)/deb/usr/share/glib-2.0/schemas/gschemas.compiled' \
+	       '$(RELEASE_DIR)/deb/usr/share/icons/hicolor/icon-theme.cache'
+	@mkdir -p '$(RELEASE_DIR)/deb/DEBIAN' '$(RELEASE_DIR)/deb/debian' '$(PACKAGES)'
+	@echo 'Source: linthesia' > '$(RELEASE_DIR)/deb/debian/control'
+	@cd '$(RELEASE_DIR)/deb' && depends=$$(dpkg-shlibdeps -O --ignore-missing-info -e usr/bin/linthesia \
+	    -l"$$(dirname "$$(find usr/lib -name 'liblibmidi*' | head -n 1)")" 2>/dev/null | sed -n 's/^shlibs:Depends=//p') && \
+	  rm -r debian && \
+	  printf '%s\n' 'Package: linthesia' 'Version: $(VERSION)' "Architecture: $$(dpkg --print-architecture)" \
+	    'Maintainer: Linthesia developers <https://github.com/linthesia/linthesia>' \
+	    "Depends: $$depends" 'Recommends: fluidsynth, fluid-soundfont-gm' \
+	    'Section: games' 'Priority: optional' "Installed-Size: $$(du -sk usr | cut -f1)" \
+	    'Homepage: https://github.com/linthesia/linthesia' \
+	    'Description: game for learning to play the piano' \
+	    ' Falling notes show what to play, from a MIDI keyboard. Hundreds of songs' \
+	    ' and drills come with it, sorted by how hard they are.' > DEBIAN/control
+	dpkg-deb --root-owner-group --build '$(RELEASE_DIR)/deb' '$(PACKAGES)/linthesia_$(VERSION)_'"$$(dpkg --print-architecture)"'.deb'
+
+# linuxdeploy copies in the libraries, except those every system has (glibc, GL, ALSA)
+LINUXDEPLOY     := $(RELEASE_DIR)/tools/linuxdeploy-$(shell uname -m).AppImage
+LINUXDEPLOY_URL := https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-$(shell uname -m).AppImage
+
+$(LINUXDEPLOY):
+	@mkdir -p '$(dir $@)'
+	curl -fsSL -o '$@' '$(LINUXDEPLOY_URL)'
+	chmod +x '$@'
+
+appimage: linux-only release-build $(LINUXDEPLOY) ## (Linux only) Make an AppImage, which runs on most Linux systems
+	@rm -rf 'build-release/AppDir'
+	@mkdir -p '$(RELEASE_DIR)/AppDir' '$(PACKAGES)'
+	@cp -a '$(STAGE)/usr' '$(RELEASE_DIR)/AppDir/'
+	glib-compile-schemas '$(RELEASE_DIR)/AppDir/usr/share/glib-2.0/schemas'
+	cd '$(RELEASE_DIR)' && APPIMAGE_EXTRACT_AND_RUN=1 NO_STRIP=1 LINUXDEPLOY_OUTPUT_VERSION='$(VERSION)' \
+	  "$(CURDIR)/$(LINUXDEPLOY)" --appdir AppDir --output appimage \
+	  -d AppDir/usr/share/applications/linthesia.desktop -i AppDir/usr/share/icons/hicolor/128x128/apps/linthesia.png
+	mv '$(RELEASE_DIR)'/Linthesia*-'$(VERSION)'-*.AppImage '$(PACKAGES)/Linthesia-$(VERSION)-$(shell uname -m).AppImage'
+
+# The program with its files and Homebrew's libraries inside the app, so
+# it needs nothing else. Not signed by a developer: the first time, it's
+# opened with right-click > Open.
+DMG_DIR := $(RELEASE_DIR)/dmg
+DMG_APP := $(DMG_DIR)/Linthesia.app
+
+dmg: macos-only release-build ## (macOS only) Make a .dmg with Linthesia.app, which needs no Homebrew
+	@command -v dylibbundler >/dev/null || { echo "dylibbundler is missing: brew install dylibbundler"; exit 1; }
+	@rm -rf 'build-release/dmg'
+	@mkdir -p '$(DMG_APP)/Contents/MacOS' '$(DMG_APP)/Contents/Resources' '$(DMG_APP)/Contents/Frameworks' \
+	  '$(RELEASE_DIR)/linthesia.iconset' '$(PACKAGES)'
+	@sed 's/@VERSION@/$(VERSION)/g' extra/Info.plist.in > '$(DMG_APP)/Contents/Info.plist'
+	cp '$(STAGE)/usr/local/bin/linthesia' '$(DMG_APP)/Contents/MacOS/'
+	cp -R '$(STAGE)/usr/local/share' '$(DMG_APP)/Contents/Resources/'
+	glib-compile-schemas '$(DMG_APP)/Contents/Resources/share/glib-2.0/schemas'
+	dylibbundler -of -b -x '$(DMG_APP)/Contents/MacOS/linthesia' -d '$(DMG_APP)/Contents/Frameworks' \
+	  -p @executable_path/../Frameworks/ -s '$(STAGE)/usr/local/lib' $(foreach f,$(KEG_ONLY),-s '$(BREW_PREFIX)/opt/$(f)/lib')
+	@for s in 16 32 128 256 512; do \
+	  sips -z $$s $$s graphics/linthesia.png --out '$(RELEASE_DIR)/linthesia.iconset/icon_'$$s'x'$$s'.png' >/dev/null && \
+	  sips -z $$((s*2)) $$((s*2)) graphics/linthesia.png --out '$(RELEASE_DIR)/linthesia.iconset/icon_'$$s'x'$$s'@2x.png' >/dev/null || exit 1; done
+	iconutil -c icns -o '$(DMG_APP)/Contents/Resources/linthesia.icns' '$(RELEASE_DIR)/linthesia.iconset'
+	@# Apple Silicon runs nothing unsigned: signed for no one in particular
+	codesign --force --deep --sign - '$(DMG_APP)'
+	ln -s /Applications '$(DMG_DIR)/Applications'
+	hdiutil create -volname 'Linthesia $(VERSION)' -srcfolder '$(DMG_DIR)' -ov -format UDZO \
+	  '$(PACKAGES)/Linthesia-$(VERSION)-$(shell uname -m).dmg'
+
+# What make install put in, kept where make clean doesn't remove it
+INSTALL_LIST := $(PREFIX)/share/linthesia/install-log.txt
+
+# Also removes what the install before put in that this one doesn't have,
+# such as songs moved or renamed since
+install: build ## Build, and install the game (uses sudo if the prefix needs it)
+	@old=$$(mktemp) && \
+	  { cat '$(INSTALL_LIST)' 2>/dev/null || cat '$(BUILD_DIR)/meson-logs/install-log.txt' 2>/dev/null || :; } > "$$old" && \
+	  echo "$(SUDO) ninja -C '$(BUILD_DIR)' install" && $(SUDO) ninja -C '$(BUILD_DIR)' install && \
+	  { cat '$(BUILD_DIR)/meson-logs/install-log.txt'; echo '$(INSTALL_LIST)'; } | $(SUDO) tee '$(INSTALL_LIST)' >/dev/null && \
+	  sh extra/uninstall.sh --stale '$(PREFIX)' "$$old" '$(INSTALL_LIST)'; \
+	  status=$$?; rm -f "$$old"; exit $$status
+
+uninstall: ## Remove what make install put in, and on macOS what make app did (uses sudo if the prefix needs it)
+	@if test -f '$(INSTALL_LIST)'; then sh extra/uninstall.sh '$(PREFIX)' '$(INSTALL_LIST)'; \
+	elif test -f '$(BUILD_DIR)/meson-logs/install-log.txt'; then sh extra/uninstall.sh '$(PREFIX)' '$(BUILD_DIR)/meson-logs/install-log.txt'; \
+	else echo "Nothing to remove: there's no list of what make install put in $(PREFIX)."; fi
+ifneq ($(MACOS),)
+	@! test -d '$(APP)' || { rm -r '$(APP)' && echo "Removed $(APP)."; }
+endif
+
+app: macos-only install ## (macOS only) Add Linthesia to /Applications, for Launchpad, Spotlight and the Dock
 	@test -w '$(APP_DIR)' || { echo "$(APP_DIR) isn't yours to write to. Try: make app APP_DIR=$$HOME/Applications"; exit 1; }
 	@rm -rf '$(APP)'
 	@mkdir -p '$(APP)/Contents/MacOS' '$(APP)/Contents/Resources' '$(BUILD_DIR)/linthesia.iconset'
@@ -130,35 +241,35 @@ app: macos-only install ## Add Linthesia to /Applications, for Launchpad, Spotli
 	@'$(LSREGISTER)' -f '$(APP)' 2>/dev/null || touch '$(APP)'
 	@echo "Added $(APP). It starts $(PREFIX)/bin/linthesia, so run make app again after moving Homebrew."
 
-app-uninstall: macos-only ## Remove Linthesia from /Applications (macOS only)
+app-uninstall: macos-only ## (macOS only) Remove Linthesia from /Applications
 	rm -rf '$(APP)'
 
 # Optional programs. Only installed when asked for, and not if they're there.
-sheet-music: linux-only ## Optional: MuseScore 4, for sheet music and scores (uses sudo) (Linux only)
+sheet-music: linux-only ## (Linux only) Optional: MuseScore 4, for sheet music and scores (uses sudo)
 	@sh extra/extras.sh sheet-music
 
-photos: linux-only ## Optional: that and homr, to read photos (700 MB, uses sudo) (Linux only)
+photos: linux-only ## (Linux only) Optional: that and homr, to read photos (700 MB, uses sudo)
 	@FORCE='$(FORCE)' sh extra/extras.sh photos
 
-audio: linux-only ## Optional: to read recordings of a piano (1.2 GB, uses sudo if uv is missing) (Linux only)
+audio: linux-only ## (Linux only) Optional: to read recordings of a piano (1.2 GB, uses sudo if uv is missing)
 	@sh extra/extras.sh audio
 
-extras: linux-only ## Optional: all of those, and a file chooser (uses sudo) (Linux only)
+extras: linux-only ## (Linux only) Optional: all of those, and a file chooser (uses sudo)
 	@FORCE='$(FORCE)' sh extra/extras.sh all
 
-links: linux-only ## Optional: yt-dlp and ffmpeg, to add songs from links (uses sudo for ffmpeg) (Linux only)
+links: linux-only ## (Linux only) Optional: yt-dlp and ffmpeg, to add songs from links (uses sudo for ffmpeg)
 	@sh extra/extras.sh links
 
-extras-status: ## Show which optional programs are there
+extras-status: linux-only ## (Linux only) Show which optional programs are there
 	@sh extra/extras.sh status
 
-extras-check: ## Check that they still work, with a page whose notes are known
+extras-check: linux-only ## (Linux only) Check that they still work, with a page whose notes are known
 	@sh extra/extras.sh check
 
-photos-uninstall: ## Remove homr and its models
+photos-uninstall: linux-only ## (Linux only) Remove homr and its models
 	@sh extra/extras.sh uninstall-photos
 
-audio-uninstall: ## Remove linthesia-audio and its models
+audio-uninstall: linux-only ## (Linux only) Remove linthesia-audio and its models
 	@sh extra/extras.sh uninstall-audio
 
 # FluidSynth as a systemd service, and the ALSA sequencer, are Linux's
@@ -172,7 +283,7 @@ macos-only:
 not-root: linux-only
 	@test "$$(id -u)" != 0 || { echo "Run this as your own user, without sudo."; exit 1; }
 
-service: not-root ## Install or update the FluidSynth service, and restart it (GAIN=0.8 BUFFER=256 PIANO=none) (Linux only)
+service: not-root ## (Linux only) Install or update the FluidSynth service, and restart it (GAIN=0.8 BUFFER=256 PIANO=none)
 	@echo '$(GAIN)' | grep -Eqx '[0-9]+(\.[0-9]+)?' && \
 	  awk 'BEGIN { exit !($(GAIN) > 0 && $(GAIN) <= 10) }' || \
 	  { echo "GAIN has to be a number above 0, up to 10."; exit 1; }
@@ -194,25 +305,25 @@ service: not-root ## Install or update the FluidSynth service, and restart it (G
 	systemctl --user enable $(SERVICE)
 	@$(MAKE) --no-print-directory service-restart
 
-service-update: service ## Same as service (Linux only)
+service-update: service ## (Linux only) Same as service
 
-service-restart: not-root ## Restart FluidSynth, and reconnect Linthesia if it's open (Linux only)
+service-restart: not-root ## (Linux only) Restart FluidSynth, and reconnect Linthesia if it's open
 	@sh extra/restart-fluidsynth.sh $(SERVICE)
 
-service-status: linux-only ## Show how the service is doing (Linux only)
+service-status: linux-only ## (Linux only) Show how the service is doing
 	@systemctl --user --no-pager status $(SERVICE) || true
 	@sh extra/fluidsynth-health.sh $(SERVICE)
 
-service-uninstall: not-root ## Stop the service and remove our changes to it (Linux only)
+service-uninstall: not-root ## (Linux only) Stop the service and remove our changes to it
 	-systemctl --user disable --now $(SERVICE)
 	rm -f '$(OVERRIDE)'
 	-rmdir '$(OVERRIDE_DIR)'
 	systemctl --user daemon-reload
 
-salamander: not-root ## Optional: download the Salamander piano (300 MB, 1.3 GB on disk), for make service PIANO=salamander (Linux only)
+salamander: not-root ## (Linux only) Optional: download the Salamander piano (300 MB, 1.3 GB on disk), for make service PIANO=salamander
 	@sh extra/salamander.sh install '$(SALAMANDER)'
 
-salamander-uninstall: not-root ## Remove it (Linux only)
+salamander-uninstall: not-root ## (Linux only) Remove it
 	@! grep -q '^# Piano: salamander' '$(OVERRIDE)' 2>/dev/null || \
 	  { echo "The service uses it. First: make service PIANO=none"; exit 1; }
 	@sh extra/salamander.sh uninstall '$(SALAMANDER)'

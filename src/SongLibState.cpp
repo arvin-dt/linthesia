@@ -3,6 +3,7 @@
 // Linthesia
 
 #include "SongLibState.h"
+#include "DataPaths.h"
 #include "TileIcons.h"
 #include "FilePicker.h"
 #include "Playability.h"
@@ -60,7 +61,7 @@ const static size_t LengthCount = sizeof(Lengths) / sizeof(Lengths[0]);
 
 void SongLibState::Init() {
 
-    m_base_path = UserSetting::Get(SONG_LIB_PATH_KEY, MUSICDIR);
+    m_base_path = UserSetting::Get(SONG_LIB_PATH_KEY, DataPaths::Music());
     m_my_music = MyMusic::Path();
 
     while (m_base_path.length() > 1 && m_base_path[m_base_path.length() - 1] == '/')
@@ -68,7 +69,7 @@ void SongLibState::Init() {
 
     // The library may have been moved or removed
     if (!MyMusic::IsDirectory(m_base_path))
-        m_base_path = MUSICDIR;
+        m_base_path = DataPaths::Music();
 
     m_current_path = UserSetting::Get(SONG_LIB_DIR_SETTINGS_KEY, m_base_path);
     if (m_home || !MyMusic::IsDirectory(m_current_path)) {

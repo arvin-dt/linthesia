@@ -7,6 +7,7 @@
 // See COPYING for license information
 
 #include "TextWriter.h"
+#include "DataPaths.h"
 #include "Renderer.h"
 #include "LinthesiaError.h"
 #include "OSGraphics.h"
@@ -33,7 +34,7 @@ static TTF_Font* get_font(int size, string fontname) {
 
   if (!font) {
     const bool bundled = (fontname[0] != '/');
-    std::string font_path = bundled ? GRAPHDIR + std::string("/") + fontname : fontname;
+    std::string font_path = bundled ? DataPaths::Graphics() + "/" + fontname : fontname;
     font = TTF_OpenFont(font_path.c_str(), size);
 
     // The layout is sized for FreeSans, so shrink system fonts to match it

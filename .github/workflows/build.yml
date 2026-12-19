@@ -1,0 +1,56 @@
+# Builds on Linux and macOS, and runs the tests on Linux. Only for the ci
+# branch: push (or force-push, after a rebase) what should be checked there:
+#   git push --force fork HEAD:ci
+# Or start it by hand from the Actions tab.
+name: Build
+
+on:
+  push:
+    branches: [ ci ]
+  workflow_dispatch:
+
+# A newer push to the same branch makes an older run pointless
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # As make prereqs, without the synth. Mesa draws for the tests, without a screen.
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential pkg-config meson ninja-build gettext \
+            libgl-dev libglib2.0-bin gtk-update-icon-cache libegl1 libgl1-mesa-dri \
+            $(grep -v '^ *#' BUILD-DEPENDS)
+
+      - name: Build
+        run: make build
+
+      - name: Test
+        run: make test
+
+      - name: Test logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-testlog
+          path: build/meson-logs/
+
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install dependencies
+        run: make prereqs
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: 1
+          HOMEBREW_NO_INSTALL_CLEANUP: 1
+
+      - name: Build
+        run: make build

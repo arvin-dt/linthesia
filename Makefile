@@ -4,6 +4,9 @@
 
 BUILD_DIR ?= build
 
+# Where make ci sends the commit to be built
+CI_REMOTE ?= fork
+
 # Darwin on macOS, Linux otherwise
 UNAME := $(shell uname -s 2>/dev/null)
 MACOS := $(filter Darwin,$(UNAME))
@@ -63,7 +66,7 @@ DRIVER = $(shell systemctl --user is-active --quiet pipewire.service && \
            fluidsynth -a help 2>&1 | grep -q "'pipewire'" && echo pipewire || echo pulseaudio)
 
 .DEFAULT_GOAL := help
-.PHONY: clean app app-uninstall macos-only sheet-music photos audio links audio-uninstall extras extras-status extras-check photos-uninstall help prereqs build test test-alsa install linux-only not-root service service-update \
+.PHONY: clean ci ci-status app app-uninstall macos-only sheet-music photos audio links audio-uninstall extras extras-status extras-check photos-uninstall help prereqs build test test-alsa install linux-only not-root service service-update \
         service-restart service-status service-uninstall salamander salamander-uninstall
 
 help: ## Show this help
@@ -95,6 +98,19 @@ test: build ## Run the tests, without MIDI or a screen
 
 test-alsa: linux-only build ## Run the tests which need the ALSA sequencer (takes a while) (Linux only)
 	meson test -C '$(BUILD_DIR)' --suite alsa --print-errorlogs
+
+# GitHub builds the ci branch (.github/workflows/build.yml). It's moved to
+# the last commit here, without leaving the branch you're on.
+ci: ## Build the last commit on GitHub, on Linux and macOS (CI_REMOTE=fork)
+	@git rev-parse --verify -q HEAD >/dev/null || { echo "Nothing is committed yet."; exit 1; }
+	@git diff --quiet HEAD || echo "Not sent, as they aren't committed: $$(git diff --name-only HEAD | tr '\n' ' ')"
+	@if test "$$(git symbolic-ref -q --short HEAD)" = ci; then :; else git branch -f ci HEAD; fi
+	git push --force '$(CI_REMOTE)' HEAD:refs/heads/ci
+	@$(MAKE) --no-print-directory ci-status
+
+ci-status: ## Where to see how the build on GitHub goes
+	@url=$$(git remote get-url '$(CI_REMOTE)' | sed -E 's#^git@github.com:#https://github.com/#; s#\.git$$##'); \
+	  echo "Builds of $$(git rev-parse --short HEAD) ($$(git log -1 --format=%s)): $$url/actions?query=branch%3Aci"
 
 install: build ## Build, and install the game (uses sudo if the prefix needs it)
 	$(SUDO) ninja -C '$(BUILD_DIR)' install

@@ -21,6 +21,8 @@ elif host_machine.system() == 'android'
     cpp.find_library('intl', dirs: meson.get_external_property('libraries', [])),
     cpp.find_library('log'),
     cpp.find_library('android'),
+    # AMidi, Android 10's MIDI in C
+    cpp.find_library('amidi'),
   ]
   platform_sources = files('MidiCommAndroid.cpp', 'AndroidFiles.cpp')
 else

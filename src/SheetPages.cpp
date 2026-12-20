@@ -171,6 +171,40 @@ static bool ReadPage(const string &path, SheetPages::Page &page) {
   return true;
 }
 
+// Kept as 4 shades of grey: the notes are black on white, and that's about
+// 6 times smaller than in colour, as MuseScore makes them. Read the same.
+const static int Shades = 4;
+
+static bool SavePage(const string &from, const string &to) {
+  SheetPages::Page page;
+  if (!ReadPage(from, page))
+    return false;
+
+  SDL_Surface *grey = SDL_CreateRGBSurfaceWithFormat(0, page.width, page.height, 8, SDL_PIXELFORMAT_INDEX8);
+  if (!grey)
+    return false;
+  SDL_Color colors[Shades];
+  for (int i = 0; i < Shades; ++i) {
+    const Uint8 v = static_cast<Uint8>(255 - i * 255 / (Shades - 1));
+    colors[i] = { v, v, v, 255 };
+  }
+  // SDL's own has 256, which would all be written
+  SDL_Palette *palette = SDL_AllocPalette(Shades);
+  SDL_SetPaletteColors(palette, colors, 0, Shades);
+  SDL_SetSurfacePalette(grey, palette);
+  SDL_FreePalette(palette);
+
+  for (int y = 0; y < page.height; ++y) {
+    const unsigned char *ink = &page.ink[static_cast<size_t>(y) * page.width];
+    Uint8 *out = static_cast<Uint8 *>(grey->pixels) + y * grey->pitch;
+    for (int x = 0; x < page.width; ++x)
+      out[x] = static_cast<Uint8>((ink[x] * (Shades - 1) + 127) / 255);
+  }
+  const bool ok = IMG_SavePNG(grey, to.c_str()) == 0;
+  SDL_FreeSurface(grey);
+  return ok;
+}
+
 static vector<string> Files(const string &folder) {
   vector<string> files;
   if (GDir *dir = g_dir_open(folder.c_str(), 0, 0)) {
@@ -239,7 +273,11 @@ bool SheetJob::Make(const string &program, const string &folder, const Notation:
     const string part = STRING(cache << ".part" << getpid() << "-" << count);
     ok = g_mkdir_with_parents(part.c_str(), 0700) == 0;
     for (const string &f : Files(work)) {
-      if (!g_str_has_suffix(f.c_str(), ".png") && !g_str_has_suffix(f.c_str(), ".mpos"))
+      if (g_str_has_suffix(f.c_str(), ".png")) {
+        ok = ok && SavePage(work + "/" + f, part + "/" + f);
+        continue;
+      }
+      if (!g_str_has_suffix(f.c_str(), ".mpos"))
         continue;
       gchar *data = 0;
       gsize size = 0;

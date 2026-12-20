@@ -125,9 +125,15 @@ namespace SheetMusic {
     vector<string> names;
     if (const char *chosen = getenv("LINTHESIA_MUSESCORE"))
       names.push_back(chosen);
-    else
+    else {
       names = { "musescore", "mscore", "musescore4", "mscore4", "mscore4portable", "org.musescore.MuseScore",
                 "/var/lib/flatpak/exports/bin/org.musescore.MuseScore" };
+#ifdef __APPLE__
+      // Where its installer puts it, which isn't in PATH
+      for (const string &apps : { string("/Applications"), string(g_get_home_dir()) + "/Applications" })
+        names.push_back(apps + "/MuseScore 4.app/Contents/MacOS/mscore");
+#endif
+    }
 
     string found, version, other;
     for (size_t i = 0; i < names.size() && found.empty(); ++i) {

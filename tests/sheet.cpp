@@ -991,6 +991,20 @@ static void TestView() {
   CHECK(s_play->m_sheet.Message().empty() && Lines(log) == 1);
   CHECK(!Exists(SheetMusic::Folder() + "/Working"));
 
+  // Kept in 4 shades of grey, which read as what MuseScore made
+  string kept;
+  const string sheets = string(g_get_user_cache_dir()) + "/linthesia/sheets";
+  if (GDir *d = g_dir_open(sheets.c_str(), 0, 0)) {
+    while (const gchar *name = g_dir_read_name(d))
+      if (Exists(sheets + "/" + name + "/page-1.png"))
+        kept = sheets + "/" + name + "/page-1.png";
+    g_dir_close(d);
+  }
+  SDL_Surface *page = kept.empty() ? 0 : IMG_Load(kept.c_str());
+  REQUIRE(page);
+  CHECK(page->format->format == SDL_PIXELFORMAT_INDEX8 && page->format->palette->ncolors <= 4);
+  SDL_FreeSurface(page);
+
   // The keys stay where they were, and there's room for notes
   const int total = s_play->CalcKeyboardHeight(), top = s_play->m_notes_top;
   CHECK(top > 50 && s_play->m_keyboard->m_height == total - top && height == total);

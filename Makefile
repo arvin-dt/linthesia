@@ -40,7 +40,9 @@ PREFIX ?= /usr
 endif
 
 # sudo only if the prefix isn't ours to write to (Homebrew's is)
-SUDO = $(if $(shell test -w '$(PREFIX)' && echo yes),,sudo)
+# (or, if it isn't there yet, the folder it would be made in)
+SUDO = $(if $(shell p='$(PREFIX)'; while [ ! -e "$$p" ] && [ "$$p" != / ]; do p=$$(dirname "$$p"); done; \
+              test -w "$$p" && echo yes),,sudo)
 
 # Libraries come from BUILD-DEPENDS. These are the tools to build and
 # install with, and what's needed to hear something.
@@ -72,7 +74,7 @@ DRIVER = $(shell systemctl --user is-active --quiet pipewire.service && \
            fluidsynth -a help 2>&1 | grep -q "'pipewire'" && echo pipewire || echo pulseaudio)
 
 .DEFAULT_GOAL := help
-.PHONY: clean uninstall ci ci-status packages deb appimage dmg release release-build app app-uninstall macos-only sheet-music photos audio links audio-uninstall extras extras-status extras-check photos-uninstall help prereqs build test test-alsa install linux-only not-root service service-update \
+.PHONY: clean uninstall install-user uninstall-user ci ci-status packages deb appimage dmg release release-build app app-uninstall macos-only sheet-music photos audio links audio-uninstall extras extras-status extras-check photos-uninstall help prereqs build test test-alsa install linux-only not-root service service-update \
         service-restart service-status service-uninstall salamander salamander-uninstall
 
 help: ## Show this help
@@ -209,16 +211,29 @@ dmg: macos-only release-build ## (macOS only) Make a .dmg with Linthesia.app, wh
 INSTALL_LIST := $(PREFIX)/share/linthesia/install-log.txt
 
 # Also removes what the install before put in that this one doesn't have,
-# such as songs moved or renamed since
-install: build ## Build, and install the game (uses sudo if the prefix needs it)
+# such as songs moved or renamed since. With sudo, meson's log of it in
+# build/ is given back, or an install without sudo couldn't write it.
+install: build ## Build, and install the game (uses sudo if the prefix needs it; PREFIX=/usr, or Homebrew's on macOS)
+	@# build/ may have been set up for another prefix
+	@meson configure '$(BUILD_DIR)' -Dprefix='$(PREFIX)' >/dev/null
 	@old=$$(mktemp) && \
 	  { cat '$(INSTALL_LIST)' 2>/dev/null || cat '$(BUILD_DIR)/meson-logs/install-log.txt' 2>/dev/null || :; } > "$$old" && \
 	  echo "$(SUDO) ninja -C '$(BUILD_DIR)' install" && $(SUDO) ninja -C '$(BUILD_DIR)' install && \
+	  { test -z '$(SUDO)' || $(SUDO) chown "$$(id -u):$$(id -g)" '$(BUILD_DIR)/meson-logs/install-log.txt'; } && \
 	  { cat '$(BUILD_DIR)/meson-logs/install-log.txt'; echo '$(INSTALL_LIST)'; } | $(SUDO) tee '$(INSTALL_LIST)' >/dev/null && \
 	  sh extra/uninstall.sh --stale '$(PREFIX)' "$$old" '$(INSTALL_LIST)'; \
 	  status=$$?; rm -f "$$old"; exit $$status
 
-uninstall: ## Remove what make install put in, and on macOS what make app did (uses sudo if the prefix needs it)
+# Only for you, without sudo: the game in ~/.local/bin, and in the menus
+install-user: ## Install the game for you only, in ~/.local, without sudo
+	@$(MAKE) --no-print-directory install PREFIX='$(HOME)/.local'
+	@case ":$$PATH:" in *":$(HOME)/.local/bin:"*) ;; \
+	  *) echo "$(HOME)/.local/bin isn't in your PATH yet. It is after you log in again, or start it from the menu." ;; esac
+
+uninstall-user: ## Remove what make install-user put in
+	@$(MAKE) --no-print-directory uninstall PREFIX='$(HOME)/.local'
+
+uninstall: ## Remove what make install put in, and on macOS what make app did (uses sudo if the prefix needs it; PREFIX=/usr, or Homebrew's on macOS)
 	@if test -f '$(INSTALL_LIST)'; then sh extra/uninstall.sh '$(PREFIX)' '$(INSTALL_LIST)'; \
 	elif test -f '$(BUILD_DIR)/meson-logs/install-log.txt'; then sh extra/uninstall.sh '$(PREFIX)' '$(BUILD_DIR)/meson-logs/install-log.txt'; \
 	else echo "Nothing to remove: there's no list of what make install put in $(PREFIX)."; fi

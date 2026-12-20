@@ -24,14 +24,12 @@ namespace UserSetting {
     if (g_initialized) 
       return;
 
-    // Where make install put the schema, which glib doesn't look in on
-    // macOS, or the one that came with the program
-#ifdef __APPLE__
-    g_setenv("GSETTINGS_SCHEMA_DIR", DataPaths::Schemas().c_str(), FALSE);
-#else
-    if (DataPaths::Relocated())
-      g_setenv("GSETTINGS_SCHEMA_DIR", DataPaths::Schemas().c_str(), FALSE);
-#endif
+    // Where make install put the schema, or the one that came with the
+    // program. glib only looks in some places by itself: not on macOS, nor
+    // in a prefix of one's own. It still looks in its own as well.
+    const string schemas = DataPaths::Schemas();
+    if (g_file_test((schemas + "/gschemas.compiled").c_str(), G_FILE_TEST_EXISTS))
+      g_setenv("GSETTINGS_SCHEMA_DIR", schemas.c_str(), FALSE);
     // An AppImage brings its own glib, which shouldn't load the system's
     // dconf module: the settings go in a file of their own instead
     if (getenv("APPIMAGE"))

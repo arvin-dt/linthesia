@@ -33,3 +33,10 @@ ltmain.sh
 
 # make packages
 /build-release/
+
+# make android
+/build-android/
+/android/.gradle/
+/android/app/build/
+/android/build/
+/android/local.properties

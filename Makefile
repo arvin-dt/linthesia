@@ -74,7 +74,7 @@ DRIVER = $(shell systemctl --user is-active --quiet pipewire.service && \
            fluidsynth -a help 2>&1 | grep -q "'pipewire'" && echo pipewire || echo pulseaudio)
 
 .DEFAULT_GOAL := help
-.PHONY: clean uninstall install-user uninstall-user ci ci-status packages deb appimage dmg release release-build app app-uninstall macos-only sheet-music photos audio links audio-uninstall extras extras-status extras-check photos-uninstall help prereqs build test test-alsa install linux-only not-root service service-update \
+.PHONY: android android-prereqs android-install android-status android-clean android-uninstall clean uninstall install-user uninstall-user ci ci-status packages deb appimage dmg release release-build app app-uninstall macos-only sheet-music photos audio links audio-uninstall extras extras-status extras-check photos-uninstall help prereqs build test test-alsa install linux-only not-root service service-update \
         service-restart service-status service-uninstall salamander salamander-uninstall
 
 help: ## Show this help
@@ -209,6 +209,28 @@ INSTALL_LIST := $(PREFIX)/share/linthesia/install-log.txt
 # Also removes what the install before put in that this one doesn't have,
 # such as songs moved or renamed since. With sudo, meson's log of it in
 # build/ is given back, or an install without sudo couldn't write it.
+# Android: the tools in ANDROID_HOME (~/Android/Sdk if it isn't set), the
+# libraries in build-android/, the versions in extra/android.versions
+ANDROID := sh extra/android.sh
+
+android-prereqs: ## Android: get the JDK, Gradle, the Android SDK and NDK, without sudo (about 4 GB)
+	$(ANDROID) prereqs
+
+android: ## Android: build the APK, into build/packages/ (the libraries take a while the first time)
+	$(ANDROID) build '$(PACKAGES)'
+
+android-install: android ## Android: build it, install it on the phone that adb sees, and start it
+	$(ANDROID) install '$(PACKAGES)'
+
+android-status: ## Android: show which of the tools are there
+	$(ANDROID) status
+
+android-clean: ## Android: remove build-android/, so the libraries are built again
+	rm -rf build-android
+
+android-uninstall: ## Android: remove what make android-prereqs put in, and build-android/
+	$(ANDROID) uninstall
+
 install: build ## Build, and install the game (uses sudo if the prefix needs it; PREFIX=/usr, or Homebrew's on macOS)
 	@# build/ may have been set up for another prefix
 	@meson configure '$(BUILD_DIR)' -Dprefix='$(PREFIX)' >/dev/null

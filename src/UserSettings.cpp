@@ -34,17 +34,17 @@ namespace UserSetting {
     return Folder() + "/settings.ini";
   }
 
-  static const char *const Keys[] = {
-    MIN_KEY_KEY, MAX_KEY_KEY, OUTPUT_DEVICE_KEY, INPUT_DEVICE_KEY, KEYBOARD_SIZE_KEY,
-    SQLITE_DB_KEY, REFRESH_RATE_KEY, SONG_LIB_DIR_SETTINGS_KEY, SONG_LIB_PATH_KEY,
-  };
-
   static void Save() {
     g_mkdir_with_parents(Folder().c_str(), 0700);
     g_key_file_save_to_file(settings, File().c_str(), nullptr);
   }
 
 #ifndef __ANDROID__
+  static const char *const Keys[] = {
+    MIN_KEY_KEY, MAX_KEY_KEY, OUTPUT_DEVICE_KEY, INPUT_DEVICE_KEY, KEYBOARD_SIZE_KEY,
+    SQLITE_DB_KEY, REFRESH_RATE_KEY, SONG_LIB_DIR_SETTINGS_KEY, SONG_LIB_PATH_KEY,
+  };
+
   // Versions up to 0.8.0 kept them in GSettings. Brought over the first
   // time, if they can still be read: through the schema, while one is
   // left where glib looks, or else from the file an AppImage kept them in.

@@ -39,7 +39,7 @@
 
 #include <unistd.h>
 #include <sys/types.h>
-#include <pwd.h>
+#include <glib.h>
 #include <sys/stat.h>
 
 #include <iostream>
@@ -59,7 +59,6 @@ GameStateManager* state_manager;
 SDL_Window* sdl_window;
 bool main_loop_running = true;
 
-char *sqlite_db_str;
 sqlite3 *db;
 
 const static string friendly_app_name = STRING("Linthesia " <<
@@ -635,7 +634,49 @@ bool has_invalid_options(int /* argc */, char *argv[]) {
   return false;
 }
 
+#ifdef __ANDROID__
+#include <android/log.h>
+#include <thread>
+
+// Android has no terminal: what's printed goes to the log, for adb logcat
+// (adb logcat -s linthesia)
+static void LogOutput() {
+  static int pipes[2];
+  if (pipe(pipes) != 0)
+    return;
+  setvbuf(stdout, nullptr, _IOLBF, 0);
+  setvbuf(stderr, nullptr, _IONBF, 0);
+  dup2(pipes[1], STDOUT_FILENO);
+  dup2(pipes[1], STDERR_FILENO);
+  std::thread([] {
+    FILE *in = fdopen(pipes[0], "r");
+    char line[1024];
+    while (in && fgets(line, sizeof(line), in)) {
+      line[strcspn(line, "\n")] = 0;
+      __android_log_write(ANDROID_LOG_INFO, "linthesia", line);
+    }
+  }).detach();
+}
+
+// The game's files in the app's own folder, the only one it can write to.
+// GLib's folders (g_get_user_config_dir...) follow these.
+static void AppFolders() {
+  const char *internal = SDL_AndroidGetInternalStoragePath();
+  if (!internal)
+    return;
+  const string home = internal;
+  setenv("HOME", home.c_str(), 1);
+  setenv("XDG_CONFIG_HOME", (home + "/config").c_str(), 1);
+  setenv("XDG_DATA_HOME", (home + "/data").c_str(), 1);
+  setenv("XDG_CACHE_HOME", (home + "/cache").c_str(), 1);
+}
+#endif
+
 int main(int argc, char *argv[]) {
+#ifdef __ANDROID__
+  LogOutput();
+  AppFolders();
+#endif
   setlocale (LC_ALL, "");
   textdomain("linthesia");
 
@@ -728,28 +769,20 @@ int main(int argc, char *argv[]) {
 
     /* Loading the Sqlite Library
     */
-    string tmp_user_db_str = UserSetting::Get(SQLITE_DB_KEY, "");
+    string sqlite_db = UserSetting::Get(SQLITE_DB_KEY, "");
 
-    if (tmp_user_db_str.empty() ) {
-      struct stat st;
-
-      // no user pref : let's create one !
-      struct passwd *pw = getpwuid(getuid());
-      sqlite_db_str = strcat(pw->pw_dir, "/.local/linthesia");
-      if ( stat(sqlite_db_str, &st) == -1) {
-        const int dir_err = mkdir(sqlite_db_str, S_IRWXU | S_IRWXG | S_IROTH | S_IXOTH);
-        if (-1 == dir_err)
-        {
-          fprintf(stderr, _("Error creating directory : %s\n"), sqlite_db_str);
-          exit(1);
-        }
+    if (sqlite_db.empty()) {
+      // no user pref : let's create one ! In the home folder's .local,
+      // made if it isn't there yet
+      const string folder = string(g_get_home_dir()) + "/.local/linthesia";
+      if (g_mkdir_with_parents(folder.c_str(), 0755) != 0) {
+        fprintf(stderr, _("Error creating directory : %s\n"), folder.c_str());
+        return 1;
       }
-      sqlite_db_str = strcat(sqlite_db_str, "/music.sqlite");
-      UserSetting::Set(SQLITE_DB_KEY, sqlite_db_str);
-    } else {
-        // user pref exist : let's use it !
-        sqlite_db_str = (char*) tmp_user_db_str.c_str();
+      sqlite_db = folder + "/music.sqlite";
+      UserSetting::Set(SQLITE_DB_KEY, sqlite_db);
     }
+    const char *sqlite_db_str = sqlite_db.c_str();
 
     if (sqlite3_open(sqlite_db_str, &db)) {
       fprintf(stderr, _("Can't open database: %s\n"), sqlite3_errmsg(db));

@@ -13,6 +13,16 @@ if host_machine.system() == 'darwin'
     meson.get_compiler('cpp').find_library('intl'),
   ]
   midi_source = files('MidiCommMac.cpp')
+elif host_machine.system() == 'android'
+  # gettext from proxy-libintl, made by make android with the rest, in
+  # the folder its cross file names
+  cpp = meson.get_compiler('cpp')
+  platform_dependencies = [
+    cpp.find_library('intl', dirs: meson.get_external_property('libraries', [])),
+    cpp.find_library('log'),
+    cpp.find_library('android'),
+  ]
+  midi_source = files('MidiCommAndroid.cpp')
 else
   platform_dependencies = [dependency('alsa')]
   midi_source = files('MidiComm.cpp')
@@ -100,10 +110,22 @@ game_sources = files(
   'FileSelector.cpp',
 ) + midi_source
 
-executable('linthesia',
-           config,
-           game_sources,
-           'main.cpp',
-           dependencies : dependencies,
-           link_with: libmidi,
-           install : true)
+if host_machine.system() == 'android'
+  # Loaded by SDL's Java activity, which calls main() in it
+  shared_library('main',
+                 config,
+                 game_sources,
+                 'main.cpp',
+                 dependencies : dependencies,
+                 link_with: libmidi,
+                 link_args: ['-Wl,--no-undefined'],
+                 install : false)
+else
+  executable('linthesia',
+             config,
+             game_sources,
+             'main.cpp',
+             dependencies : dependencies,
+             link_with: libmidi,
+             install : true)
+endif

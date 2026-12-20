@@ -1,0 +1,49 @@
+plugins {
+    id 'com.android.application'
+}
+
+// Given by make android (extra/android.sh), from extra/android.versions:
+// these are only for Android Studio, after one make android
+def setting = { String name, def otherwise -> findProperty("linthesia.$name") ?: otherwise }
+def built = file(setting('native', "$rootDir/../build-android/apk"))
+
+android {
+    namespace 'com.github.linthesia'
+    compileSdk Integer.parseInt("${setting('compileSdk', 36)}")
+    buildToolsVersion "${setting('buildTools', '36.1.0')}"
+    // Only to strip the libraries
+    ndkVersion "${setting('ndk', '29.0.14206865')}"
+
+    defaultConfig {
+        applicationId 'com.github.linthesia'
+        minSdk Integer.parseInt("${setting('minSdk', 29)}")
+        targetSdk Integer.parseInt("${setting('compileSdk', 36)}")
+        versionCode Integer.parseInt("${setting('code', 800)}")
+        versionName "${setting('version', '0.8.0')}"
+        ndk {
+            abiFilters "${setting('abi', 'arm64-v8a')}"
+        }
+    }
+
+    // The game and SDL, built apart; SDL's Java side, of the same version
+    sourceSets.main {
+        java.srcDirs += "$built/java"
+        jniLibs.srcDirs = ["$built/jniLibs"]
+        res.srcDirs += "$built/res"
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    lint {
+        abortOnError false
+    }
+}

@@ -48,7 +48,10 @@ subdir('po')
 subdir('src')
 subdir('tests')
 
-import('gnome').post_install(
-  # There's no icon theme on macOS, nor its tool without GTK
-  gtk_update_icon_cache: host_machine.system() != 'darwin',
-)
+# Nothing is installed for Android: the APK is made of it (make android)
+if host_machine.system() != 'android'
+  import('gnome').post_install(
+    # There's no icon theme on macOS, nor its tool without GTK
+    gtk_update_icon_cache: host_machine.system() != 'darwin',
+  )
+endif

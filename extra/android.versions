@@ -1,0 +1,29 @@
+# What make android-prereqs and make android use, read by extra/android.sh.
+# The same everywhere: here, on a Mac and in CI. The Android Gradle Plugin's
+# version is in android/build.gradle.
+
+# Into ANDROID_HOME (~/Android/Sdk, Android Studio's, if it's not set).
+# cmdline-tools 19.0: from 24.0, sdkmanager hands over to Google's Android
+# CLI, which sends usage data and doesn't ask for the licenses.
+CMDLINE_TOOLS=13114758
+PLATFORM=36
+BUILD_TOOLS=36.1.0
+NDK=29.0.14206865
+CMAKE=3.31.6
+
+# The oldest Android it runs on: 10, the first with native MIDI (AMidi)
+MIN_SDK=29
+ABI=arm64-v8a
+
+# Into ANDROID_HOME/linthesia, only for this
+JDK=17.0.21+9
+GRADLE=8.14.3
+
+# Built for Android, into build-android/
+SDL2=2.32.10
+SDL2_IMAGE=2.8.12
+SDL2_TTF=2.24.0
+GLIB=2.90.3
+PROXY_LIBINTL=0.5
+SQLITE=3550000
+SQLITE_YEAR=2026

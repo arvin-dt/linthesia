@@ -148,8 +148,7 @@ deb: linux-only release-build ## (Linux only) Make a .deb, for Debian and Ubuntu
 	       '$(RELEASE_DIR)/deb/usr/share/icons/hicolor/icon-theme.cache'
 	@mkdir -p '$(RELEASE_DIR)/deb/DEBIAN' '$(RELEASE_DIR)/deb/debian' '$(PACKAGES)'
 	@echo 'Source: linthesia' > '$(RELEASE_DIR)/deb/debian/control'
-	@cd '$(RELEASE_DIR)/deb' && depends=$$(dpkg-shlibdeps -O --ignore-missing-info -e usr/bin/linthesia \
-	    -l"$$(dirname "$$(find usr/lib -name 'liblibmidi*' | head -n 1)")" 2>/dev/null | sed -n 's/^shlibs:Depends=//p') && \
+	@cd '$(RELEASE_DIR)/deb' && depends=$$(dpkg-shlibdeps -O --ignore-missing-info -e usr/bin/linthesia 2>/dev/null | sed -n 's/^shlibs:Depends=//p') && \
 	  rm -r debian && \
 	  printf '%s\n' 'Package: linthesia' 'Version: $(VERSION)' "Architecture: $$(dpkg --print-architecture)" \
 	    'Maintainer: Linthesia developers <https://github.com/linthesia/linthesia>' \

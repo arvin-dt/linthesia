@@ -128,6 +128,14 @@ namespace AudioCapture {
 #ifdef __linux__
     prctl(PR_SET_PDEATHSIG, SIGINT);
 #endif
+#if !GLIB_CHECK_VERSION(2, 74, 0)
+    // Nothing to read, as G_SPAWN_STDIN_FROM_DEV_NULL does from GLib 2.74 (the AppImage is built with 2.72)
+    const int null = open("/dev/null", O_RDONLY);
+    if (null > 0) {
+      dup2(null, 0);
+      close(null);
+    }
+#endif
   }
 
   // How loud a window must be to be more than the quiet of the room, or of a pause in the song.
@@ -325,8 +333,11 @@ namespace AudioCapture {
       args.push_back(0);
 
       shared_ptr<Session> s = make_shared<Session>();
-      const GSpawnFlags flags = static_cast<GSpawnFlags>(G_SPAWN_DO_NOT_REAP_CHILD | G_SPAWN_STDERR_TO_DEV_NULL |
-                                                         G_SPAWN_STDIN_FROM_DEV_NULL);
+      const GSpawnFlags flags = static_cast<GSpawnFlags>(G_SPAWN_DO_NOT_REAP_CHILD | G_SPAWN_STDERR_TO_DEV_NULL
+#if GLIB_CHECK_VERSION(2, 74, 0)
+                                                         | G_SPAWN_STDIN_FROM_DEV_NULL
+#endif
+                                                         );
       if (!g_spawn_async_with_pipes(0, args.data(), 0, flags, EndsWithParent, 0, &s->pid, 0, &s->fd, 0, 0))
         continue;
       fcntl(s->fd, F_SETFD, FD_CLOEXEC);

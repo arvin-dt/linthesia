@@ -105,7 +105,4 @@ executable('linthesia',
            'main.cpp',
            dependencies : dependencies,
            link_with: libmidi,
-           # Where libmidi is installed: macOS doesn't look there by itself, and
-           # Linux only does in /usr (make install-user puts it in ~/.local)
-           install_rpath: host_machine.system() == 'darwin' or prefix != '/usr' ? prefix / get_option('libdir') : '',
            install : true)

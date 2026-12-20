@@ -229,9 +229,14 @@ static void Screenshot(const string &name) {
   glReadPixels(0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
 
   // From the bottom up
-  SDL_Surface *s = SDL_CreateRGBSurfaceWithFormat(0, w, h, 32, SDL_PIXELFORMAT_RGBX32);
-  for (int y = 0; y < h; ++y)
-    memcpy(static_cast<char *>(s->pixels) + y * s->pitch, &pixels[(h - 1 - y) * w * 4], w * 4);
+  // Opaque: the window's alpha isn't meant to be seen (RGBX32 is newer than SDL 2.0.20, for the AppImage)
+  SDL_Surface *s = SDL_CreateRGBSurfaceWithFormat(0, w, h, 32, SDL_PIXELFORMAT_RGBA32);
+  for (int y = 0; y < h; ++y) {
+    unsigned char *row = static_cast<unsigned char *>(s->pixels) + y * s->pitch;
+    memcpy(row, &pixels[(h - 1 - y) * w * 4], w * 4);
+    for (int x = 0; x < w; ++x)
+      row[x * 4 + 3] = 0xFF;
+  }
 
   const string path = STRING(folder << "/" << name << "-" << w << "x" << h << ".png");
   CHECK(IMG_SavePNG(s, path.c_str()) == 0);

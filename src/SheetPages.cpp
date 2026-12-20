@@ -358,7 +358,7 @@ shared_ptr<SheetJob> SheetJob::Start(Notation::Score score) {
     else
       utime(cache.c_str(), 0);
 
-    job->m_pages = move(pages);
+    job->m_pages = std::move(pages);
     job->m_done = true;
   }).detach();
   return job;

@@ -15,7 +15,6 @@
 namespace DataPaths {
   std::string Graphics();
   std::string Music();
-  std::string Schemas();
 
   // Moved with its files, so the paths it was built with don't count
   bool Relocated();

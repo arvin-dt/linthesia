@@ -23,9 +23,9 @@ ifneq ($(MACOS),)
 BREW        := $(shell command -v brew 2>/dev/null)
 BREW_PREFIX := $(if $(BREW),$(shell '$(BREW)' --prefix),/usr/local)
 PREFIX      ?= $(BREW_PREFIX)
-BREW_PKGS   := pkg-config meson ninja gettext glib glibmm@2.66 sqlite sdl2 sdl2_ttf sdl2_image
+BREW_PKGS   := pkg-config meson ninja gettext glib sqlite sdl2 sdl2_ttf sdl2_image
 # Formulae that brew keeps out of its prefix, so pkg-config has to be told
-KEG_ONLY    := sqlite glibmm@2.66
+KEG_ONLY    := sqlite
 EMPTY       :=
 SPACE       := $(EMPTY) $(EMPTY)
 # And its headers and libraries, such as gettext's, which the compiler doesn't look in
@@ -47,7 +47,7 @@ SUDO = $(if $(shell p='$(PREFIX)'; while [ ! -e "$$p" ] && [ "$$p" != / ]; do p=
 # Libraries come from BUILD-DEPENDS. These are the tools to build and
 # install with, and what's needed to hear something.
 BUILD_TOOLS := build-essential pkg-config meson ninja-build gettext \
-               libglib2.0-bin gtk-update-icon-cache
+               gtk-update-icon-cache
 SYNTH       := fluidsynth fluid-soundfont-gm alsa-utils
 
 SERVICE      := fluidsynth.service
@@ -144,8 +144,7 @@ deb: linux-only release-build ## (Linux only) Make a .deb, for Debian and Ubuntu
 	@rm -rf 'build-release/deb'
 	@cp -a '$(STAGE)' '$(RELEASE_DIR)/deb'
 	@# Made by dpkg when it installs, for every package
-	@rm -f '$(RELEASE_DIR)/deb/usr/share/glib-2.0/schemas/gschemas.compiled' \
-	       '$(RELEASE_DIR)/deb/usr/share/icons/hicolor/icon-theme.cache'
+	@rm -f '$(RELEASE_DIR)/deb/usr/share/icons/hicolor/icon-theme.cache'
 	@mkdir -p '$(RELEASE_DIR)/deb/DEBIAN' '$(RELEASE_DIR)/deb/debian' '$(PACKAGES)'
 	@echo 'Source: linthesia' > '$(RELEASE_DIR)/deb/debian/control'
 	@cd '$(RELEASE_DIR)/deb' && depends=$$(dpkg-shlibdeps -O --ignore-missing-info -e usr/bin/linthesia 2>/dev/null | sed -n 's/^shlibs:Depends=//p') && \
@@ -173,7 +172,6 @@ appimage: linux-only release-build $(LINUXDEPLOY) ## (Linux only) Make an AppIma
 	@rm -rf 'build-release/AppDir'
 	@mkdir -p '$(RELEASE_DIR)/AppDir' '$(PACKAGES)'
 	@cp -a '$(STAGE)/usr' '$(RELEASE_DIR)/AppDir/'
-	glib-compile-schemas '$(RELEASE_DIR)/AppDir/usr/share/glib-2.0/schemas'
 	cd '$(RELEASE_DIR)' && APPIMAGE_EXTRACT_AND_RUN=1 NO_STRIP=1 LINUXDEPLOY_OUTPUT_VERSION='$(VERSION)' \
 	  "$(CURDIR)/$(LINUXDEPLOY)" --appdir AppDir --output appimage \
 	  -d AppDir/usr/share/applications/linthesia.desktop -i AppDir/usr/share/icons/hicolor/128x128/apps/linthesia.png
@@ -193,7 +191,6 @@ dmg: macos-only release-build ## (macOS only) Make a .dmg with Linthesia.app, wh
 	@sed 's/@VERSION@/$(VERSION)/g' extra/Info.plist.in > '$(DMG_APP)/Contents/Info.plist'
 	cp '$(STAGE)/usr/local/bin/linthesia' '$(DMG_APP)/Contents/MacOS/'
 	cp -R '$(STAGE)/usr/local/share' '$(DMG_APP)/Contents/Resources/'
-	glib-compile-schemas '$(DMG_APP)/Contents/Resources/share/glib-2.0/schemas'
 	dylibbundler -of -b -x '$(DMG_APP)/Contents/MacOS/linthesia' -d '$(DMG_APP)/Contents/Frameworks' \
 	  -p @executable_path/../Frameworks/ -s '$(STAGE)/usr/local/lib' $(foreach f,$(KEG_ONLY),-s '$(BREW_PREFIX)/opt/$(f)/lib')
 	@for s in 16 32 128 256 512; do \

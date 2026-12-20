@@ -15,7 +15,6 @@
 #include <iostream>
 #include <set>
 
-#include <glibmm.h>
 #include <glib/gstdio.h>
 #include <SDL_ttf.h>
 
@@ -241,7 +240,7 @@ namespace Appearance {
       return;
 
     while (const char *entry = g_dir_read_name(d)) {
-      const string path = Glib::build_filename(dir, entry);
+      const string path = dir + "/" + entry;
 
       if (g_file_test(path.c_str(), G_FILE_TEST_IS_DIR)) {
         if (depth < 6)
@@ -279,9 +278,9 @@ namespace Appearance {
 #ifdef __APPLE__
     ScanFonts("/System/Library/Fonts", seen, fonts, 0);
     ScanFonts("/Library/Fonts", seen, fonts, 0);
-    ScanFonts(Glib::build_filename(Glib::get_home_dir(), "Library", "Fonts"), seen, fonts, 0);
+    ScanFonts(string(g_get_home_dir()) + "/Library/Fonts", seen, fonts, 0);
 #endif
-    ScanFonts(Glib::build_filename(Glib::get_user_data_dir(), "fonts"), seen, fonts, 0);
+    ScanFonts(string(g_get_user_data_dir()) + "/fonts", seen, fonts, 0);
 
     sort(fonts.begin(), fonts.end(),
          [](const Font &a, const Font &b) { return a.name < b.name; });

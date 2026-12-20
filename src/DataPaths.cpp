@@ -68,8 +68,4 @@ namespace DataPaths {
   string Music() {
     return Relocated() ? Share() + "/linthesia/music" : MUSICDIR;
   }
-
-  string Schemas() {
-    return Relocated() ? Share() + "/glib-2.0/schemas" : SCHEMADIR;
-  }
 };

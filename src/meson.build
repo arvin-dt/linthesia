@@ -19,7 +19,8 @@ else
 endif
 
 dependencies = platform_dependencies + [
-  dependency('giomm-2.4'),
+  dependency('glib-2.0'),
+  dependency('gio-2.0'),
   dependency('sqlite3'),
   # SDL_RenderGeometry
   dependency('SDL2', version: '>= 2.0.18'),

@@ -1,7 +1,6 @@
 # Only built by "meson test" (or "make test")
 
 run = find_program('run.sh')
-schema = files('../extra/com.github.linthesia.linthesia.gschema.xml')
 
 # What make installs, with stand-ins for everything that would. The
 # optional programs are only installed on Linux (make sheet-music etc.)
@@ -46,15 +45,15 @@ foreach name : names
 
   # These use real MIDI connections and real time, so nothing else should run
   if name.startswith('alsa')
-    test(name, run, args: [schema, 'alsa', program], suite: 'alsa', is_parallel: false, timeout: 120)
+    test(name, run, args: ['alsa', program], suite: 'alsa', is_parallel: false, timeout: 120)
   elif name == 'tape' or name == 'versions'
-    test(name, run, args: [schema, 'none', program], suite: 'game')
+    test(name, run, args: ['none', program], suite: 'game')
   else
     foreach size : [['800', '600'], ['1280', '720']]
       # On macOS the clipboard is the one of the system, so two at once would
       # each read what the other copied
       test('@0@ @1@x@2@'.format(name, size[0], size[1]), run,
-           args: [schema, 'none', program, size], suite: 'game', timeout: 240,
+           args: ['none', program, size], suite: 'game', timeout: 240,
            is_parallel: name != 'sheet' or host_machine.system() != 'darwin')
     endforeach
   endif

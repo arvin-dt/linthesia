@@ -330,7 +330,6 @@ void KeyboardDisplay::DrawGuides(Renderer &renderer, int key_count, int key_widt
   const SDL_Color thin(Renderer::ToColor(0x50,0x50,0x50));
 
   char current_white = m_keyboard.GetStartingNote() - 1;
-  int current_octave = m_keyboard.GetStartingOctave();
   for (int i = 0; i < key_count + 1; ++i) {
 
     const int key_x = i * (key_width + key_space) + x_offset - 1;
@@ -367,9 +366,6 @@ void KeyboardDisplay::DrawGuides(Renderer &renderer, int key_count, int key_widt
     current_white++;
     if (current_white == 'H')
       current_white = 'A';
-
-    if (current_white == 'C')
-      current_octave++;
   }
 }
 

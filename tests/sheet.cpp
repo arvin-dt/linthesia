@@ -1062,12 +1062,12 @@ static void TestView() {
   Step();
   Screenshot("playing-paused");
   unsigned char above[4], keys[4];
-  const int keys_top = s_play->m_keyboard->KeysTop(s_play->m_notes_top), screen = state_manager->GetStateHeight();
-  glReadPixels(20, screen - 1 - (s_play->m_notes_top + 10), 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, above);
+  const int keys_top = s_play->m_keyboard->KeysTop(s_play->m_notes_top);
+  ReadPixel(20, s_play->m_notes_top + 10, above);
   CHECK(above[0] < 20 && above[1] < 20 && above[2] < 20);
   bool white = false;
   for (int x = 200; x < 300; ++x) {
-    glReadPixels(x, screen - 1 - (s_play->CalcKeyboardHeight() - 6), 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, keys);
+    ReadPixel(x, s_play->CalcKeyboardHeight() - 6, keys);
     white |= (keys[0] > 200 && keys[1] > 200 && keys[2] > 200);
   }
   CHECK(white && keys_top < s_play->CalcKeyboardHeight());

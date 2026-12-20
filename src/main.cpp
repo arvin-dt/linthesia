@@ -44,6 +44,7 @@
 
 #include <iostream>
 #include <libgen.h>
+#include <cstring>
 #ifdef __APPLE__
 #include <mach-o/dyld.h>
 #endif
@@ -147,7 +148,7 @@ protected:
   // In pixels, which on a Retina Mac are more than the window's points
   void get_drawable_size(int *w, int *h) const
   {
-    SDL_GL_GetDrawableSize(m_sdl_window, w, h);
+    Renderer::GetOutputSize(w, h);
   }
 
 
@@ -238,10 +239,10 @@ void DrawingArea::SetFocused(bool focused) {
 
   m_focused = focused;
   if (focused)
-    SDL_GL_SetSwapInterval(m_swap_interval);
+    Renderer::SetVSync(m_swap_interval);
   else {
-    m_swap_interval = SDL_GL_GetSwapInterval();
-    SDL_GL_SetSwapInterval(0);
+    m_swap_interval = Renderer::GetVSync();
+    Renderer::SetVSync(0);
     state_manager->ClearTouches();
   }
 }
@@ -504,17 +505,6 @@ bool DrawingArea::on_key_release(SDL_KeyboardEvent& event) {
 }
 
 void DrawingArea::on_configure_event() {
-  glClearColor(.25, .25, .25, 1.0);
-  glClearDepth(1.0);
-
-  glDisable(GL_DEPTH_TEST);
-  glEnable(GL_TEXTURE_2D);
-
-  glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-  glEnable(GL_BLEND);
-
-  glShadeModel(GL_SMOOTH);
-
   Compatible::UpdateUIScale();
   const double scale = Compatible::GetUIScale();
   const int logical_width = static_cast<int>(get_width() / scale);
@@ -522,15 +512,11 @@ void DrawingArea::on_configure_event() {
 
   int drawable_w, drawable_h;
   get_drawable_size(&drawable_w, &drawable_h);
-  glViewport(0, 0, drawable_w, drawable_h);
-  glMatrixMode(GL_PROJECTION);
-  glLoadIdentity();
-  glOrtho(0, logical_width, 0, logical_height, -1, 1);
+  Renderer::SetScale(static_cast<float>(drawable_w) / logical_width,
+                     static_cast<float>(drawable_h) / logical_height);
 
   state_manager->SetStateDimensions(logical_width, logical_height);
   state_manager->Update(window_state.JustActivated());
-
-  glEnd();
 }
 
 void DrawingArea::on_expose_event(SDL_WindowEvent& /* event */) {
@@ -804,7 +790,7 @@ int main(int argc, char *argv[]) {
       default_sw = min(default_sw, usable.w);
       default_sh = min(default_sh, usable.h);
     }
-    Uint32 flags = SDL_WINDOW_OPENGL;
+    Uint32 flags = 0;
 
     // Lauch fullscreen if asked for it OR if neither fullllscreen and windowed is asked AND we are not in jail.
     bool injail = true; // FIXME : how to detect we are injail without doing something nasty ?
@@ -837,8 +823,7 @@ int main(int argc, char *argv[]) {
       throw LinthesiaSDLError(_("Could not create window"));
 
 
-    SDL_GLContext gl_context = SDL_GL_CreateContext(sdl_window);
-    if (gl_context == nullptr)
+    if (!Renderer::Create(sdl_window))
       throw LinthesiaSDLError(_("Could not create GL Context"));
 
     {
@@ -948,7 +933,7 @@ int main(int argc, char *argv[]) {
     midiStop();
     window_state.Deactivate();
 
-    SDL_GL_DeleteContext(gl_context);
+    Renderer::Destroy();
     SDL_DestroyWindow(sdl_window);
     delete dpms_thread;
     SDL_Quit();

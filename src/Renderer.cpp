@@ -10,31 +10,54 @@
 #include "Tga.h"
 #include "OSGraphics.h"
 
-//#include <GL/glx.h>
-//#include <GL/glext.h>
-//#include <stdio.h>
-
-#include <limits>
-
 using namespace std;
 
-// These are static because OpenGL is (essentially) static
-static unsigned int last_texture_id = numeric_limits<unsigned int>::max();
-
-void SelectTexture(unsigned int texture_id) {
-
-  if (texture_id == last_texture_id)
-    return;
-
-  glBindTexture(GL_TEXTURE_2D, texture_id);
-  last_texture_id = texture_id;
-}
-
+SDL_Renderer *Renderer::s_renderer = nullptr;
+SDL_Color Renderer::s_color = { 0xFF, 0xFF, 0xFF, 0xFF };
+int Renderer::s_vsync = 1;
 
 Renderer::Renderer(SDL_Window* sdl_window) :
   m_xoffset(0),
   m_yoffset(0),
   m_sdl_window(sdl_window) {
+}
+
+bool Renderer::Create(SDL_Window *window) {
+  Destroy();
+  s_renderer = SDL_CreateRenderer(window, -1, SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC);
+  // Without a GPU, such as for the tests
+  if (!s_renderer)
+    s_renderer = SDL_CreateRenderer(window, -1, 0);
+  if (!s_renderer)
+    return false;
+
+  SDL_SetRenderDrawBlendMode(s_renderer, SDL_BLENDMODE_BLEND);
+  s_vsync = 1;
+  return true;
+}
+
+void Renderer::Destroy() {
+  if (s_renderer)
+    SDL_DestroyRenderer(s_renderer);
+  s_renderer = nullptr;
+}
+
+void Renderer::SetScale(float x, float y) {
+  SDL_RenderSetScale(s_renderer, x, y);
+}
+
+void Renderer::GetOutputSize(int *w, int *h) {
+  SDL_GetRendererOutputSize(s_renderer, w, h);
+}
+
+void Renderer::Clear(SDL_Color c) {
+  SDL_SetRenderDrawColor(s_renderer, c.r, c.g, c.b, 0xFF);
+  SDL_RenderClear(s_renderer);
+}
+
+bool Renderer::ReadPixels(int w, int h, vector<unsigned char> &pixels) {
+  pixels.resize(static_cast<size_t>(w) * h * 4);
+  return SDL_RenderReadPixels(s_renderer, nullptr, SDL_PIXELFORMAT_RGBA32, pixels.data(), w * 4) == 0;
 }
 
 SDL_Color Renderer::ToColor(int r, int g, int b, int a) {
@@ -48,108 +71,74 @@ SDL_Color Renderer::ToColor(int r, int g, int b, int a) {
   return c;
 }
 
+void Renderer::SetVSync(int interval) {
+  if (interval == s_vsync)
+    return;
+  if (SDL_RenderSetVSync(s_renderer, interval) == 0)
+    s_vsync = interval;
+}
+
 void Renderer::SetVSyncInterval(int /* interval */) {
-// #ifdef WIN32
-
-//    const char *extensions = reinterpret_cast<const char*>(static_cast<const unsigned char*>(glGetString( GL_EXTENSIONS )));
-
-//    // Check if the WGL_EXT_swap_control extension is supported.
-//    if (strstr(extensions, "WGL_EXT_swap_control") == 0) return;
-
-//    typedef BOOL (APIENTRY *SWAP_INTERVAL_PROC)( int );
-//    SWAP_INTERVAL_PROC wglSwapIntervalEXT = (SWAP_INTERVAL_PROC)wglGetProcAddress( "wglSwapIntervalEXT" );
-//    if (wglSwapIntervalEXT) wglSwapIntervalEXT(interval);
-
-// #else
-
-//    GLint i = interval;
-//    GLboolean ret = aglSetInteger(m_glcontext, AGL_SWAP_INTERVAL, &i);
-//    if (ret == GL_FALSE)
-//    {
-//       // LOGTODO!
-//       // This is non-critical.  V-Sync might just not be supported.
-//    }
-
-// #endif
-
-// X
-/*
-  static bool m_vsync_initialized = false;
-  if (!m_vsync_initialized) {
-    m_vsync_initialized = true;
-    Display * x11_display = XOpenDisplay(0);
-
-    static PFNGLXSWAPINTERVALEXTPROC glXSwapIntervalEXT = NULL;
-    static PFNGLXSWAPINTERVALSGIPROC glXSwapIntervalMESA = NULL;
-    static PFNGLXSWAPINTERVALSGIPROC glXSwapIntervalSGI = NULL;
-
-    string extensions = glXQueryExtensionsString(x11_display, DefaultScreen(x11_display));
-    if (extensions.find("GLX_EXT_swap_control") != -1) {
-      glXSwapIntervalEXT  = (PFNGLXSWAPINTERVALEXTPROC) glXGetProcAddressARB((const GLubyte*)"glXSwapIntervalEXT");
-      cout << "GLX_EXT_swap_control supported\n";
-    }
-    if (extensions.find("GLX_MESA_swap_control") != -1) {
-      glXSwapIntervalMESA = (PFNGLXSWAPINTERVALSGIPROC) glXGetProcAddressARB((const GLubyte*)"glXSwapIntervalMESA");
-      cout << "GLX_MESA_swap_control supported\n";
-    }
-    if (extensions.find("GLX_SGI_swap_control") != -1) {
-      glXSwapIntervalSGI  = (PFNGLXSWAPINTERVALSGIPROC) glXGetProcAddressARB((const GLubyte*)"glXSwapIntervalSGI");
-      cout << "GLX_SGI_swap_control supported\n";
-    }
-
-    int val = interval != 0 ? 1 : 0;
-    if (glXSwapIntervalMESA) {
-      glXSwapIntervalSGI(val);
-      cout << "glXSwapIntervalSGI set to " << val << "\n";
-    }
-    if (glXSwapIntervalSGI) {
-      glXSwapIntervalMESA(val);
-      cout << "glXSwapIntervalMESA set to " << val << "\n";
-    }
-    if (glXSwapIntervalEXT) {
-      GLXDrawable drawable = glXGetCurrentDrawable();
-      glXSwapIntervalEXT(x11_display, drawable, val);
-      cout << "glXSwapIntervalEXT set to " << val << "\n";
-    }
-  }
-  */
 }
 
 void Renderer::SwapBuffers() {
-  SDL_GL_SwapWindow(m_sdl_window);
-}
-
-void Renderer::ForceTexture(unsigned int texture_id) {
-  last_texture_id = numeric_limits<unsigned int>::max();
-  SelectTexture(texture_id);
+  SDL_RenderPresent(s_renderer);
 }
 
 void Renderer::SetColor(SDL_Color c) {
-  SetColor(c.r, c.g, c.b, c.a);
+  s_color = c;
 }
 
 void Renderer::SetColor(int r, int g, int b, int a) {
-  glColor4f(r / 255.0f, g / 255.0f, b / 255.0f, a / 255.0f);
+  s_color = ToColor(r, g, b, a);
 }
 
 void Renderer::DrawQuad(int x, int y, int w, int h) {
-  SelectTexture(0);
-
-  glBegin(GL_QUADS);
-  glVertex3i(   x + m_xoffset,   y + m_yoffset, 0);
-  glVertex3i( x+w + m_xoffset,   y + m_yoffset, 0);
-  glVertex3i( x+w + m_xoffset, y+h + m_yoffset, 0);
-  glVertex3i(   x + m_xoffset, y+h + m_yoffset, 0);
-  glEnd();
+  SDL_SetRenderDrawColor(s_renderer, s_color.r, s_color.g, s_color.b, s_color.a);
+  const SDL_FRect r = { static_cast<float>(x + m_xoffset), static_cast<float>(y + m_yoffset),
+                        static_cast<float>(w), static_cast<float>(h) };
+  SDL_RenderFillRectF(s_renderer, &r);
 }
 
 void Renderer::DrawPolygon(const std::vector<std::pair<float, float> > &points) {
-  SelectTexture(0);
+  if (points.size() < 3)
+    return;
 
-  glBegin(GL_POLYGON);
-  for (size_t i = 0; i < points.size(); ++i)
-    glVertex2f(points[i].first + m_xoffset, points[i].second + m_yoffset);
-  glEnd();
+  // A fan of triangles, from the first point
+  vector<SDL_Vertex> vertices;
+  vertices.reserve(points.size());
+  for (const auto &p : points) {
+    SDL_Vertex v;
+    v.position = { p.first + m_xoffset, p.second + m_yoffset };
+    v.color = s_color;
+    v.tex_coord = { 0, 0 };
+    vertices.push_back(v);
+  }
+  vector<int> indices;
+  indices.reserve((points.size() - 2) * 3);
+  for (int i = 1; i + 1 < static_cast<int>(points.size()); ++i) {
+    indices.push_back(0);
+    indices.push_back(i);
+    indices.push_back(i + 1);
+  }
+  SDL_RenderGeometry(s_renderer, nullptr, vertices.data(), static_cast<int>(vertices.size()),
+                     indices.data(), static_cast<int>(indices.size()));
+}
+
+void Renderer::DrawTexture(SDL_Texture *texture, float x1, float y1, float x2, float y2,
+                           float u1, float v1, float u2, float v2) {
+  if (!texture)
+    return;
+
+  const SDL_Color c = s_color;
+  const SDL_Vertex vertices[4] = {
+    { { x1, y1 }, c, { u1, v1 } },
+    { { x2, y1 }, c, { u2, v1 } },
+    { { x2, y2 }, c, { u2, v2 } },
+    { { x1, y2 }, c, { u1, v2 } },
+  };
+  const int indices[6] = { 0, 1, 2, 0, 2, 3 };
+  SDL_RenderGeometry(s_renderer, texture, vertices, 4, indices, 6);
 }
 
 void Renderer::DrawTga(const Tga *tga, int x, int y) const {
@@ -158,22 +147,7 @@ void Renderer::DrawTga(const Tga *tga, int x, int y) const {
 
 void Renderer::DrawTga(const Tga *tga, int in_x, int in_y, int width, int height,
                        int src_x, int src_y) const {
-
-  const int x = in_x + m_xoffset;
-  const int y = in_y + m_yoffset;
-
-  const double tx = static_cast<double>(src_x) / static_cast<double>(tga->GetWidth());
-  const double ty = -static_cast<double>(src_y) / static_cast<double>(tga->GetHeight());
-  const double tw = static_cast<double>(width) / static_cast<double>(tga->GetWidth());
-  const double th = -static_cast<double>(height)/ static_cast<double>(tga->GetHeight());
-
-  SelectTexture(tga->GetId());
-  glBegin(GL_QUADS);
-  glTexCoord2d(   tx,    ty); glVertex3i(      x,        y, 0);
-  glTexCoord2d(   tx, ty+th); glVertex3i(      x, y+height, 0);
-  glTexCoord2d(tx+tw, ty+th); glVertex3i(x+width, y+height, 0);
-  glTexCoord2d(tx+tw,    ty); glVertex3i(x+width,        y, 0);
-  glEnd();
+  DrawStretchedTga(tga, in_x, in_y, width, height, src_x, src_y, width, height);
 }
 
 void Renderer::DrawStretchedTga(const Tga *tga, int x, int y, int w, int h) const {
@@ -182,22 +156,14 @@ void Renderer::DrawStretchedTga(const Tga *tga, int x, int y, int w, int h) cons
 
 void Renderer::DrawStretchedTga(const Tga *tga, int x, int y, int w, int h,
                                 int src_x, int src_y, int src_w, int src_h) const {
-  const int sx = x + m_xoffset;
-  const int sy = y + m_yoffset;
+  const float sx = static_cast<float>(x + m_xoffset);
+  const float sy = static_cast<float>(y + m_yoffset);
 
-  const double tx =  static_cast<double>(src_x) / static_cast<double>(tga->GetWidth());
-  const double ty = -static_cast<double>(src_y) / static_cast<double>(tga->GetHeight());
-  const double tw =  static_cast<double>(src_w) / static_cast<double>(tga->GetWidth());
-  const double th = -static_cast<double>(src_h) / static_cast<double>(tga->GetHeight());
+  const float tw = static_cast<float>(tga->GetWidth());
+  const float th = static_cast<float>(tga->GetHeight());
 
-  SelectTexture(tga->GetId());
-
-  glBegin(GL_QUADS);
-  glTexCoord2d(   tx,    ty); glVertex3i(  sx,   sy, 0);
-  glTexCoord2d(   tx, ty+th); glVertex3i(  sx, sy+h, 0);
-  glTexCoord2d(tx+tw, ty+th); glVertex3i(sx+w, sy+h, 0);
-  glTexCoord2d(tx+tw,    ty); glVertex3i(sx+w,   sy, 0);
-  glEnd();
+  DrawTexture(tga->GetId(), sx, sy, sx + w, sy + h,
+              src_x / tw, src_y / th, (src_x + src_w) / tw, (src_y + src_h) / th);
 }
 
 void Renderer::DrawCenteredTga(const Tga *tga, int cx, int cy, int max_w, int max_h) const {

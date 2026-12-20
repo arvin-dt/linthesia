@@ -323,14 +323,7 @@ void GameStateManager::Draw(Renderer &renderer) {
   // would be really easy.
 
   const SDL_Color background = Appearance::Map(Renderer::ToColor(64, 64, 64));
-  glClearColor(background.r / 255.0f, background.g / 255.0f, background.b / 255.0f, 1.0f);
-  glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
-
-  glMatrixMode(GL_MODELVIEW);
-  glLoadIdentity();
-  glTranslatef(0., static_cast<GLfloat>(GetStateHeight()), 0.);
-  glScalef (1., -1., 1.);
-  glTranslatef(0.375, 0.375, 0.);
+  Renderer::Clear(background);
 
   m_current_state->Draw(renderer);
 
@@ -346,7 +339,6 @@ void GameStateManager::Draw(Renderer &renderer) {
     fps_writer << fps;
   }
 
-  glFlush ();
   renderer.SwapBuffers();
 }
 

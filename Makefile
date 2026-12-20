@@ -47,7 +47,7 @@ SUDO = $(if $(shell p='$(PREFIX)'; while [ ! -e "$$p" ] && [ "$$p" != / ]; do p=
 # Libraries come from BUILD-DEPENDS. These are the tools to build and
 # install with, and what's needed to hear something.
 BUILD_TOOLS := build-essential pkg-config meson ninja-build gettext \
-               libgl-dev libglib2.0-bin gtk-update-icon-cache
+               libglib2.0-bin gtk-update-icon-cache
 SYNTH       := fluidsynth fluid-soundfont-gm alsa-utils
 
 SERVICE      := fluidsynth.service

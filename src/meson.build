@@ -19,10 +19,10 @@ else
 endif
 
 dependencies = platform_dependencies + [
-  dependency('gl'),
   dependency('giomm-2.4'),
   dependency('sqlite3'),
-  dependency('SDL2'),
+  # SDL_RenderGeometry
+  dependency('SDL2', version: '>= 2.0.18'),
   dependency('SDL2_ttf'),
   dependency('SDL2_image'),
   dependency('threads')

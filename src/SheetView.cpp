@@ -7,6 +7,7 @@
 #include "SheetView.h"
 #include "Appearance.h"
 #include "OSGraphics.h"
+#include "Renderer.h"
 #include "ProfileSettings.h"
 #include "SheetTracks.h"
 #include "TextWriter.h"
@@ -32,7 +33,7 @@ const static double Early = 0.1;
 
 SheetView::~SheetView() {
   for (const auto &t : m_textures)
-    glDeleteTextures(1, &t.second);
+    SDL_DestroyTexture(t.second);
 }
 
 void SheetView::Load() {
@@ -61,7 +62,7 @@ void SheetView::Toggle(const Midi &midi, const vector<Track::Properties> &tracks
 
 void SheetView::Forget() {
   for (const auto &t : m_textures)
-    glDeleteTextures(1, &t.second);
+    SDL_DestroyTexture(t.second);
   m_textures.clear();
   m_job.reset();
   m_ready = false;
@@ -227,7 +228,7 @@ SDL_Color SheetView::PaperColor() {
   return Appearance::IsLight() ? Renderer::ToColor(0xFA, 0xFA, 0xF6) : Renderer::ToColor(0x20, 0x20, 0x20);
 }
 
-unsigned int SheetView::Texture(int page) {
+SDL_Texture *SheetView::Texture(int page) {
   const auto found = m_textures.find(page);
   if (found != m_textures.end())
     return found->second;
@@ -238,23 +239,23 @@ unsigned int SheetView::Texture(int page) {
     for (auto i = m_textures.begin(); i != m_textures.end(); ++i)
       if (abs(i->first - page) > abs(far->first - page))
         far = i;
-    glDeleteTextures(1, &far->second);
+    SDL_DestroyTexture(far->second);
     m_textures.erase(far);
   }
 
   const SheetPages::Page &p = m_job->Pages().pages[page];
-  unsigned int id = 0;
-  glGenTextures(1, &id);
-  glBindTexture(GL_TEXTURE_2D, id);
-  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
-  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP);
-  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP);
-  glTexParameteri(GL_TEXTURE_2D, GL_GENERATE_MIPMAP, GL_TRUE);
-  glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-  glTexImage2D(GL_TEXTURE_2D, 0, GL_ALPHA, p.width, p.height, 0, GL_ALPHA, GL_UNSIGNED_BYTE, p.ink.data());
-  glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
-  return m_textures[page] = id;
+  // White, as much as there's ink: tinted by the color of the ink when drawn
+  vector<Uint32> pixels(static_cast<size_t>(p.width) * p.height);
+  for (size_t i = 0; i < pixels.size(); ++i)
+    pixels[i] = (static_cast<Uint32>(p.ink[i]) << 24) | 0xFFFFFF;
+  SDL_Texture *texture = SDL_CreateTexture(Renderer::Sdl(), SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STATIC,
+                                           p.width, p.height);
+  if (texture) {
+    SDL_UpdateTexture(texture, nullptr, pixels.data(), p.width * 4);
+    SDL_SetTextureBlendMode(texture, SDL_BLENDMODE_BLEND);
+    SDL_SetTextureScaleMode(texture, SDL_ScaleModeLinear);
+  }
+  return m_textures[page] = texture;
 }
 
 // Only what is between top and bottom
@@ -290,16 +291,8 @@ void SheetView::DrawLine(Renderer &renderer, size_t index, int x, double y, doub
   const double v1 = (line.top + (y1 - y) / scale) / page.height, v2 = (line.top + (y2 - y) / scale) / page.height;
   const double x2 = x + (line.right - line.left) * scale;
 
-  const unsigned int texture = Texture(line.page);
-  renderer.ForceTexture(texture);
   renderer.SetColor(Appearance::IsLight() ? Renderer::ToColor(0x10, 0x10, 0x10) : Renderer::ToColor(0xF0, 0xF0, 0xF0));
-  glBegin(GL_QUADS);
-  glTexCoord2d(u1, v1); glVertex2d(x, y1);
-  glTexCoord2d(u1, v2); glVertex2d(x, y2);
-  glTexCoord2d(u2, v2); glVertex2d(x2, y2);
-  glTexCoord2d(u2, v1); glVertex2d(x2, y1);
-  glEnd();
-  renderer.ForceTexture(0);
+  Renderer::DrawTexture(Texture(line.page), x, y1, x2, y2, u1, v1, u2, v2);
 }
 
 void SheetView::Draw(Renderer &renderer, int x, int y) {

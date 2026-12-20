@@ -12,7 +12,8 @@
 #include <string>
 #include <vector>
 
-typedef unsigned int TextureId;
+struct SDL_Texture;
+typedef SDL_Texture *TextureId;
 
 class Tga {
 public:

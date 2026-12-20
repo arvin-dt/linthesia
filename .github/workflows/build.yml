@@ -24,12 +24,12 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      # As make prereqs, without the synth. Mesa draws for the tests, without a screen.
+      # As make prereqs, without the synth. Mesa draws for the tests, without a screen (SDL falls back to software without it).
       - name: Install dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y build-essential pkg-config meson ninja-build gettext \
-            libgl-dev libglib2.0-bin gtk-update-icon-cache libegl1 libgl1-mesa-dri dpkg-dev \
+            libglib2.0-bin gtk-update-icon-cache libegl1 libgl1-mesa-dri dpkg-dev \
             $(grep -v '^ *#' BUILD-DEPENDS)
 
       - name: Build
@@ -63,7 +63,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y build-essential pkg-config meson ninja-build gettext \
-            libgl-dev libglib2.0-bin gtk-update-icon-cache file \
+            libglib2.0-bin gtk-update-icon-cache file \
             $(grep -v '^ *#' BUILD-DEPENDS)
 
       - name: AppImage

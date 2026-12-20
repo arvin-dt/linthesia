@@ -14,6 +14,8 @@
 #include "Appearance.h"
 #include <set>
 #include "OSGraphics.h"
+#include "Renderer.h"
+#include <cstring>
 #include "StringUtil.h"
 #include "LinthesiaError.h"
 
@@ -42,14 +44,7 @@ void Tga::Recolor() const {
     pixels[i+2] = out.b;
   }
 
-  // Leave the binding as we found it, since Renderer keeps track of it
-  GLint bound = 0;
-  glGetIntegerv(GL_TEXTURE_BINDING_2D, &bound);
-  glBindTexture(GL_TEXTURE_2D, m_texture_id);
-  glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
-  glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, m_width, m_height,
-                  m_bytes_per_pixel == 4 ? GL_RGBA : GL_RGB, GL_UNSIGNED_BYTE, pixels.data());
-  glBindTexture(GL_TEXTURE_2D, bound);
+  SDL_UpdateTexture(m_texture_id, nullptr, pixels.data(), static_cast<int>(m_width * m_bytes_per_pixel));
 }
 
 void Tga::RecolorAll() {
@@ -91,7 +86,8 @@ void Tga::Release(Tga *tga) {
     return;
 
   themed.erase(tga);
-  glDeleteTextures(1, &tga->m_texture_id);
+  if (tga->m_texture_id)
+    SDL_DestroyTexture(tga->m_texture_id);
   delete tga;
 }
 
@@ -100,13 +96,7 @@ const static unsigned char UncompressedTgaHeader[TgaTypeHeaderLength] = {0,0,2,0
 const static unsigned char CompressedTgaHeader[TgaTypeHeaderLength] = {0,0,10,0,0,0,0,0,0,0,0,0};
 
 void Tga::SetSmooth(bool smooth) {
-  GLint filter = GL_NEAREST;
-  if (smooth)
-    filter = GL_LINEAR;
-
-  glBindTexture(GL_TEXTURE_2D, m_texture_id);
-  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, filter);
-  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, filter);
+  SDL_SetTextureScaleMode(m_texture_id, smooth ? SDL_ScaleModeLinear : SDL_ScaleModeNearest);
 }
 
 enum TgaType {
@@ -249,28 +239,25 @@ Tga *Tga::LoadCompressed(const unsigned char *src, unsigned char *dest,
 Tga *Tga::BuildFromParameters(const unsigned char *raw, unsigned int width,
 			      unsigned int height, unsigned int bpp) {
 
-  unsigned int pixel_format = 0;
-  if (bpp == 24)
-    pixel_format = GL_RGB;
+  // TGA rows go from the bottom up: turned over, to be drawn from the top
+  const size_t row = static_cast<size_t>(width) * (bpp / 8);
+  vector<unsigned char> pixels(row * height);
+  for (unsigned int y = 0; y < height; ++y)
+    memcpy(&pixels[y * row], raw + (height - 1 - y) * row, row);
 
-  if (bpp == 32)
-    pixel_format = GL_RGBA;
-
-  TextureId id;
-  glGenTextures(1, &id);
+  TextureId id = SDL_CreateTexture(Renderer::Sdl(), bpp == 32 ? SDL_PIXELFORMAT_RGBA32 : SDL_PIXELFORMAT_RGB24,
+                                   SDL_TEXTUREACCESS_STATIC, width, height);
   if (!id)
     return 0;
-
-  glBindTexture(GL_TEXTURE_2D, id);
-  glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
-  glTexImage2D(GL_TEXTURE_2D, 0, bpp/8, width, height,
-	       0, pixel_format, GL_UNSIGNED_BYTE, raw);
+  SDL_UpdateTexture(id, nullptr, pixels.data(), static_cast<int>(row));
+  // Tinted and faded by the color it's drawn with, even without alpha of its own
+  SDL_SetTextureBlendMode(id, SDL_BLENDMODE_BLEND);
 
   Tga *t = new Tga();
   t->m_width = width;
   t->m_height = height;
   t->m_bytes_per_pixel = bpp / 8;
-  t->m_pixels.assign(raw, raw + width * height * (bpp / 8));
+  t->m_pixels.swap(pixels);
   t->m_texture_id = id;
 
   return t;

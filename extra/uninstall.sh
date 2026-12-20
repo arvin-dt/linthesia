@@ -44,6 +44,10 @@ while IFS= read -r path; do
     "$prefix"/*) ;;
     *) echo "Left alone, as it's outside $prefix: $path"; outside=$((outside + 1)); continue ;;
   esac
+  # Folders too, which newer meson lists: removed below, if they're left empty
+  if [ -d "$path" ] && [ ! -L "$path" ]; then
+    continue
+  fi
   if [ -e "$path" ] || [ -L "$path" ]; then
     $sudo rm -f -- "$path"
     removed=$((removed + 1))
@@ -52,7 +56,8 @@ done < "$copy"
 
 # Folders with linthesia in their path, deepest first, if they're empty now
 while IFS= read -r path; do
-  dir=$(dirname "$path")
+  dir=$path
+  [ -d "$path" ] && [ ! -L "$path" ] || dir=$(dirname "$path")
   while :; do
     case $dir in
       "$prefix"/*linthesia*) echo "$dir"; dir=$(dirname "$dir") ;;

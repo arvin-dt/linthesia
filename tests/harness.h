@@ -102,8 +102,8 @@ static void StartGame(int argc, char **argv) {
   if (SDL_Init(SDL_INIT_VIDEO) != 0)
     Skip(SDL_GetError());
 
-  sdl_window = SDL_CreateWindow("test", 0, 0, width, height, SDL_WINDOW_OPENGL);
-  if (!sdl_window || !SDL_GL_CreateContext(sdl_window))
+  sdl_window = SDL_CreateWindow("test", 0, 0, width, height, 0);
+  if (!sdl_window || !Renderer::Create(sdl_window))
     Skip(SDL_GetError());
 
   TTF_Init();
@@ -199,41 +199,36 @@ static string ReadSetting(const char *file) {
   return string(istreambuf_iterator<char>(in), istreambuf_iterator<char>());
 }
 
+// One pixel of what was drawn last, from the top left, as RGBA
+static void ReadPixel(int x, int y, unsigned char rgba[4]) {
+  const SDL_Rect r = { x, y, 1, 1 };
+  CHECK(SDL_RenderReadPixels(Renderer::Sdl(), &r, SDL_PIXELFORMAT_RGBA32, rgba, 4) == 0);
+}
+
 // Draws the state. The picture is only kept if LINTHESIA_TEST_SHOTS
 // is the name of a folder.
 static void Screenshot(const string &name) {
   int w, h;
   SDL_GetWindowSize(sdl_window, &w, &h);
 
-  // Only those of the drawing matter. Resizing leaves one, from a glEnd too many.
-  while (glGetError() != GL_NO_ERROR) { }
-
-  // It normally swaps buffers, after which nothing can be read
+  // It normally presents, after which nothing can be read
   Renderer renderer(sdl_window);
-  glClearColor(.25, .25, .25, 1);
-  glClear(GL_COLOR_BUFFER_BIT);
-  glMatrixMode(GL_MODELVIEW);
-  glLoadIdentity();
-  glTranslatef(0, static_cast<GLfloat>(state_manager->GetStateHeight()), 0);
-  glScalef(1, -1, 1);
-  glTranslatef(0.375, 0.375, 0);
+  Renderer::Clear(Renderer::ToColor(64, 64, 64));
   state_manager->m_current_state->Draw(renderer);
-  glFinish();
-  CHECK(glGetError() == GL_NO_ERROR);
 
   const char *folder = getenv("LINTHESIA_TEST_SHOTS");
   if (!folder)
     return;
 
-  vector<unsigned char> pixels(w * h * 4);
-  glReadPixels(0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
+  Renderer::GetOutputSize(&w, &h);
+  vector<unsigned char> pixels;
+  CHECK(Renderer::ReadPixels(w, h, pixels));
 
-  // From the bottom up
   // Opaque: the window's alpha isn't meant to be seen (RGBX32 is newer than SDL 2.0.20, for the AppImage)
   SDL_Surface *s = SDL_CreateRGBSurfaceWithFormat(0, w, h, 32, SDL_PIXELFORMAT_RGBA32);
   for (int y = 0; y < h; ++y) {
     unsigned char *row = static_cast<unsigned char *>(s->pixels) + y * s->pitch;
-    memcpy(row, &pixels[(h - 1 - y) * w * 4], w * 4);
+    memcpy(row, &pixels[y * w * 4], w * 4);
     for (int x = 0; x < w; ++x)
       row[x * 4 + 3] = 0xFF;
   }

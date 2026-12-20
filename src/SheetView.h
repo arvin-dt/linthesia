@@ -90,7 +90,7 @@ private:
   double LastTop() const;
 
   void DrawLine(Renderer &renderer, size_t line, int x, double y, double scale, int top, int bottom);
-  unsigned int Texture(int page);
+  SDL_Texture *Texture(int page);
   void Save() const;
 
   Mode m_mode = Off;
@@ -103,7 +103,7 @@ private:
 
   size_t m_measure = 0;
   double m_line = 0;  // at the top, in between while it moves
-  std::map<int, unsigned int> m_textures;  // page -> texture
+  std::map<int, SDL_Texture *> m_textures;  // page -> texture
 };
 
 #endif // __SHEET_VIEW_H

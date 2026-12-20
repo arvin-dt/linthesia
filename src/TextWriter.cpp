@@ -147,52 +147,33 @@ TextWriter& TextWriter::next_line() {
 
 void Text::DrawText(TextWriter& tw, SDL_Color color, int draw_x, int draw_y) const
 {
-  if (tw.themed) {
-    // Surfaces are uploaded with red and blue swapped (see the color constants)
-    const SDL_Color swapped = { color.b, color.g, color.r, color.a };
-    const SDL_Color mapped = Appearance::Map(swapped);
-    color = { mapped.b, mapped.g, mapped.r, mapped.a };
-  }
+  // The colors of text are given with red and blue swapped (see the color
+  // constants), as OpenGL was handed the surface's bytes as they were
+  color = { color.b, color.g, color.r, color.a };
+  if (tw.themed)
+    color = Appearance::Map(color);
 
   SDL_Surface* sFont = IsUTF8(m_text) ? TTF_RenderUTF8_Blended(tw.font, m_text.c_str(), color) :
                                         TTF_RenderText_Blended(tw.font, m_text.c_str(), color);
   if (sFont == nullptr)
     throw LinthesiaSDLTTFError("error rendering text");
 
-  GLuint texture;
-  glGenTextures(1, &texture);
-  glBindTexture(GL_TEXTURE_2D, texture);
+  SDL_Texture *texture = SDL_CreateTextureFromSurface(Renderer::Sdl(), sFont);
+  if (texture) {
+    SDL_SetTextureBlendMode(texture, SDL_BLENDMODE_BLEND);
+    SDL_SetTextureScaleMode(texture, SDL_ScaleModeNearest);
 
-  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    // The surface is in pixels, but we draw in logical units
+    const double scale = Compatible::GetPixelScale();
+    const float w = static_cast<float>(sFont->w / scale);
+    const float h = static_cast<float>(sFont->h / scale);
 
-  glPixelStorei(GL_UNPACK_ROW_LENGTH, sFont->pitch / sFont->format->BytesPerPixel);
-  glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, sFont->w, sFont->h, 0, GL_RGBA, GL_UNSIGNED_BYTE, sFont->pixels);
-  glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
-
-  glPushMatrix();
-
-  // The surface is in pixels, but we draw in logical units
-  const double scale = Compatible::GetPixelScale();
-  const float w = static_cast<float>(sFont->w / scale);
-  const float h = static_cast<float>(sFont->h / scale);
-
-  glBegin(GL_QUADS);
-  {
-    glTexCoord2f(0,0); glVertex2f(draw_x, draw_y);
-    glTexCoord2f(1,0); glVertex2f(draw_x + w, draw_y);
-    glTexCoord2f(1,1); glVertex2f(draw_x + w, draw_y + h);
-    glTexCoord2f(0,1); glVertex2f(draw_x, draw_y + h);
+    // Tinted by the renderer's color, as before
+    Renderer::DrawTexture(texture, draw_x, draw_y, draw_x + w, draw_y + h, 0, 0, 1, 1);
+    SDL_DestroyTexture(texture);
   }
-  glEnd();
-
-  glPopMatrix();
-  glDeleteTextures(1, &texture);
 
   SDL_FreeSurface(sFont);
-
-  // We changed the bound texture behind the renderer's back
-  tw.renderer.ForceTexture(0);
 }
 
 TextWriter& Text::operator<<(TextWriter& tw) const {

@@ -36,9 +36,19 @@ namespace MyMusic {
 
   static vector<string> drops;
 
-  string Path() {
+  string Where() {
+#ifdef __APPLE__
+    // Always ~/Music there. glib would ask the system, which doesn't go by
+    // HOME, and the tests would write into the real one.
+    const char *music = 0;
+#else
     const char *music = g_get_user_special_dir(G_USER_DIRECTORY_MUSIC);
-    const string path = (music ? string(music) : string(g_get_home_dir()) + "/Music") + "/Linthesia";
+#endif
+    return (music ? string(music) : string(g_get_home_dir()) + "/Music") + "/Linthesia";
+  }
+
+  string Path() {
+    const string path = Where();
 
     if (g_mkdir_with_parents(path.c_str(), 0755) != 0 || !IsDirectory(path))
       return "";

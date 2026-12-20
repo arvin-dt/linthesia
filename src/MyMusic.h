@@ -18,6 +18,9 @@ namespace MyMusic {
   // Creates the folder if needed. Empty if it can't be used.
   std::string Path();
 
+  // Where it is, without creating it
+  std::string Where();
+
   bool IsMidiName(const std::string &filename);
   // Written music, which MuseScore can make a song of
   bool IsScoreName(const std::string &filename);

@@ -854,7 +854,7 @@ int main(int argc, char *argv[]) {
       cerr << "Could not change to the directory of the program" << endl;
 
     
-    if ( !stat((DataPaths::Graphics() + "/linthesia.png").c_str(),&st) == 0) {
+    if (stat((DataPaths::Graphics() + "/linthesia.png").c_str(), &st) != 0) {
       throw LinthesiaError(_("FATAL : File not found : make install not done ?") +
                             DataPaths::Graphics() + "/linthesia.png");
     }

@@ -17,6 +17,7 @@
 #undef main
 
 #include "FreePlayState.h"
+#include "MyMusic.h"
 #include "HelpState.h"
 #include "ProfileSettings.h"
 #include "SectionStore.h"
@@ -58,6 +59,13 @@ static void Check(bool ok, const char *what, const char *file, int line) {
 
 #define CHECK(condition) Check((condition), #condition, __FILE__, __LINE__)
 
+// Two strings, and what they were if they differ
+#define CHECK_SAME(actual, expected) do { \
+    const std::string actual_ = (actual), expected_ = (expected); \
+    if (actual_ != expected_) printf("    was \"%s\", not \"%s\"\n", actual_.c_str(), expected_.c_str()); \
+    Check(actual_ == expected_, #actual " == " #expected, __FILE__, __LINE__); \
+  } while (0)
+
 // When going on makes no sense
 #define REQUIRE(condition) do { \
     const bool ok_ = static_cast<bool>(condition); \
@@ -70,6 +78,14 @@ static string TestDir() {
   const char *dir = getenv("LINTHESIA_TEST_DIR");
   if (!dir) {
     fprintf(stderr, "Use meson test, or run.sh\n");
+    _exit(1);
+  }
+
+  // Never the user's own songs: My Music has to be in the home of the test
+  const char *home = getenv("HOME");
+  if (!home || MyMusic::Where().find(string(home) + "/") != 0) {
+    fprintf(stderr, "My Music would be %s, outside the home of the test (%s). Stopped, to leave it alone.\n",
+            MyMusic::Where().c_str(), home ? home : "none");
     _exit(1);
   }
   return dir;

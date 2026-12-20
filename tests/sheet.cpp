@@ -30,6 +30,26 @@
 #include <sstream>
 #include <sys/stat.h>
 
+// What opens a file, as the game calls it, and replaced by the tests
+#ifdef __APPLE__
+const static string Opener = "open";
+#else
+const static string Opener = "xdg-open";
+#endif
+
+// How the audio helper is given a file the game holds open: through /proc on
+// Linux, by where it is on macOS (somewhere in the folder of the test)
+static string Held() {
+#ifdef __APPLE__
+  const string dir = TestDir();
+  return dir.substr(0, dir.rfind('/') + 1);
+#else
+  return "/proc/";
+#endif
+}
+#define Held Held()
+
+
 using Notation::Staff;
 
 static bool Near(double a, double b) { return fabs(a - b) < 1e-6; }
@@ -381,7 +401,7 @@ static void TestMake() {
   Works();
 
   // The viewer may stay open, and the game goes on
-  Program(TestDir() + "/xdg-open", "sleep 2\necho closed >> '" + s_opened + "-viewer'\n");
+  Program(TestDir() + "/" + Opener, "sleep 2\necho closed >> '" + s_opened + "-viewer'\n");
   const auto shown = chrono::steady_clock::now();
   SheetMusic::Make(Simple("Viewer", 60));
   CHECK(Result() == "Opened Viewer.pdf" && chrono::steady_clock::now() - shown < chrono::milliseconds(1500));
@@ -1990,8 +2010,11 @@ static void TestRemove() {
   CHECK(Progress::Sessions().size() == 1 && Progress::Sessions()[0].attempts == 1);
 
   // In the trash, so it can be had back
+  // (On macOS it's the Trash of the user, wherever the home of the test is)
+#ifndef __APPLE__
   const string trash = string(g_get_user_data_dir()) + "/Trash/files/";
   CHECK(Exists(trash + "Gone.mid") && Exists(trash + "Gone.musicxml") && Exists(trash + "Gone.pdf"));
+#endif
 
   // The list: those only of it are gone, of several it's the rest
   vector<Uploads::Entry> list = Uploads::List();
@@ -2202,11 +2225,11 @@ static void TestAudio() {
   Click(library->m_audio.m_cover);
   CHECK(Imported({}) == "Added 2 songs");
   CHECK(Exists(music + "/Band (piano cover).mid") && Exists(music + "/Choir (piano cover).mid") && !Exists(music + "/Band.mid"));
-  CHECK(Lines(heard) == 2 && Read(heard).find("--cover /proc/") == 0);
+  CHECK(Lines(heard) == 2 && Read(heard).find("--cover " + Held) == 0);
 
   // As a piano, it's another song
   CHECK(Imported({ dir + "/Band.mp3" }) == "Added 1 song" && Exists(music + "/Band.mid"));
-  CHECK(Read(heard).find("\n/proc/") != string::npos);
+  CHECK(Read(heard).find("\n" + Held) != string::npos);
 
   // Not now: nothing of it, but what else was dropped
   MyMusic::QueueDrop(write("Never.mp3"));
@@ -2231,7 +2254,7 @@ static void TestAudio() {
   CHECK(Uploads::List()[0].note.find("run make audio again") != string::npos);
 
   // Moved or deleted while it waits, it's read anyway, and only its file is held
-  Program(program, "[ \"$1\" = --cover ] && shift\nsleep 0.3\ncase \"$1\" in /proc/*) ;; *) exit 1;; esac\n"
+  Program(program, "[ \"$1\" = --cover ] && shift\nsleep 0.3\ncase \"$1\" in " + Held + "*) ;; *) exit 1;; esac\n"
                    "grep -q '^ID3' \"$1\" || exit 1\n" + works);
   for (const char *name : { "Wait 1.mp3", "Wait 2.mp3", "Wait 3.mp3" })
     MyMusic::QueueDrop(write(name));
@@ -2240,8 +2263,15 @@ static void TestAudio() {
   Click(library->m_audio.m_cover);
   CHECK(rename((dir + "/Wait 2.mp3").c_str(), (dir + "/Moved.mp3").c_str()) == 0);
   remove((dir + "/Wait 3.mp3").c_str());
+#ifdef __APPLE__
+  // There, what's held is read by where it is now: moved, it's found, but
+  // deleted, there's nothing left to read
+  CHECK(Imported({}).find("Added 2 songs") == 0);
+  CHECK(Exists(music + "/Wait 2 (piano cover).mid") && !Exists(music + "/Wait 3 (piano cover).mid"));
+#else
   CHECK(Imported({}) == "Added 3 songs");
   CHECK(Exists(music + "/Wait 2 (piano cover).mid") && Exists(music + "/Wait 3 (piano cover).mid"));
+#endif
   int held = 0;
   if (DIR *fds = opendir("/proc/self/fd")) {
     while (struct dirent *f = readdir(fds)) {
@@ -2628,7 +2658,7 @@ static void TestEasyAndSources() {
   Program(bin + "/yt-dlp",
           "echo \"$*\" > '" + asked + "'\nwhile [ $# -gt 1 ]; do [ \"$1\" = -o ] && out=$2; shift; done\n"
           "[ \"$1\" = https://example.com/fails ] && { echo 'ERROR: [generic] fails: Unable to download webpage: HTTP Error 404: Not Found (caused by <HTTPError 404>)' >&2; exit 1; }\n"
-          "file=\"${out%/*}/A Song.mp3\"\nprintf ID3xxxxxxxxxxxxxxxx > \"$file\"\necho 'progress  50.0%'\necho \"file $file\"\n");
+          "file=\"${out%/*}/Linked.mp3\"\nprintf ID3xxxxxxxxxxxxxxxx > \"$file\"\necho 'progress  50.0%'\necho \"file $file\"\n");
   setenv("PATH", (bin + ":" + path).c_str(), 1);
   library->m_link.Open();
   Frame();
@@ -2653,9 +2683,12 @@ static void TestEasyAndSources() {
   CHECK(!library->m_link.IsOpen() && Read(asked).find("-- https://example.com/song") != string::npos);
   Frame();
   REQUIRE(library->m_audio.IsOpen());
+  // A name of its own: on macOS names are the same whatever their case, and
+  // "A song.mid" is there already
+  CHECK(!Exists(music + "/Linked.mid"));
   Click(library->m_audio.m_piano);
-  CHECK(ReadAll(library) == "Added 1 song");
-  CHECK(Exists(music + "/A Song.mid") && MyMusic::IsAudio(music + "/A Song.mp3"));
+  CHECK_SAME(ReadAll(library), "Added 1 song");
+  CHECK(Exists(music + "/Linked.mid") && MyMusic::IsAudio(music + "/Linked.mp3"));
   CHECK(!Exists(STRING(music << "/.linthesia-link-" << getpid())));
 
   // Matched to a recording: the one kept beside it, or one from a link
@@ -2677,7 +2710,7 @@ static void TestEasyAndSources() {
   CHECK(!library->m_songs.IsOpen() && library->m_match.empty());
   CHECK(ReadAll(library) == "Added 1 song. Check Duet (piano cover) (as played): 1 note was changed to what was heard");
   CHECK(Read(music + "/Duet (piano cover) (as played).mid") == Read(music + "/Duet (piano cover).mid"));
-  CHECK(Read(follows).find("--follow " + music + "/Duet (piano cover).mid /proc/") == 0);
+  CHECK(Read(follows).find("--follow " + music + "/Duet (piano cover).mid " + Held) == 0);
   CHECK(MyMusic::RecordingPath(music + "/Duet (piano cover) (as played).mid") == music + "/Duet.mp3");
   {
     Uploads::Entry e;
@@ -3220,7 +3253,7 @@ static void TestFolders() {
   Appearance::SetTheme(theme);
 
   // The arrow opens it there, and not in the game
-  Program(TestDir() + "/xdg-open", "echo \"$@\" >> '" + s_opened + "'\n");
+  Program(TestDir() + "/" + Opener, "echo \"$@\" >> '" + s_opened + "'\n");
   ofstream(s_opened, ios::trunc).close();
   const auto find = [&](const string &path) -> SongTile & {
     library->m_current_page = 0;
@@ -3315,7 +3348,7 @@ int main(int argc, char **argv) {
   s_log = dir + "/converted";
   s_opened = dir + "/opened";
   Works();
-  Program(dir + "/xdg-open", "echo \"$@\" >> '" + s_opened + "'\n");
+  Program(dir + "/" + Opener, "echo \"$@\" >> '" + s_opened + "'\n");
   setenv("PATH", (dir + ":" + getenv("PATH")).c_str(), 1);
   setenv("LINTHESIA_MUSESCORE", s_muse.c_str(), 1);
 

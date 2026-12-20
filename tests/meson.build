@@ -3,8 +3,11 @@
 run = find_program('run.sh')
 schema = files('../extra/com.github.linthesia.linthesia.gschema.xml')
 
-# What make installs, with stand-ins for everything that would
-test('extras', find_program('extras.sh'), args: [files('../extra/extras.sh')], suite: 'game')
+# What make installs, with stand-ins for everything that would. The
+# optional programs are only installed on Linux (make sheet-music etc.)
+if host_machine.system() == 'linux'
+  test('extras', find_program('extras.sh'), args: [files('../extra/extras.sh')], suite: 'game')
+endif
 
 # How recordings are put together, without the models
 python = find_program('python3', required: false)
@@ -48,8 +51,11 @@ foreach name : names
     test(name, run, args: [schema, 'none', program], suite: 'game')
   else
     foreach size : [['800', '600'], ['1280', '720']]
+      # On macOS the clipboard is the one of the system, so two at once would
+      # each read what the other copied
       test('@0@ @1@x@2@'.format(name, size[0], size[1]), run,
-           args: [schema, 'none', program, size], suite: 'game', timeout: 240)
+           args: [schema, 'none', program, size], suite: 'game', timeout: 240,
+           is_parallel: name != 'sheet' or host_machine.system() != 'darwin')
     endforeach
   endif
 endforeach

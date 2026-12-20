@@ -33,10 +33,10 @@ public:
   ~FreePlayState();
 
 protected:
-  virtual void Init();
-  virtual void Update();
-  virtual void Resize();
-  virtual void Draw(Renderer &renderer) const;
+  void Init() override;
+  void Update() override;
+  void Resize() override;
+  void Draw(Renderer &renderer) const override;
   void Finish() override;
   bool RunsHidden() const override { return true; }
   bool TypesNotes() const override { return m_state.midi_in && m_state.midi_in->IsComputerKeyboard(); }

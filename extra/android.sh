@@ -285,14 +285,21 @@ build() {
   if [ ! -f "$work/game/build.ninja" ]; then
     meson setup "$work/game" "$src" --cross-file "$work/cross.ini" --buildtype debugoptimized
   fi
-  ninja -C "$work/game" src/libmain.so
+  ninja -C "$work/game"
 
   # What Gradle packs besides the project's own: SDL's Java side, of
-  # the same version as the library, the libraries, and the icon
+  # the same version as the library, the libraries, the icon, and the
+  # game's files as make install would put them
   say "APK"
   apk=$work/apk
-  rm -rf "$apk"
-  mkdir -p "$apk/java" "$apk/jniLibs/$ABI" "$apk/res/mipmap"
+  rm -rf "$apk" "$work/stage"
+  mkdir -p "$apk/java" "$apk/jniLibs/$ABI" "$apk/res/mipmap" "$apk/assets"
+  meson install -C "$work/game" --destdir "$work/stage" --no-rebuild --quiet
+  cp -R "$work/stage"/*/*/share/linthesia "$apk/assets/"
+  # What the game unpacks (AndroidFiles.cpp): a checksum and size, then the path
+  (cd "$apk/assets/linthesia" && find . -type f | sed 's|^\./||' | LC_ALL=C sort | \
+     while IFS= read -r f; do printf '%s %s\n' "$(cksum < "$f" | awk '{ print $1 "-" $2 }')" "$f"; done > ../files.txt &&
+     mv ../files.txt files.txt)
   cp -R "$work/src/SDL2/android-project/app/src/main/java/org" "$apk/java/"
   cp "$prefix/lib/libSDL2.so" "$apk/jniLibs/$ABI/"
   cp "$work/game/src/libmain.so" "$apk/jniLibs/$ABI/"

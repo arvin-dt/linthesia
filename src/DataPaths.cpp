@@ -38,9 +38,15 @@ namespace DataPaths {
   }
 
   // The share folder that came with the program: bin/../share in an
-  // AppImage, MacOS/../Resources/share in the app. Empty if there's none.
+  // AppImage, MacOS/../Resources/share in the app, the app's own folder on
+  // Android. Empty if there's none.
   static const string &Share() {
     static string share = [] {
+#ifdef __ANDROID__
+      // Unpacked from the APK into the app's folder (AndroidFiles)
+      const char *home = getenv("HOME");
+      return home ? string(home) + "/share" : string();
+#endif
       const string folder = ProgramFolder();
       if (folder.empty())
         return string();

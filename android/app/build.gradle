@@ -30,6 +30,7 @@ android {
         java.srcDirs += "$built/java"
         jniLibs.srcDirs = ["$built/jniLibs"]
         res.srcDirs += "$built/res"
+        assets.srcDirs = ["$built/assets"]
     }
 
     buildTypes {

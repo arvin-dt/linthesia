@@ -12,7 +12,7 @@ if host_machine.system() == 'darwin'
     # gettext isn't in the C library, as it is with glibc
     meson.get_compiler('cpp').find_library('intl'),
   ]
-  midi_source = files('MidiCommMac.cpp')
+  platform_sources = files('MidiCommMac.cpp')
 elif host_machine.system() == 'android'
   # gettext from proxy-libintl, made by make android with the rest, in
   # the folder its cross file names
@@ -22,10 +22,10 @@ elif host_machine.system() == 'android'
     cpp.find_library('log'),
     cpp.find_library('android'),
   ]
-  midi_source = files('MidiCommAndroid.cpp')
+  platform_sources = files('MidiCommAndroid.cpp', 'AndroidFiles.cpp')
 else
   platform_dependencies = [dependency('alsa')]
-  midi_source = files('MidiComm.cpp')
+  platform_sources = files('MidiComm.cpp')
 endif
 
 dependencies = platform_dependencies + [
@@ -108,7 +108,7 @@ game_sources = files(
   'SongLibState.cpp',
   'DpmsThread.cpp',
   'FileSelector.cpp',
-) + midi_source
+) + platform_sources
 
 if host_machine.system() == 'android'
   # Loaded by SDL's Java activity, which calls main() in it

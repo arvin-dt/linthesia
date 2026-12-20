@@ -36,6 +36,9 @@
 #include "MyMusic.h"
 #include "ProfilePanel.h"
 #include "Progress.h"
+#ifdef __ANDROID__
+#include "AndroidFiles.h"
+#endif
 
 #include <unistd.h>
 #include <sys/types.h>
@@ -634,48 +637,11 @@ bool has_invalid_options(int /* argc */, char *argv[]) {
   return false;
 }
 
-#ifdef __ANDROID__
-#include <android/log.h>
-#include <thread>
-
-// Android has no terminal: what's printed goes to the log, for adb logcat
-// (adb logcat -s linthesia)
-static void LogOutput() {
-  static int pipes[2];
-  if (pipe(pipes) != 0)
-    return;
-  setvbuf(stdout, nullptr, _IOLBF, 0);
-  setvbuf(stderr, nullptr, _IONBF, 0);
-  dup2(pipes[1], STDOUT_FILENO);
-  dup2(pipes[1], STDERR_FILENO);
-  std::thread([] {
-    FILE *in = fdopen(pipes[0], "r");
-    char line[1024];
-    while (in && fgets(line, sizeof(line), in)) {
-      line[strcspn(line, "\n")] = 0;
-      __android_log_write(ANDROID_LOG_INFO, "linthesia", line);
-    }
-  }).detach();
-}
-
-// The game's files in the app's own folder, the only one it can write to.
-// GLib's folders (g_get_user_config_dir...) follow these.
-static void AppFolders() {
-  const char *internal = SDL_AndroidGetInternalStoragePath();
-  if (!internal)
-    return;
-  const string home = internal;
-  setenv("HOME", home.c_str(), 1);
-  setenv("XDG_CONFIG_HOME", (home + "/config").c_str(), 1);
-  setenv("XDG_DATA_HOME", (home + "/data").c_str(), 1);
-  setenv("XDG_CACHE_HOME", (home + "/cache").c_str(), 1);
-}
-#endif
-
 int main(int argc, char *argv[]) {
 #ifdef __ANDROID__
-  LogOutput();
-  AppFolders();
+  AndroidFiles::LogOutput();
+  AndroidFiles::AppFolders();
+  AndroidFiles::Unpack();
 #endif
   setlocale (LC_ALL, "");
   textdomain("linthesia");
@@ -797,6 +763,12 @@ int main(int argc, char *argv[]) {
 #ifdef __APPLE__
     // macOS already enlarges everything on a Retina screen
     double scale = 1.0;
+#elif defined(__ANDROID__)
+    // As Android sizes its own: a point is a 160th of an inch, in quarter steps
+    double scale = 1.0;
+    float dpi = 0;
+    if (SDL_GetDisplayDPI(0, &dpi, nullptr, nullptr) == 0 && dpi > 0)
+      scale = max(1.0, floor(dpi / 160.0 * 4.0) / 4.0);
 #else
     double scale = 2.0;
 #endif
@@ -840,6 +812,10 @@ int main(int argc, char *argv[]) {
 #ifdef __APPLE__
     // Every pixel of a Retina screen, so text is sharp
     flags |= SDL_WINDOW_ALLOW_HIGHDPI;
+#endif
+#ifdef __ANDROID__
+    // The whole screen, as other games: Android's bars come back with a swipe
+    flags |= SDL_WINDOW_FULLSCREEN_DESKTOP;
 #endif
 
     sdl_window = SDL_CreateWindow(

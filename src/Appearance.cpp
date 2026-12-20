@@ -26,6 +26,17 @@ namespace Appearance {
 
   static const Font BundledFont = { "FreeSans", "" };
 
+  // What text is written in until another is chosen: Android's own font
+  // there, the one that comes with the game elsewhere
+  static Font DefaultFont() {
+#ifdef __ANDROID__
+    const Font roboto = { "Roboto", "/system/fonts/Roboto-Regular.ttf" };
+    if (g_file_test(roboto.path.c_str(), G_FILE_TEST_EXISTS))
+      return roboto;
+#endif
+    return BundledFont;
+  }
+
   static Theme theme = Dark;
   static bool light = false;
 
@@ -104,7 +115,7 @@ namespace Appearance {
     light = false;
     ResetLevels();
     hue = NoHue;
-    font = BundledFont;
+    font = DefaultFont();
     Tga::RecolorAll();
   }
 
@@ -120,6 +131,7 @@ namespace Appearance {
 
   void Load() {
 
+    font = DefaultFont();
     GKeyFile *file = g_key_file_new();
     if (g_key_file_load_from_file(file, ProfileSettings::ReadPath(FileName).c_str(), G_KEY_FILE_NONE, nullptr)) {
 
@@ -275,6 +287,9 @@ namespace Appearance {
     seen.insert(BundledFont.name);
     ScanFonts("/usr/share/fonts", seen, fonts, 0);
     ScanFonts("/usr/local/share/fonts", seen, fonts, 0);
+#ifdef __ANDROID__
+    ScanFonts("/system/fonts", seen, fonts, 0);
+#endif
 #ifdef __APPLE__
     ScanFonts("/System/Library/Fonts", seen, fonts, 0);
     ScanFonts("/Library/Fonts", seen, fonts, 0);

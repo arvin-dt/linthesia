@@ -5,6 +5,7 @@
 // See COPYING for license information
 
 #include "SheetView.h"
+#include "SheetMusic.h"
 #include "Appearance.h"
 #include "OSGraphics.h"
 #include "Renderer.h"
@@ -71,12 +72,20 @@ void SheetView::Forget() {
   m_measure = 0;
 }
 
+Notation::Score SheetView::ScoreOf(const Midi &midi, const vector<Track::Properties> &tracks) {
+  return Notation::FromMidi(midi, "", SheetTracks::Choose(midi, tracks, SheetTracks::All()));
+}
+
+bool SheetView::IsBundled(const Midi &midi, const vector<Track::Properties> &tracks) {
+  return SheetJob::IsBundled(ScoreOf(midi, tracks));
+}
+
 void SheetView::Open(const Midi &midi, const vector<Track::Properties> &tracks) {
   if (!IsOn() || m_job)
     return;
 
   m_midi = &midi;
-  const Notation::Score score = Notation::FromMidi(midi, "", SheetTracks::Choose(midi, tracks, SheetTracks::All()));
+  const Notation::Score score = ScoreOf(midi, tracks);
   m_free = score.free;
   m_job = SheetJob::Start(score);
 }
@@ -125,7 +134,10 @@ string SheetView::Message() const {
     return "";
   if (m_free)
     return "This song was played freely, so its sheet can't be followed";
-  return m_job && m_job->IsDone() ? "The sheet music couldn't be made" : "Making the sheet music...";
+  if (m_job && m_job->IsDone())
+    return SheetMusic::Available() ? "The sheet music couldn't be made"
+                                   : "Without MuseScore, only the tracks a song starts with have sheet music";
+  return "Making the sheet music...";
 }
 
 size_t SheetView::MeasureAt(microseconds_t time) const {

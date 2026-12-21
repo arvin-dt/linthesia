@@ -990,6 +990,66 @@ static void TestClick() {
   CHECK(s_play->m_keyboard->m_active_keys.empty());
 }
 
+// Sheet music that came with the game is shown without MuseScore, but only
+// for the tracks it was made for
+static void TestBundled() {
+  const string dir = TestDir(), log = dir + "/jobs", sheets = dir + "/sheets";
+  remove(log.c_str());
+  WritePage(dir + "/page.png");
+  ofstream(dir + "/measures") << Measures({ 0, 1500, 3000, 4500, 6000, 7500 });
+  const string list = "job=$(eval echo \\${$#}); out=${job%/*}\n";
+  Program(s_muse, "echo x >> '" + log + "'; " + list + "cp '" + dir + "/page.png' \"$out/page-1.png\"; cp '" + dir + "/page.png' \"$out/page-2.png\"; cp '" +
+                  dir + "/measures' \"$out/measures.mpos\"\n");
+
+  // As make sheets makes them: for the tracks the song starts with
+  const Midi clementi = Midi::ReadFromFile(Song(Clementi));
+  const vector<Track::Properties> tracks = TrackStore::Load(clementi, false);
+  const Notation::Score score = SheetView::ScoreOf(clementi, tracks);
+  REQUIRE(SheetJob::Bundle(score, sheets));
+  CHECK(Lines(log) == 1 && Exists(sheets + "/" + SheetJob::Key(score) + "/page-1.png"));
+  CHECK(SheetJob::Bundle(score, sheets) && Lines(log) == 1);
+  CHECK(!SheetJob::IsBundled(score));
+  setenv("LINTHESIA_SHEETS", sheets.c_str(), 1);
+  CHECK(SheetJob::IsBundled(score) && SheetView::IsBundled(clementi, tracks));
+
+  // Without MuseScore
+  setenv("LINTHESIA_MUSESCORE", "", 1);
+  SheetMusic::Forget();
+  RemoveSetting("sheet.ini");
+  OpenPlaying(Clementi);
+  CHECK(s_play->m_sheet_bundled && s_play->hasSheets() && !SheetMusic::Available());
+  state_manager->KeyPress(KeySheet);
+  Step();
+  REQUIRE(s_play->m_sheet.IsOn());
+  Ready();
+  CHECK(s_play->m_sheet.IsShown() && Lines(log) == 1);
+  LeaveMouse();
+  Screenshot("playing-sheet-bundled");
+
+  // Other tracks have none, and it says why
+  vector<Track::Properties> hidden = tracks;
+  for (size_t i = 0; i < hidden.size(); ++i)
+    if (clementi.Tracks()[i].Hand() == HandLeft)
+      hidden[i].mode = Track::ModePlayedButHidden;
+  CHECK(!SheetView::IsBundled(clementi, hidden));
+  SheetView view;
+  view.m_mode = SheetView::Above;
+  view.Open(clementi, hidden);
+  for (int i = 0; i < 250 && !view.m_job->IsDone(); ++i)
+    SDL_Delay(20);
+  view.Update(0, 0);
+  CHECK(!view.IsShown() && view.Message().find("Without MuseScore") == 0 && Lines(log) == 1);
+
+  unsetenv("LINTHESIA_SHEETS");
+  RemoveSetting("sheet.ini");
+  setenv("LINTHESIA_MUSESCORE", s_muse.c_str(), 1);
+  Works();
+  SheetMusic::SearchAgain();
+  for (int i = 0; i < 250 && !SheetMusic::Available(); ++i)
+    SDL_Delay(20);
+  REQUIRE(SheetMusic::Available());
+}
+
 static void TestView() {
   const string dir = TestDir(), log = dir + "/jobs";
   WritePage(dir + "/page.png");
@@ -3384,6 +3444,7 @@ int main(int argc, char **argv) {
   TestMeasures();
   TestTimes();
   TestView();
+  TestBundled();
   TestMissing();
   TestTrim();
   TestInstrument();

@@ -7,6 +7,9 @@
 [Unit]
 # No lock file: a crash would leave it behind and prevent the next start
 ConditionPathExists=
+# Stopped and started again with PipeWire, whose restart would otherwise
+# leave it running with no sound
+PartOf=pipewire.service
 
 [Service]
 PrivateUsers=no

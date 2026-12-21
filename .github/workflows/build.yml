@@ -1,5 +1,7 @@
 # Builds on Linux and macOS, runs the tests on Linux, and makes the packages
-# (.deb, AppImage, .dmg). Only for the ci branch and version tags:
+# (.deb, AppImage, .dmg, and the Android APK). Each has the sheet music of
+# the songs that extra/sheets.version names, if it names one (make
+# sheets-publish). Only for the ci branch and version tags:
 #   make ci        the last commit, on the ci branch
 #   make release   a tag of the version in meson.build, which also becomes
 #                  a release on GitHub with the packages
@@ -97,10 +99,46 @@ jobs:
           name: dmg
           path: build/packages/*.dmg
 
+  # Android, with the SDK, NDK, JDK and Gradle extra/android.versions names,
+  # kept between runs with the libraries built for it
+  android:
+    runs-on: ubuntu-24.04
+    env:
+      ANDROID_HOME: /home/runner/android-sdk
+      ANDROID_ACCEPT_LICENSES: 'yes'
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential pkg-config meson ninja-build gettext curl unzip xz-utils
+
+      - uses: actions/cache@v5
+        with:
+          path: |
+            /home/runner/android-sdk
+            build-android
+            !build-android/game
+            !build-android/apk
+            !build-android/stage
+          key: android-${{ hashFiles('extra/android.versions', 'extra/android.sh', 'android/build.gradle') }}
+
+      - name: SDK and tools
+        run: make android-prereqs
+
+      - name: APK
+        run: make android
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: apk
+          path: build/packages/*.apk
+
   # For a version tag: a release on GitHub, with all of them
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [ linux, appimage, macos ]
+    needs: [ linux, appimage, macos, android ]
     runs-on: ubuntu-latest
     permissions:
       contents: write

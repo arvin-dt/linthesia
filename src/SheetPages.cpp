@@ -5,6 +5,7 @@
 // See COPYING for license information
 
 #include "SheetPages.h"
+#include "DataPaths.h"
 #include "SheetMusic.h"
 #include "StringUtil.h"
 
@@ -326,28 +327,78 @@ bool SheetJob::Load(const string &cache, double bpm, SheetPages &pages) {
   return true;
 }
 
-shared_ptr<SheetJob> SheetJob::Start(Notation::Score score) {
-  shared_ptr<SheetJob> job(new SheetJob);
-
+// As it's written, whoever makes it
+static Notation::Score Written(Notation::Score score) {
   // MuseScore rounds it, and the measures wouldn't be where they should
   score.bpm = max(1.0, round(score.bpm));
   // Shown by the game itself
   score.title = "";
+  return score;
+}
 
+string SheetJob::Key(Notation::Score score) {
+  score = Written(score);
+  const string all = Notation::ToMidi(score) + Notation::ToOptions(score) + Style() + STRING(Resolution);
+  gchar *sum = g_compute_checksum_for_string(G_CHECKSUM_SHA256, all.c_str(), static_cast<gssize>(all.size()));
+  const string key = sum;
+  g_free(sum);
+  return key;
+}
+
+static string BundledFolder(const Notation::Score &score) {
+  const string sheets = DataPaths::Sheets();
+  return sheets.empty() ? "" : sheets + "/" + SheetJob::Key(score);
+}
+
+bool SheetJob::IsBundled(const Notation::Score &score) {
+  if (score.Empty() || score.free)
+    return false;
+  const string bundled = BundledFolder(score);
+  return !bundled.empty() && g_file_test((bundled + "/measures.mpos").c_str(), G_FILE_TEST_EXISTS);
+}
+
+bool SheetJob::Bundle(const Notation::Score &original, const string &folder) {
+  const Notation::Score score = Written(original);
+  if (score.Empty() || score.free)
+    return false;
+  const string into = folder + "/" + Key(score);
+  SheetPages pages;
+  if (Load(into, score.bpm, pages))
+    return true;
+  RemoveFolder(into);
+  const string program = SheetMusic::Program(), work = SheetMusic::Folder();
+  pages = SheetPages();
+  return !program.empty() && !work.empty() && Make(program, work, score, into) && Load(into, score.bpm, pages);
+}
+
+shared_ptr<SheetJob> SheetJob::Start(Notation::Score original) {
+  shared_ptr<SheetJob> job(new SheetJob);
+  const Notation::Score score = Written(original);
+
+  // Those that came with the game need nothing else
   const string program = SheetMusic::Program(), folder = SheetMusic::Folder();
   const string base = string(g_get_user_cache_dir()) + "/linthesia/sheets";
-  if (program.empty() || folder.empty() || score.Empty() || score.free) {
+  const bool bundled = IsBundled(score);
+  if (score.Empty() || score.free || (!bundled && (program.empty() || folder.empty()))) {
     job->m_done = true;
     return job;
   }
 
+  const string bundled_folder = bundled ? BundledFolder(score) : "";
   thread([=] {
-    const string all = Notation::ToMidi(score) + Notation::ToOptions(score) + Style() + STRING(Resolution);
-    gchar *sum = g_compute_checksum_for_string(G_CHECKSUM_SHA256, all.c_str(), static_cast<gssize>(all.size()));
-    const string cache = base + "/" + sum;
-    g_free(sum);
-
     SheetPages pages;
+    if (bundled && Load(bundled_folder, score.bpm, pages)) {
+      job->m_pages = std::move(pages);
+      job->m_done = true;
+      return;
+    }
+    pages = SheetPages();
+    if (program.empty() || folder.empty()) {
+      job->m_done = true;
+      return;
+    }
+
+    const string cache = base + "/" + Key(score);
     if (!Load(cache, score.bpm, pages)) {
       RemoveFolder(cache);
       pages = SheetPages();

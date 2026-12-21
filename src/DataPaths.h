@@ -15,6 +15,9 @@
 namespace DataPaths {
   std::string Graphics();
   std::string Music();
+  // The sheet music made for those songs, which may not be there.
+  // LINTHESIA_SHEETS can name another folder.
+  std::string Sheets();
 
   // Moved with its files, so the paths it was built with don't count
   bool Relocated();

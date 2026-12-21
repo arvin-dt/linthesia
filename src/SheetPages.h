@@ -54,6 +54,17 @@ class SheetJob {
 public:
   static std::shared_ptr<SheetJob> Start(Notation::Score score);
 
+  // The name of its pages, from all that changes them: the same here, in
+  // the cache and in those that come with the game
+  static std::string Key(Notation::Score score);
+
+  // Whether they came with the game
+  static bool IsBundled(const Notation::Score &score);
+
+  // Made at once into a folder of their own in another, unless they're
+  // there already: for those that come with the game. Whether they are now.
+  static bool Bundle(const Notation::Score &score, const std::string &folder);
+
   bool IsDone() const { return m_done; }
 
   // Once it's done. Without any pages, if it failed.

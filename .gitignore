@@ -40,3 +40,6 @@ ltmain.sh
 /android/app/build/
 /android/build/
 /android/local.properties
+
+# make sheets, make sheets-fetch
+/sheets/

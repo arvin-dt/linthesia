@@ -164,6 +164,9 @@ private:
   void drawMessage(Renderer &renderer, const std::string &message, int y) const;
   void drawSheet(Renderer &renderer) const;
   mutable SheetView m_sheet;  // what it draws with is made when it's needed
+  // It came with the game for these tracks, so MuseScore isn't needed
+  bool m_sheet_bundled = false;
+  bool hasSheets() const;
   ButtonState m_sheet_button;
   bool m_sheet_drag_moved = false, m_sheet_lit = false;
   bool m_sheet_selecting = false;

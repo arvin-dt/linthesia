@@ -74,7 +74,7 @@ DRIVER = $(shell systemctl --user is-active --quiet pipewire.service && \
            fluidsynth -a help 2>&1 | grep -q "'pipewire'" && echo pipewire || echo pulseaudio)
 
 .DEFAULT_GOAL := help
-.PHONY: android android-prereqs android-install android-status android-clean android-uninstall clean uninstall install-user uninstall-user ci ci-status packages deb appimage dmg release release-build app app-uninstall macos-only sheet-music photos audio links audio-uninstall extras extras-status extras-check photos-uninstall help prereqs build test test-alsa install linux-only not-root service service-update \
+.PHONY: sheets sheets-publish sheets-fetch sheets-status android android-prereqs android-install android-status android-clean android-uninstall clean uninstall install-user uninstall-user ci ci-status packages deb appimage dmg release release-build app app-uninstall macos-only sheet-music photos audio links audio-uninstall extras extras-status extras-check photos-uninstall help prereqs build test test-alsa install linux-only not-root service service-update \
         service-restart service-status service-uninstall salamander salamander-uninstall
 
 help: ## Show this help
@@ -131,8 +131,9 @@ release: ## Tag the last commit with the version in meson.build and push it, for
 	@url=$$(git remote get-url '$(CI_REMOTE)' | sed -E 's#^git@github.com:#https://github.com/#; s#\.git$$##'); \
 	  echo "The packages will be at $$url/releases/tag/v$(VERSION) when the build is done: $$url/actions"
 
-# Built for /usr (or /usr/local on macOS), installed into a folder of its own
-release-build:
+# Built for /usr (or /usr/local on macOS), installed into a folder of its own,
+# with the sheet music of the songs (SHEETS=none: without it)
+release-build: sheets-fetch
 	@test -f '$(RELEASE_DIR)/build.ninja' || $(MESON_ENV) meson setup --buildtype release --prefix '$(if $(MACOS),/usr/local,/usr)' '$(RELEASE_DIR)'
 	ninja -C '$(RELEASE_DIR)'
 	rm -rf 'build-release/stage'
@@ -212,11 +213,24 @@ INSTALL_LIST := $(PREFIX)/share/linthesia/install-log.txt
 # Android: the tools in ANDROID_HOME (~/Android/Sdk if it isn't set), the
 # libraries in build-android/, the versions in extra/android.versions
 ANDROID := sh extra/android.sh
+SHEETS_SH := sh extra/sheets.sh
+
+sheets: linux-only build ## (Linux only) Make the sheet music of all songs with MuseScore, for the packages (JOBS=4; takes a while)
+	$(SHEETS_SH) make '$(BUILD_DIR)' '$(CI_REMOTE)'
+
+sheets-publish: ## Put the sheet music make sheets made on GitHub, for packages to fetch (needs gh)
+	$(SHEETS_SH) publish '$(BUILD_DIR)'
+
+sheets-fetch: ## Get the sheet music extra/sheets.version names, unless it's here already (packages do this)
+	$(SHEETS_SH) fetch '$(BUILD_DIR)'
+
+sheets-status: ## Which sheet music is published, and which is here
+	$(SHEETS_SH) status
 
 android-prereqs: ## Android: get the JDK, Gradle, the Android SDK and NDK, without sudo (about 4 GB)
 	$(ANDROID) prereqs
 
-android: ## Android: build the APK, into build/packages/ (the libraries take a while the first time)
+android: sheets-fetch ## Android: build the APK, into build/packages/ (the libraries take a while the first time)
 	$(ANDROID) build '$(PACKAGES)'
 
 android-install: android ## Android: build it, install it on the phone that adb sees, and start it

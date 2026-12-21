@@ -18,6 +18,8 @@ endif
 test_args = [
   '-UGRAPHDIR', '-DGRAPHDIR="@0@"'.format(source_root / 'graphics'),
   '-UMUSICDIR', '-DMUSICDIR="@0@"'.format(source_root / 'music'),
+  # Any that was installed would change what the tests see: LINTHESIA_SHEETS
+  '-USHEETDIR', '-DSHEETDIR=""',
 ]
 
 game = static_library('game-for-tests', game_sources, config,
@@ -25,6 +27,13 @@ game = static_library('game-for-tests', game_sources, config,
                       dependencies: dependencies,
                       include_directories: '../src',
                       build_by_default: false)
+
+# Not a test: makes the sheet music that comes with the game (make sheets)
+executable('linthesia-sheets', 'make-sheets.cpp', config,
+           dependencies: dependencies,
+           include_directories: '../src',
+           link_with: [game, libmidi],
+           build_by_default: false)
 
 # Tests look inside of the game. Not all of them use all of the harness.
 test_flags = test_args + ['-fno-access-control', '-Wno-unused-function', '-Wno-unused-variable']

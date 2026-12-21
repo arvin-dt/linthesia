@@ -74,4 +74,10 @@ namespace DataPaths {
   string Music() {
     return Relocated() ? Share() + "/linthesia/music" : MUSICDIR;
   }
+
+  string Sheets() {
+    if (const char *chosen = getenv("LINTHESIA_SHEETS"))
+      return chosen;
+    return Relocated() ? Share() + "/linthesia/sheets" : SHEETDIR;
+  }
 };

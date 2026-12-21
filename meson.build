@@ -19,6 +19,20 @@ common_flags += [
 
 install_subdir('music', install_dir: datadir / project_name )
 
+# Sheet music of the songs above, made with MuseScore by make sheets, or
+# fetched by make sheets-fetch. Only there if one of those put it in.
+sheetdir = datadir / project_name / 'sheets'
+common_flags += [
+  '-DSHEETDIR="@0@"'.format(prefix / sheetdir)
+]
+# Read only so that meson looks again when it changes
+if import('fs').is_file('extra/sheets.version')
+  import('fs').read('extra/sheets.version')
+endif
+if import('fs').is_dir('sheets')
+  install_subdir('sheets', install_dir: datadir / project_name, exclude_files: ['.sha256'])
+endif
+
 graphdir = datadir / project_name / 'graphics'
 if get_option('graphdir') != ''
   graphdir = get_option('graphdir')

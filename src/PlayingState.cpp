@@ -517,6 +517,7 @@ void PlayingState::Init() {
   m_show_duration = DefaultShowDurationMicroseconds;
 
   m_sheet.Load();
+  m_sheet_bundled = SheetView::IsBundled(*m_state.midi, m_state.track_properties);
   Resize();
 
   // Hide the mouse cursor while we're playing
@@ -1366,10 +1367,14 @@ void PlayingState::placeSheet() {
     m_sheet.SetSpace(width, CalcKeyboardHeight() - SheetTop);
 }
 
+bool PlayingState::hasSheets() const {
+  return m_sheet_bundled || SheetMusic::Available();
+}
+
 void PlayingState::updateSheet() {
   const static microseconds_t MessageTime = 6000000;
 
-  if (!SheetMusic::Available()) {
+  if (!hasSheets()) {
     // It's only said to who asks for it
     if (IsKeyPressed(KeySheet)) {
       SheetMusic::SearchAgain();
@@ -1546,8 +1551,8 @@ void PlayingState::drawSheet(Renderer &renderer) const {
   if (m_sheet.IsShown())
     m_sheet.Draw(renderer, Layout::ScreenMarginX, SheetTop);
 
-  string message = SheetMusic::Available() ? m_sheet.Message() : "";
-  if (!SheetMusic::Available() && m_sheet_message > 0)
+  string message = hasSheets() ? m_sheet.Message() : "";
+  if (!hasSheets() && m_sheet_message > 0)
     message = SheetMusic::Status() + (SheetMusic::IsSearching() ? "" : " See Sheet in Help.");
   if (m_sheet_notice > 0)
     message = "That measure isn't in the section being practiced";
@@ -1556,7 +1561,7 @@ void PlayingState::drawSheet(Renderer &renderer) const {
 }
 
 int PlayingState::handsLeft() const {
-  return Layout::ScreenMarginX + (SheetMusic::Available() ? 252 : 176);
+  return Layout::ScreenMarginX + (hasSheets() ? 252 : 176);
 }
 
 bool PlayingState::handsShown() const {
@@ -1565,7 +1570,7 @@ bool PlayingState::handsShown() const {
 
 // Over the pause, which hides what's under it
 void PlayingState::drawHands(Renderer &renderer) const {
-  if (m_cursor_visible && SheetMusic::Available())
+  if (m_cursor_visible && hasSheets())
     Layout::DrawTextButton(renderer, m_sheet_button, m_sheet.IsFull() ? "Full sheet" : "Sheet", m_sheet.IsOn());
   if (!handsShown() || (!m_cursor_visible && !m_hand_editing))
     return;

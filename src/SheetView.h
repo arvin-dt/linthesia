@@ -30,6 +30,12 @@ public:
   // Off, above the falling notes, instead of them, and off again
   void Toggle(const Midi &midi, const std::vector<Track::Properties> &tracks);
 
+  // What's written of a song, with the tracks chosen for it
+  static Notation::Score ScoreOf(const Midi &midi, const std::vector<Track::Properties> &tracks);
+
+  // Whether it came with the game for those tracks, so it needs no MuseScore
+  static bool IsBundled(const Midi &midi, const std::vector<Track::Properties> &tracks);
+
   // If it's on and wasn't made yet
   void Open(const Midi &midi, const std::vector<Track::Properties> &tracks);
 

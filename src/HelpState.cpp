@@ -154,7 +154,8 @@ static const vector<HelpTopic> &Topics() {
     { "Sheet", {
       { "MuseScore", "" },
       { "Optional", "Sheet music is written by MuseScore 4, a free program of its own. The rest of the game doesn't need it. "
-                    "Without it, the buttons for sheet music are hidden." },
+                    "The game's own songs come with their sheet music, for the tracks they start with. For other songs and tracks "
+                    "it's needed." },
       { "Install it", "On Ubuntu: make sheet-music, in the folder of the source, or: sudo snap install musescore. Or from musescore.org. Opening this page looks for it again." },
       { "Not with apt", "Ubuntu's own packages are versions 2 and 3, which are too old." },
       { "AppImage", "Start the game with LINTHESIA_MUSESCORE set to the whole path of the file, which has to be executable." },

@@ -56,7 +56,9 @@ enum Texture {
   PlayKeyShadow, //33
   PlayKeysBlack, //34
 
-  _TextureEnumCount //35
+  TitleIcon, //35
+
+  _TextureEnumCount //36
 };
 
 #endif // __TEXTURES_H

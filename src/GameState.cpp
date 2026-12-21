@@ -65,7 +65,9 @@ const static char* TextureResourceNames[_TextureEnumCount] = {
 
   "play_KeyRail", //32
   "play_KeyShadow", //33
-  "play_KeysBlack" //34
+  "play_KeysBlack", //34
+
+  "title_Icon" //35
 };
 
 Tga *GameState::GetTexture(Texture tex_name, bool smooth) const {

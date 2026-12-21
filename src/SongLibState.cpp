@@ -1545,7 +1545,7 @@ string SongLibState::SearchEmptyText() const {
 void SongLibState::Draw(Renderer &renderer) const {
 
     if (AnyPanelOpen()) {
-        Header::DrawLogo(renderer, GetTexture(TitleLogo, true));
+        Header::DrawLogo(renderer, GetTexture(TitleLogo, true), GetTexture(TitleIcon, true));
         m_home_button.Draw(renderer);
         if (m_playlist_panel.IsOpen())
             m_playlist_panel.Draw(renderer, GetStateWidth(), GetStateHeight());
@@ -1567,18 +1567,18 @@ void SongLibState::Draw(Renderer &renderer) const {
     if (m_profile.IsOpen()) {
         m_profile.DrawList(renderer);
         m_home_button.Draw(renderer);
-        Header::DrawLogo(renderer, GetTexture(TitleLogo, true));
+        Header::DrawLogo(renderer, GetTexture(TitleLogo, true), GetTexture(TitleIcon, true));
         return;
     }
 
     if (m_appearance.IsFontListOpen()) {
         m_appearance.DrawFontList(renderer);
         m_home_button.Draw(renderer);
-        Header::DrawLogo(renderer, GetTexture(TitleLogo, true));
+        Header::DrawLogo(renderer, GetTexture(TitleLogo, true), GetTexture(TitleIcon, true));
         return;
     }
 
-    Header::Draw(renderer, GetTexture(TitleLogo, true), GetStateWidth());
+    Header::Draw(renderer, GetTexture(TitleLogo, true), GetTexture(TitleIcon, true), GetStateWidth());
     m_appearance.Draw(renderer);
     m_profile.Draw(renderer);
     m_fullscreen.Draw(renderer);

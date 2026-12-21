@@ -18,6 +18,7 @@
 #include <cstring>
 #include "StringUtil.h"
 #include "LinthesiaError.h"
+#include <SDL_image.h>
 
 using namespace std;
 
@@ -29,8 +30,9 @@ static bool IsThemed(const string &name) {
   if (name.compare(0, 11, "play_Status") == 0)
     return true;
 
+  // The icon is a picture, which would look wrong recolored
   return name.compare(0, 5, "play_") != 0 &&
-    name != "trackbox" && name != "InterfaceButtons";
+    name != "trackbox" && name != "InterfaceButtons" && name != "title_Icon";
 }
 
 void Tga::Recolor() const {
@@ -52,7 +54,41 @@ void Tga::RecolorAll() {
     tga->Recolor();
 }
 
+// A PNG, as SDL_image reads it
+static Tga *LoadPng(const string &path) {
+  SDL_Surface *loaded = IMG_Load(path.c_str());
+  SDL_Surface *image = loaded ? SDL_ConvertSurfaceFormat(loaded, SDL_PIXELFORMAT_RGBA32, 0) : 0;
+  SDL_FreeSurface(loaded);
+  if (!image)
+    throw LinthesiaError("Couldn't read image resource (" + path + ").");
+
+  // Bottom up, as a TGA's rows are
+  const size_t row = static_cast<size_t>(image->w) * 4;
+  vector<unsigned char> pixels(row * image->h);
+  for (int y = 0; y < image->h; ++y)
+    memcpy(&pixels[(image->h - 1 - y) * row], static_cast<unsigned char *>(image->pixels) + y * image->pitch, row);
+  Tga *tga = Tga::FromPixels(pixels.data(), image->w, image->h);
+  SDL_FreeSurface(image);
+  return tga;
+}
+
+Tga *Tga::FromPixels(const unsigned char *bottom_up_rgba, unsigned int width, unsigned int height) {
+  return BuildFromParameters(bottom_up_rgba, width, height, 32);
+}
+
 Tga* Tga::Load(const string &resource_name) {
+
+  // A picture may be a PNG instead
+  const string png = DataPaths::Graphics() + "/" + resource_name + ".png";
+  if (ifstream(png.c_str()).good()) {
+    Tga *ret = LoadPng(png);
+    ret->SetSmooth(false);
+    if (IsThemed(resource_name)) {
+      themed.insert(ret);
+      ret->Recolor();
+    }
+    return ret;
+  }
 
   // Append extension
   string full_name = resource_name + ".tga";

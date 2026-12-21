@@ -32,6 +32,7 @@ install_data(
   ,'title_Exit.tga'
   ,'title_GameMusicThemes.tga'
   ,'title_InputBox.tga'
+  ,'title_Icon.png'
   ,'title_Logo.tga'
   ,'title_OutputBox.tga'
   ,'title_SongBox.tga'

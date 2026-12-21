@@ -403,7 +403,7 @@ void ProgressState::Draw(Renderer &renderer) const {
   renderer.ForceTexture(0);
   renderer.SetColor(White);
 
-  Header::Draw(renderer, GetTexture(TitleLogo, true), GetStateWidth());
+  Header::Draw(renderer, GetTexture(TitleLogo, true), GetTexture(TitleIcon, true), GetStateWidth());
   m_home_button.Draw(renderer);
   m_fullscreen.Draw(renderer);
   Layout::DrawTitle(renderer, "Progress of " + m_profile);

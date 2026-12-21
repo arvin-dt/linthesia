@@ -18,7 +18,10 @@ typedef SDL_Texture *TextureId;
 class Tga {
 public:
 
+  // name.tga, or name.png, in the folder of the graphics
   static Tga *Load(const std::string &resource_name);
+  // RGBA, rows from the bottom up
+  static Tga *FromPixels(const unsigned char *bottom_up_rgba, unsigned int width, unsigned int height);
   static void Release(Tga *tga);
 
   TextureId GetId() const {

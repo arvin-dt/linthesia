@@ -13,27 +13,22 @@ using namespace std;
 
 namespace Header {
 
-  void DrawLogo(Renderer &renderer, const Tga *logo) {
+  void DrawLogo(Renderer &renderer, const Tga *logo, const Tga *icon) {
     renderer.ForceTexture(0);
     renderer.SetColor(White);
+    const int y = ButtonY + (ButtonHeight - LogoHeight) / 2;
 
-    // Without the empty borders and the reflection
-    renderer.DrawStretchedTga(logo, LogoX, ButtonY + (ButtonHeight - LogoHeight) / 2,
-                              LogoWidth, LogoHeight, 40, 14, 432, 62);
+    // The icon, square, then only the name of the logo: without its old
+    // icon, the empty borders and the reflection
+    const int IconGap = 5, NameLeft = 118, NameRight = 472, NameTop = 14, NameHeight = 62;
+    renderer.DrawStretchedTga(icon, LogoX, y, LogoHeight, LogoHeight);
+    renderer.SetColor(White);
+    renderer.DrawStretchedTga(logo, LogoX + LogoHeight + IconGap, y, LogoWidth - LogoHeight - IconGap, LogoHeight,
+                              NameLeft, NameTop, NameRight - NameLeft, NameHeight);
   }
 
-  void Draw(Renderer &renderer, const Tga *logo, int state_width) {
-    DrawLogo(renderer, logo);
-
-    // Clear of the controls at the top right
-    const string credits = "Music: Mutopia Project (www.mutopiaproject.org) and G Major Music Theory (www.gmajormusictheory.org)";
-    const int width = state_width - LogoX - (16 + ControlsWidth + 16);
-
-    int size = 11;
-    while (size > 8 && TextWriter::Width(credits, size) > width)
-      --size;
-
-    TextWriter writer(LogoX, 43, renderer, false, size);
-    writer << Text(credits, Gray);
+  // Where the music comes from is told in Help
+  void Draw(Renderer &renderer, const Tga *logo, const Tga *icon, int) {
+    DrawLogo(renderer, logo, icon);
   }
 };

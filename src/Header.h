@@ -33,10 +33,11 @@ namespace Header {
     return state_width - LogoX - ControlWidth - index * (ControlWidth + ControlGap);
   }
 
-  void DrawLogo(Renderer &renderer, const Tga *logo);
+  // The icon, and the name from the logo
+  void DrawLogo(Renderer &renderer, const Tga *logo, const Tga *icon);
 
   // Logo and credits
-  void Draw(Renderer &renderer, const Tga *logo, int state_width);
+  void Draw(Renderer &renderer, const Tga *logo, const Tga *icon, int state_width);
 };
 
 #endif // __HEADER_H

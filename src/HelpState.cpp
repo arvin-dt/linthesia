@@ -48,7 +48,9 @@ static const vector<HelpTopic> &Topics() {
                 "your timing and the wrong notes." },
       { "Bottom line", "While playing, shows how each hand or track is played, next to the color of its notes." },
       { "Piano keys", "While playing, hold the piano's lowest key and press the next white key to pause or go on, the second "
-                      "to start again, the third to go back. These two keep the time played, but not the score." } } },
+                      "to start again, the third to go back. These two keep the time played, but not the score." },
+      { "Music from", "The songs of the game come from the Mutopia Project (www.mutopiaproject.org) and "
+                      "G Major Music Theory (www.gmajormusictheory.org)." } } },
 
     { "Tracks", {
       { "You Play", "You play this track, and the song doesn't wait for you." },
@@ -346,7 +348,7 @@ void HelpState::Draw(Renderer &renderer) const {
   renderer.ForceTexture(0);
   renderer.SetColor(White);
 
-  Header::Draw(renderer, GetTexture(TitleLogo, true), GetStateWidth());
+  Header::Draw(renderer, GetTexture(TitleLogo, true), GetTexture(TitleIcon, true), GetStateWidth());
   m_home_button.Draw(renderer);
   m_fullscreen.Draw(renderer);
   Layout::DrawTitle(renderer, "Help");

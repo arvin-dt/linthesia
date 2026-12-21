@@ -684,7 +684,7 @@ void TrackSelectionState::Draw(Renderer &renderer) const {
     return;
   }
 
-  Header::Draw(renderer, GetTexture(TitleLogo, true), GetStateWidth());
+  Header::Draw(renderer, GetTexture(TitleLogo, true), GetTexture(TitleIcon, true), GetStateWidth());
   m_home_button.Draw(renderer);
   m_fullscreen.Draw(renderer);
   Layout::DrawIconButton(renderer, m_exit_button, Layout::IconExit, "");
@@ -839,7 +839,7 @@ void TrackSelectionState::UpdateInstruments() {
 }
 
 void TrackSelectionState::DrawInstruments(Renderer &renderer) const {
-  Header::DrawLogo(renderer, GetTexture(TitleLogo, true));
+  Header::DrawLogo(renderer, GetTexture(TitleLogo, true), GetTexture(TitleIcon, true));
   if (m_instrument_buttons.empty())
     return;
 

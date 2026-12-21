@@ -10,6 +10,10 @@
 #include <iostream>
 
 #include <gio/gio.h>
+#ifndef _WIN32
+#include <netinet/in.h>
+#include <netinet/tcp.h>
+#endif
 
 using namespace std;
 
@@ -42,6 +46,11 @@ namespace Net {
   Session &LocalSession() {
     static Session session;
     return session;
+  }
+
+  // Sent at once, not kept back to be sent with more: notes that are played
+  static void Promptly(GSocket *socket) {
+    g_socket_set_option(socket, IPPROTO_TCP, TCP_NODELAY, 1, nullptr);
   }
 
   // Tabs and line breaks separate: values can't hold them
@@ -404,6 +413,7 @@ namespace Net {
         return;
       }
       g_socket_set_blocking(socket, FALSE);
+      Promptly(socket);
       Link link;
       link.socket = socket;
       link.heard = g_get_monotonic_time();
@@ -453,6 +463,7 @@ namespace Net {
       return;
     }
     g_socket_set_blocking(host.socket, FALSE);
+    Promptly(host.socket);
     GSocketAddress *address = g_inet_socket_address_new_from_string(target.address.c_str(), target.port);
     const bool now = address && g_socket_connect(host.socket, address, nullptr, &error);
     if (address)

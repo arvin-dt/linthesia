@@ -295,11 +295,19 @@ void PlayingState::SaveAttempt() {
     return;
 
   m_attempt_saved = true;
+  silenceOthers();
   if (s_active == this)
     s_active = 0;
 
   Attempt a = m_recorder.Get();
   a.completed = (a.notes_total > 0 && a.Played() == a.notes_total);
+  // Those that played too, not who only listened. Without them it was alone.
+  if (m_state.stats.together)
+    for (const Ensemble::Score &score : Ensemble::Scores())
+      if (score.name != "You")
+        a.ensemble += (a.ensemble.empty() ? "" : ", ") + score.name;
+  if (m_state.stats.together && a.ensemble.empty())
+    a.ensemble = "listeners";
   m_state.stats.attempt = a;
 
   // Looking at a song without touching the keys isn't an attempt
@@ -315,6 +323,7 @@ void PlayingState::SaveAttempt() {
     time_only.mode = a.mode;
     time_only.tracks = a.tracks;
     time_only.drill = a.drill;
+    time_only.ensemble = a.ensemble;
     time_only.started_at = a.started_at;
     time_only.ended_at = a.ended_at;
     time_only.practice_us = a.practice_us;
@@ -683,6 +692,109 @@ void PlayingState::countIn() {
   m_state.midi_out->Write(MidiEvent::Build(MidiEventSimple(0x89, note, 0)));
 }
 
+// What the others play: heard here, or lit above the keys, as it's chosen
+void PlayingState::updateOthers(microseconds_t frame_time) {
+  const static microseconds_t Shown = 200000;
+  const bool sees = Ensemble::Sees(), hears = Ensemble::Hears();
+  Ensemble::Press press;
+  while (Ensemble::TakePress(press)) {
+    if (m_together == Solo || m_paused)
+      continue;
+    const auto key = make_pair(press.player, press.note);
+    const auto known = m_other_keys.find(key);
+    if (known != m_other_keys.end() && known->second.heard && m_state.midi_out)
+      m_state.midi_out->Write(MidiEvent::Build(MidiEventSimple(0x80 | known->second.channel, press.note, 0)));
+    if (press.velocity == 0) {
+      if (known != m_other_keys.end()) {
+        known->second.held = known->second.heard = false;
+        known->second.left = Shown;
+      }
+      continue;
+    }
+    OtherKey other;
+    other.color = press.color;
+    other.channel = press.channel;
+    other.hit = press.hit;
+    // As on their own device, a wrong key is silent
+    other.heard = hears && press.hit && m_state.midi_out;
+    if (other.heard)
+      m_state.midi_out->Write(MidiEvent::Build(MidiEventSimple(0x90 | press.channel, press.note,
+                                                               scaledVelocity(press.velocity))));
+    m_other_keys[key] = other;
+  }
+
+  // Who left doesn't release them any more
+  const vector<Ensemble::Player> players = Ensemble::Others();
+  for (auto i = m_other_keys.begin(); i != m_other_keys.end();) {
+    OtherKey &other = i->second;
+    const string &who = i->first.first;
+    const bool there = any_of(players.begin(), players.end(), [&](const Ensemble::Player &p) { return p.id == who && !p.away; });
+    if (other.held && !there) {
+      if (other.heard && m_state.midi_out)
+        m_state.midi_out->Write(MidiEvent::Build(MidiEventSimple(0x80 | other.channel, i->first.second, 0)));
+      other.held = other.heard = false;
+    }
+    if (!other.held)
+      other.left -= frame_time;
+    i = (!other.held && other.left <= 0) || (!sees && !other.heard) ? m_other_keys.erase(i) : next(i);
+  }
+}
+
+void PlayingState::silenceOthers() {
+  for (const auto &other : m_other_keys)
+    if (other.second.heard && m_state.midi_out)
+      m_state.midi_out->Write(MidiEvent::Build(MidiEventSimple(0x80 | other.second.channel, other.first.second, 0)));
+  m_other_keys.clear();
+}
+
+void PlayingState::drawOthers(Renderer &renderer) const {
+  if (m_together == Solo || !Ensemble::Sees() || (m_sheet.IsShown() && m_sheet.IsOnly()))
+    return;
+  const int height = 12, x = Layout::ScreenMarginX;
+  const int bottom = m_keyboard->KeysTop(m_notes_top) - 8;
+  map<int, int> stacked;   // Several on the same key, one above the other
+  for (const auto &other : m_other_keys) {
+    const int note = other.first.second;
+    const int left = m_keyboard->KeyLeft(x, note), right = m_keyboard->KeyLeft(x, note + 1);
+    // Beyond a smaller keyboard
+    if (right - left < 3)
+      continue;
+    const int y = bottom - height - stacked[note]++ * (height + 3);
+    const int w = max(9, right - left - 1), from = (left + right - w) / 2;
+    renderer.ForceTexture(0);
+    // Red around it if it was wrong
+    renderer.SetColor(other.second.hit ? Renderer::ToColor(0x18, 0x18, 0x18) : Renderer::ToColor(0xFF, 0x30, 0x30));
+    renderer.DrawQuad(from - 2, y - 2, w + 4, height + 4);
+    renderer.SetColor(Layout::PlayerColor(other.second.color));
+    if (other.second.hit)
+      renderer.DrawQuad(from, y, w, height);
+    else
+      renderer.DrawQuad(from + 1, y + height / 2, w - 2, height / 2 - 1);
+  }
+  renderer.SetColor(White);
+}
+
+// How it goes here, for all to see
+void PlayingState::tellScore(bool over) {
+  const Attempt &a = m_recorder.Get();
+  Ensemble::Score score;
+  set<size_t> tracks;
+  for (size_t i = 0; i < m_state.track_properties.size(); ++i)
+    if (isUserPlayableTrack(i) && m_state.midi->Tracks()[i].hasNotes())
+      tracks.insert(i);
+  if (tracks.empty())
+    return;
+  score.part = Ensemble::PartName(*m_state.midi, tracks);
+  score.hits = a.notes_correct;
+  score.played = a.Played();
+  score.total = a.notes_total;
+  score.wrong = a.wrong_presses;
+  score.streak = m_state.stats.best_streak;
+  score.points = m_state.stats.Points();
+  score.over = over;
+  Ensemble::SetScore(score);
+}
+
 // The color of each track's notes, and who plays them
 void PlayingState::drawPlayers(Renderer &renderer) const {
   if (m_together == Solo || isSheetFull())
@@ -701,8 +813,15 @@ void PlayingState::drawPlayers(Renderer &renderer) const {
     renderer.DrawQuad(44, y, 18, 18);
     renderer.SetColor(White);
     int x = 66;
-    for (const Ensemble::Player &player : players)
-      x += Layout::DrawTag(renderer, x, y, player.name, Layout::PlayerColor(player.color), 160) + 4;
+    const vector<Ensemble::Score> scores = Ensemble::Sees() ? Ensemble::Scores() : vector<Ensemble::Score>();
+    for (const Ensemble::Player &player : players) {
+      string text = player.name;
+      // How many of theirs were good so far
+      for (const Ensemble::Score &score : scores)
+        if (score.id == player.id && score.played > 0)
+          text += STRING("  " << score.hits << "/" << score.played);
+      x += Layout::DrawTag(renderer, x, y, text, Layout::PlayerColor(player.color), 200) + 4;
+    }
     y += 24;
     ++rows;
   }
@@ -851,6 +970,9 @@ PlayingState::Who PlayingState::who() const {
 }
 
 void PlayingState::setPlayed(How how, Who who) {
+  // Nothing waits in an ensemble
+  if (m_together != Solo && how == HowLearn)
+    how = HowPlay;
   const vector<size_t> own = ownTracks();
   if (own.empty() || (how != HowAuto && !canPlay()))
     return;
@@ -997,36 +1119,42 @@ void PlayingState::updatePlayed() {
     setPlayed(now != HowAuto ? now : HowLearn, static_cast<Who>((hands + 1) % WhoCount));
 }
 
+// In an ensemble, some are only the host's, and some nobody's
+enum BindingFor { Anybody, ByHost, Alone };
+
 struct Binding {
+  Binding(const char *key, const char *text, bool paused, BindingFor whose = Anybody) :
+    key(key), text(text), paused(paused), whose(whose) { }
   const char *key, *text;
   // Also on the paused screen, which has room for a few
   bool paused;
+  BindingFor whose;
 };
 
 static const vector<Binding> &Bindings() {
   static const vector<Binding> bindings = {
     { "Space", "Pause, or go on", true },
-    { "Shift+Space", "Start the section or song again", true },
-    { "Left, Right", "Slower, faster", true },
-    { "Page Up, Down", "Back or forward 5 seconds", true },
+    { "Shift+Space", "Start the section or song again", true, ByHost },
+    { "Left, Right", "Slower, faster", true, ByHost },
+    { "Page Up, Down", "Back or forward 5 seconds", true, ByHost },
     { "Up, Down", "Zoom in, out (paused, scroll the sheet)", true },
     { ", and .", "Your notes an octave down, up", true },
     { "- and +", "Quieter, louder (Ctrl, if they're notes)", true },
     { "", "", false },
-    { "L", "Learn: the song waits for you", false },
+    { "L", "Learn: the song waits for you", false, Alone },
     { "K", "You Play: it doesn't wait", false },
     { "A", "Auto: only listen", false },
     { "F8", "The next of these", false },
     { "", "", false },
     { "Z", "Left hand is yours", true },
-    { "X", "Both hands", true },
-    { "C", "Right hand", true },
+    { "X", "Both hands are yours", true },
+    { "C", "Right hand is yours", true },
     { "F9", "The next of these", false },
-    { "F2, F3", "Start or end a section here", false },
-    { "F4", "Repeat the section, or once", false },
-    { "F5", "The whole song again", false },
-    { "Enter", "To the start of the section", false },
-    { "M", "Remember the section", false },
+    { "F2, F3", "Start or end a section here", false, Alone },
+    { "F4", "Repeat the section, or once", false, Alone },
+    { "F5", "The whole song again", false, Alone },
+    { "Enter", "To the start of the section", false, Alone },
+    { "M", "Remember the section", false, Alone },
     { "", "", false },
     { "F7", "Sheet music: above, full, alone, off", true },
     { "", "", false },
@@ -1195,6 +1323,29 @@ void PlayingState::Interrupt() {
   m_state.dpms_thread->pauseScreensaver(false);
 }
 
+// Whether a key does something here now
+bool PlayingState::isUsable(const Binding &b) const {
+  return m_together == Solo || b.whose == Anybody || (b.whose == ByHost && m_together == Host);
+}
+
+// What it does here now
+string PlayingState::bindingText(const Binding &b) const {
+  const string key = b.key;
+  if (m_together == Solo)
+    return b.text;
+  if (key == "Space")
+    return m_together == Host || Ensemble::AnyoneStarts() ? "Pause for all, or go on" : "Pause here only: the others go on";
+  if (key == "Shift+Space")
+    return "Start the song again, for all";
+  if (key == "Left, Right" && m_together == Host)
+    return "Slower, faster, for all";
+  if (key == "Page Up, Down" && m_together == Host)
+    return "Back or forward 5 seconds, for all";
+  if (key == "Lowest key +" && m_together == Guest)
+    return "White key 1, 3: pause, back";
+  return b.text;
+}
+
 void PlayingState::drawBindings(Renderer &renderer) const {
   renderer.ForceTexture(0);
   renderer.SetColor(Appearance::Map(Renderer::ToColor(0x40, 0x40, 0x40)));
@@ -1217,11 +1368,18 @@ void PlayingState::drawBindings(Renderer &renderer) const {
 
     int size = min(15, line * 2 / 3);
     const ButtonState cap(x, y, 108, line - 6);
-    Layout::DrawButtonBox(renderer, cap);
-    Layout::DrawFitted(renderer, bindings[i].key, cap.x + 4, cap.x + cap.w - 4, cap.y + cap.h / 2, size);
-    const string text = Layout::Fit(bindings[i].text, width - cap.w - 22, size, 9);
+    const bool usable = isUsable(bindings[i]);
+    Layout::DrawButtonBox(renderer, cap, false, usable);
+    if (usable)
+      Layout::DrawFitted(renderer, bindings[i].key, cap.x + 4, cap.x + cap.w - 4, cap.y + cap.h / 2, size);
+    const string words = usable ? bindingText(bindings[i]) :
+      STRING(bindings[i].key << (bindings[i].whose == ByHost ? ": only for the host" : ": not in an ensemble"));
+    const string text = Layout::Fit(words, width - cap.w - 22, size, 9);
     TextWriter what(x + cap.w + 12, cap.y + cap.h / 2 - size * 2 / 3, renderer, false, size);
-    what << text;
+    if (usable)
+      what << text;
+    else
+      what << Text(text, Renderer::ToColor(0x88, 0x88, 0x88));
   }
 
   TextWriter close(GetStateWidth() / 2, GetStateHeight() - 34, renderer, true, 14);
@@ -1236,7 +1394,7 @@ void PlayingState::drawKeyLegend(Renderer &renderer, int center_x, int center_y,
   // each column in turn
   vector<const Binding *> shown;
   for (const Binding &b : Bindings())
-    if (b.paused)
+    if (b.paused && isUsable(b))
       shown.push_back(&b);
   const int Columns = 3, Rows = (static_cast<int>(shown.size()) + Columns - 1) / Columns;
   const int TextGap = 12, ColumnGap = 40;
@@ -1256,7 +1414,7 @@ void PlayingState::drawKeyLegend(Renderer &renderer, int center_x, int center_y,
       for (int r = 0; r < Rows && c * Rows + r < static_cast<int>(shown.size()); ++r) {
         const Binding &b = *shown[c * Rows + r];
         keys_w[c] = max(keys_w[c], max(cap_h, TextWriter::Width(b.key, size) + 16));
-        text_w[c] = max(text_w[c], TextWriter::Width(b.text, size));
+        text_w[c] = max(text_w[c], TextWriter::Width(bindingText(b), size));
       }
       total += keys_w[c] + TextGap + text_w[c];
     }
@@ -1281,7 +1439,7 @@ void PlayingState::drawKeyLegend(Renderer &renderer, int center_x, int center_y,
       TextWriter key(x + keys_w[c] / 2, y + cap_h / 2 - size * 2 / 3, renderer, true, size);
       key.keep_colors() << Text(b.key, text_color);
       TextWriter what(x + keys_w[c] + TextGap, y + cap_h / 2 - size * 2 / 3, renderer, false, size);
-      what.keep_colors() << Text(b.text, text_color);
+      what.keep_colors() << Text(bindingText(b), text_color);
     }
     x += keys_w[c] + TextGap + text_w[c] + ColumnGap;
   }
@@ -1294,6 +1452,8 @@ void PlayingState::Finish()
 }
 
 PlayingState::~PlayingState() {
+  // Its notes would go on, if it was left in the middle
+  silenceOthers();
   if (m_together == Host)
     Ensemble::End(m_song_over);
   Ensemble::ClearPart();
@@ -1576,6 +1736,8 @@ void PlayingState::HandleNote(MidiEvent ev) {
     // it is unpressed automatically
     m_keyboard->SetKeyActive(note_name, false, Track::FlatGray);
     userPressedKey(note_number, false);
+    if (m_together != Solo)
+      Ensemble::Played(note_number, 0, 0, false);
     if (FILE *log = inputLog())
       fprintf(log, "%10.1f  release %-9s%s\n", cur_time / 1000.0, noteLabel(note_number).c_str(),
               m_required_notes.count(note_number) ? "  waited for again: its chord isn't complete" : "");
@@ -1635,6 +1797,8 @@ void PlayingState::HandleNote(MidiEvent ev) {
     // Play it
     ev.SetChannel(n.channel);
     ev.SetVelocity(scaledVelocity(n.velocity));
+    if (m_together != Solo)
+      Ensemble::Played(note_number, max(1, n.velocity), n.channel, true);
 
     bool silently =
         m_state.track_properties[closest_match->track_id].mode == Track::ModeYouPlaySilently ||
@@ -1698,6 +1862,8 @@ void PlayingState::HandleNote(MidiEvent ev) {
     }
     else {
       logPress(note_number, nullptr, false);
+      if (m_together != Solo)
+        Ensemble::Played(note_number, 64, 0, false);
       m_state.stats.stray_notes++;
       slip();
       recordWrong();
@@ -2220,12 +2386,20 @@ void PlayingState::drawControls(Renderer &renderer) const {
   drawScore(renderer);
 
   Layout::DrawTextButton(renderer, m_pause, m_paused ? "Resume" : "Pause", m_paused);
-  Layout::DrawTextButton(renderer, m_backward, "-5 s");
-  Layout::DrawTextButton(renderer, m_forward, "+5 s");
+  // The host's, in an ensemble
+  const bool leads = m_together != Guest;
+  Layout::DrawTextButton(renderer, m_backward, "-5 s", false, leads);
+  Layout::DrawTextButton(renderer, m_forward, "+5 s", false, leads);
 
-  Layout::DrawArrowButton(renderer, m_slower, false);
-  Layout::DrawTextButton(renderer, m_speed_box, STRING(m_state.song_speed << "% Speed"));
-  Layout::DrawArrowButton(renderer, m_faster, true);
+  if (leads) {
+    Layout::DrawArrowButton(renderer, m_slower, false);
+    Layout::DrawArrowButton(renderer, m_faster, true);
+  }
+  else {
+    Layout::DrawButtonBox(renderer, m_slower, false, false);
+    Layout::DrawButtonBox(renderer, m_faster, false, false);
+  }
+  Layout::DrawTextButton(renderer, m_speed_box, STRING(m_state.song_speed << "% Speed"), false, leads);
   Layout::DrawTextButton(renderer, m_collapse_button, m_collapsed ? "More" : "Less");
   if (m_collapsed)
     return;
@@ -2249,8 +2423,14 @@ void PlayingState::drawControls(Renderer &renderer) const {
 void PlayingState::Update() {
   if (updateTogether())
     return;
-  if (m_together != Solo)
+  if (m_together != Solo) {
     tellPart();
+    tellScore(false);
+    m_state.stats.together = m_state.stats.together || m_together == Guest || !Ensemble::Others().empty();
+  }
+  if (m_paused || m_together == Solo)
+    silenceOthers();
+  updateOthers(static_cast<microseconds_t>(GetDeltaMicroseconds()));
 
   updateCursor();
 
@@ -2428,10 +2608,11 @@ void PlayingState::Update() {
   if (m_zoom_box.hit)
     m_show_duration = DefaultShowDurationMicroseconds;
 
-  if (IsKeyPressed(KeyLeft) || m_slower.hit)
+  const bool leads = m_together != Guest;
+  if (leads && (IsKeyPressed(KeyLeft) || m_slower.hit))
     m_state.song_speed = max(0, m_state.song_speed - 10);
 
-  if (IsKeyPressed(KeyRight) || m_faster.hit)
+  if (leads && (IsKeyPressed(KeyRight) || m_faster.hit))
     m_state.song_speed = min(400, m_state.song_speed + 10);
 
   if (IsKeyPressed(KeyVolumeDown) || m_quieter.hit)
@@ -2440,7 +2621,7 @@ void PlayingState::Update() {
   if (IsKeyPressed(KeyVolumeUp) || m_louder.hit)
     VolumeSlider::Change(m_state.base_volume, 1);
 
-  if (IsKeyPressed(KeyForward) || m_forward.hit) {
+  if (leads && (IsKeyPressed(KeyForward) || m_forward.hit)) {
     // Go 5 seconds forward
     microseconds_t cur_time = m_state.midi->GetSongPositionInMicroseconds();
     microseconds_t new_time = cur_time + 5000000;
@@ -2450,7 +2631,7 @@ void PlayingState::Update() {
     seekTo(new_time);
   }
   else
-  if (IsKeyPressed(KeyBackward) || m_backward.hit) {
+  if (leads && (IsKeyPressed(KeyBackward) || m_backward.hit)) {
     // Go 5 seconds back
     microseconds_t cur_time = m_state.midi->GetSongPositionInMicroseconds();
     microseconds_t new_time = cur_time - 5000000;
@@ -2591,6 +2772,9 @@ void PlayingState::Update() {
 
   if (m_state.midi->IsSongOver()) {
     m_song_over = true;
+    silenceOthers();
+    if (m_together != Solo)
+      tellScore(true);
     SaveAttempt();
 
     if (m_state.midi_out)
@@ -2599,7 +2783,8 @@ void PlayingState::Update() {
     if (m_state.midi_in)
       m_state.midi_in->Reset();
 
-    if (m_state.midi_in && m_any_you_play_tracks)
+    // Also those that only listened see how it went
+    if ((m_state.midi_in && m_any_you_play_tracks) || (m_state.stats.together && !Ensemble::Scores().empty()))
       ChangeState(new StatsState(m_state));
 
     else if (m_state.from_library)
@@ -2734,6 +2919,7 @@ void PlayingState::Draw(Renderer &renderer) const {
     drawModes(renderer);
   }
 
+  drawOthers(renderer);
   drawCountIn(renderer);
   drawPlayers(renderer);
 
@@ -2789,8 +2975,15 @@ void PlayingState::Draw(Renderer &renderer) const {
   const ButtonState &last_button = m_trim_button.w > 0 && m_trim_button.x > m_remember_button.x ? m_trim_button : m_remember_button;
   const int name_space = name_right - (last_button.x + last_button.w + 12) - 2*Layout::LabelPadding;
   const string name = Layout::Fit(m_state.song_title, name_space, name_size);
-  Layout::DrawLabel(renderer, name, name_right - TextWriter::Width(name, name_size) - 2*Layout::LabelPadding,
-                    16 + (Layout::ButtonFontSize - name_size) / 2, name_size);
+  const int name_x = name_right - TextWriter::Width(name, name_size) - 2*Layout::LabelPadding;
+  Layout::DrawLabel(renderer, name, name_x, 16 + (Layout::ButtonFontSize - name_size) / 2, name_size);
+  // An ensemble plays it, as Progress shows it
+  if (m_together != Solo) {
+    renderer.ForceTexture(0);
+    renderer.SetColor(Renderer::ToColor(0x18, 0x18, 0x18));
+    renderer.DrawQuad(name_x - 32, 16, 28, Layout::ButtonFontSize + 2*Layout::LabelPadding - 2);
+    Layout::DrawSmallIcon(renderer, Layout::IconTogether, name_x - 18, 16 + (Layout::ButtonFontSize + 2*Layout::LabelPadding - 2) / 2);
+  }
 
   // It would be over the keys that are shown
   if (!m_paused)
@@ -3488,6 +3681,26 @@ vector<PlayingState::ModeLabel> PlayingState::modeLabels() const
                         sectionText(m_state.section.first, m_state.section.last)) +
                        (m_state.section.repeat ? ", repeated" : ", once"), false, Track::FlatGray });
 
+  // Together: who plays it says more than how it's set here
+  set<size_t> named;
+  const size_t track_count = m_state.track_properties.size();
+  for (TrackHand hand : { HandLeft, HandRight, HandUnknown }) {
+    for (size_t i = 0; m_together != Solo && i < track_count; ++i) {
+      const MidiTrack &track = m_state.midi->Tracks()[i];
+      if (!track.hasNotes() || track.Hand() != hand)
+        continue;
+      const vector<Ensemble::Player> players = Ensemble::PlayersOf(i, track_count);
+      if (players.empty())
+        continue;
+      string names;
+      for (size_t p = 0; p < players.size(); ++p)
+        names += (p == 0 ? "" : p + 1 == players.size() ? " and " : ", ") + players[p].name;
+      labels.push_back({ (hand == HandLeft ? "Left: " : hand == HandRight ? "Right: " : "Track: ") + names, true,
+                         m_state.track_properties[i].color });
+      named.insert(i);
+    }
+  }
+
   // Left before right, as the hands are on the keyboard, then the other tracks
   for (TrackHand hand : { HandLeft, HandRight, HandUnknown }) {
     for (Track::Mode mode : Order) {
@@ -3500,7 +3713,7 @@ vector<PlayingState::ModeLabel> PlayingState::modeLabels() const
         for (size_t i = 0; i < m_state.track_properties.size(); ++i) {
           const Track::Properties &p = m_state.track_properties[i];
           const MidiTrack &track = m_state.midi->Tracks()[i];
-          if (p.mode != mode || !track.hasNotes() || track.Hand() != hand || (user && p.is_retry_on != (retry == 1)))
+          if (named.count(i) || p.mode != mode || !track.hasNotes() || track.Hand() != hand || (user && p.is_retry_on != (retry == 1)))
             continue;
 
           if (count++ == 0)
@@ -3537,7 +3750,8 @@ void PlayingState::drawModes(Renderer &renderer) const
     const How now = how();
     const Who hands = who();
     for (int i = 0; i < HowCount; ++i)
-      Layout::DrawTextButton(renderer, m_how_buttons[i], HowNames[i], i == now, i == HowAuto || canPlay());
+      Layout::DrawTextButton(renderer, m_how_buttons[i], HowNames[i], i == now,
+                             i == HowAuto || (canPlay() && !(i == HowLearn && m_together != Solo)));
     for (int i = 0; i < WhoCount; ++i)
       Layout::DrawTextButton(renderer, m_who_buttons[i], WhoNames[i], hasHands() && now != HowAuto && i == hands, hasHands() && canPlay());
   }

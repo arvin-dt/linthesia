@@ -17,6 +17,7 @@
 #include "SongSample.h"
 
 #include <map>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -56,7 +57,9 @@ private:
   void DrawOverview(Renderer &renderer) const;
   void DrawDays(Renderer &renderer, int x, int y, int w, int h) const;
   void DrawTable(Renderer &renderer) const;
-  void DrawRow(Renderer &renderer, const Row &row, int y, bool heading) const;
+  // Rows of what was played with others
+  std::set<size_t> m_together;
+  void DrawRow(Renderer &renderer, const Row &row, int y, bool heading, bool together = false) const;
 
   SharedState m_state;
   FullscreenButton m_fullscreen;

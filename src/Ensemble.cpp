@@ -15,6 +15,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <deque>
 #include <iostream>
 #include <map>
 #include <sstream>
@@ -55,6 +56,13 @@ namespace Ensemble {
 
   static Player s_own;               // What's played here
   static map<string, Player> s_parts;  // Host: by member
+  static string s_presses;           // Not told yet
+  static deque<Press> s_pressed;     // By others, not taken yet
+  static Score s_score;              // This one's
+  static Fields s_score_told;
+  static map<string, Score> s_scores;  // Of all, by id: the host's are told
+  static Fields s_scores_told;
+  static int64_t s_scored = 0;
   static vector<Player> s_players;   // Guest: as the host told, itself first
   static string s_part_told;         // Guest
   static Fields s_players_told;      // Host
@@ -74,6 +82,12 @@ namespace Ensemble {
     s_sheet.clear();
     s_started = 0;
     s_parts.clear();
+    s_presses = "";
+    s_pressed.clear();
+    s_score = Score();
+    s_score_told.clear();
+    s_scores.clear();
+    s_scores_told.clear();
     s_players.clear();
     s_players_told.clear();
     s_colors.clear();
@@ -174,6 +188,7 @@ namespace Ensemble {
       fields["of" + n] = to_string(players[i].track_count);
       fields["color" + n] = to_string(players[i].color);
       fields["away" + n] = players[i].away ? "1" : "0";
+      fields["playing" + n] = players[i].playing ? "1" : "0";
     }
     if (fields == s_players_told)
       return;
@@ -195,6 +210,7 @@ namespace Ensemble {
       player.tracks = Tracks(Value(fields, ("tracks" + n).c_str()));
       player.track_count = static_cast<size_t>(Number(fields, ("of" + n).c_str()));
       player.away = Number(fields, ("away" + n).c_str()) != 0;
+      player.playing = Number(fields, ("playing" + n).c_str()) != 0;
       player.color = static_cast<int>(max<int64_t>(0, Number(fields, ("color" + n).c_str())) % ColorCount);
       if (player.id != MyId())
         s_players.push_back(player);
@@ -255,6 +271,143 @@ namespace Ensemble {
     return players;
   }
 
+  bool Sees() { return UserSetting::Get(SEE_ENSEMBLE_KEY, "off") == "on"; }
+  bool Hears() { return UserSetting::Get(HEAR_ENSEMBLE_KEY, "off") == "on"; }
+  void SetSees(bool on) { UserSetting::Set(SEE_ENSEMBLE_KEY, on ? "on" : "off"); }
+  void SetHears(bool on) { UserSetting::Set(HEAR_ENSEMBLE_KEY, on ? "on" : "off"); }
+
+  void Played(int note, int velocity, int channel, bool hit) {
+    if (!Hosting() && !Following())
+      return;
+    s_presses += (s_presses.empty() ? "" : ";") + to_string(note) + " " + to_string(velocity) + " " +
+                 to_string(channel) + " " + (hit ? "1" : "0");
+  }
+
+  bool TakePress(Press &press) {
+    if (s_pressed.empty())
+      return false;
+    press = s_pressed.front();
+    s_pressed.pop_front();
+    return true;
+  }
+
+  static void ReadPresses(const string &from, const string &list) {
+    if (from == MyId())
+      return;
+    int color = 0;
+    for (const Player &player : Others())
+      if (player.id == from)
+        color = player.color;
+    istringstream all(list);
+    for (string one; getline(all, one, ';');) {
+      Press press;
+      int hit = 0;
+      istringstream in(one);
+      if (!(in >> press.note >> press.velocity >> press.channel >> hit) || press.note < 0 || press.note > 127 ||
+          press.velocity < 0 || press.velocity > 127 || press.channel < 0 || press.channel > 15)
+        continue;
+      press.player = from;
+      press.color = color;
+      press.hit = hit != 0;
+      s_pressed.push_back(press);
+    }
+    // Nobody takes them, away from the song
+    while (s_pressed.size() > 512)
+      s_pressed.pop_front();
+  }
+
+  // What was played here since the last update
+  static void TellPresses() {
+    if (s_presses.empty())
+      return;
+    if (Hosting())
+      Session().TellAll("pressed", { { "from", MyId() }, { "keys", s_presses } });
+    else
+      Session().TellHost("press", { { "keys", s_presses } });
+    s_presses = "";
+  }
+
+  static void ForgetScores() {
+    s_score = Score();
+    s_score_told.clear();
+    s_scores.clear();
+    s_scores_told.clear();
+  }
+
+  static Fields ScoreFields(const Score &s, const string &n) {
+    return { { "id" + n, s.id }, { "name" + n, s.name }, { "part" + n, s.part }, { "color" + n, to_string(s.color) },
+             { "hits" + n, to_string(s.hits) }, { "played" + n, to_string(s.played) }, { "total" + n, to_string(s.total) },
+             { "wrong" + n, to_string(s.wrong) }, { "streak" + n, to_string(s.streak) },
+             { "points" + n, to_string(s.points) }, { "over" + n, s.over ? "1" : "0" } };
+  }
+
+  static Score ReadScore(const Fields &fields, const string &n) {
+    const auto number = [&](const char *key) {
+      return static_cast<int>(max<int64_t>(0, min<int64_t>(1000000000, Number(fields, (key + n).c_str()))));
+    };
+    Score s;
+    s.id = Value(fields, ("id" + n).c_str());
+    s.name = Value(fields, ("name" + n).c_str());
+    s.part = Value(fields, ("part" + n).c_str());
+    s.color = number("color") % ColorCount;
+    s.hits = number("hits");
+    s.played = number("played");
+    s.total = number("total");
+    s.wrong = number("wrong");
+    s.streak = number("streak");
+    s.points = number("points");
+    s.over = number("over") != 0;
+    return s;
+  }
+
+  void SetScore(const Score &score) {
+    if (!Hosting() && !Following())
+      return;
+    s_score = score;
+    s_score.id = MyId();
+    s_score.name = OwnName();
+    s_score.color = s_own.color;
+    if (s_score.total > 0)
+      s_scores[s_score.id] = s_score;
+    if (s_score.over)
+      s_scored = 0;
+  }
+
+  // Not each note: a few times in a second
+  static void TellScores() {
+    const int64_t now = g_get_monotonic_time();
+    if (s_scored && now - s_scored < G_USEC_PER_SEC / 4)
+      return;
+    s_scored = now;
+    if (Hosting()) {
+      Fields fields = { { "scores", to_string(s_scores.size()) } };
+      int i = 0;
+      for (const auto &score : s_scores) {
+        const Fields one = ScoreFields(score.second, to_string(i++));
+        fields.insert(one.begin(), one.end());
+      }
+      if (fields != s_scores_told && !s_scores.empty())
+        Session().TellAll("scores", s_scores_told = fields);
+    } else if (s_score.total > 0) {
+      const Fields fields = ScoreFields(s_score, "");
+      if (fields != s_score_told)
+        Session().TellHost("score", s_score_told = fields);
+    }
+  }
+
+  vector<Score> Scores() {
+    vector<Score> scores;
+    for (const auto &score : s_scores) {
+      if (score.first != MyId()) {
+        scores.push_back(score.second);
+        continue;
+      }
+      scores.insert(scores.begin(), score.second);
+      scores.front().name = "You";
+    }
+    return scores;
+  }
+
   string PartName(const Midi &midi, const set<size_t> &tracks) {
     if (tracks.empty())
       return "listens";
@@ -285,7 +438,7 @@ namespace Ensemble {
 
   bool CanCue(const string &path) {
     return Following() && Session().Connected() && s_anyone && s_open && !s_song_pending &&
-           IsShared(path) && !s_clock.playing;
+           IsShared(path) && (!s_clock.playing || s_clock.over);
   }
 
   void Cue() { Session().TellHost("cue", {}); }
@@ -310,6 +463,8 @@ namespace Ensemble {
     by = s_pause_by;
     return true;
   }
+
+  static void ForgetScores();
 
   static void TellClock() {
     if (Hosting())
@@ -496,6 +651,7 @@ namespace Ensemble {
     if (s_clock.run == 0)
       s_clock.run = g_random_int_range(1, 1000000000);
     ++s_clock.run;
+    ForgetScores();
     Go(position, speed, StartDelay);
   }
 
@@ -590,9 +746,24 @@ namespace Ensemble {
           part.name = Value(fields, "player");
           part.playing = Number(fields, "playing") != 0;
           s_parts[message.from] = part;
+        } else if (message.verb == "press") {
+          ReadPresses(message.from, Value(fields, "keys"));
+          // And to the others. Theirs own come back to them, and are left out.
+          Session().TellAll("pressed", { { "from", message.from }, { "keys", Value(fields, "keys") } });
+        } else if (message.verb == "score" && s_clock.run) {
+          // By the name and color it has here
+          Score score = ReadScore(fields, "");
+          score.id = message.from;
+          for (const Player &player : Others())
+            if (player.id == message.from) {
+              score.name = player.name;
+              score.color = player.color;
+            }
+          if (score.total > 0)
+            s_scores[score.id] = score;
         } else if (message.verb == "cue")
           // It may have been too late: not kept for the next song
-          s_cued = AnyoneStarts() && IsOpen() && !s_clock.playing;
+          s_cued = AnyoneStarts() && IsOpen() && (!s_clock.playing || s_clock.over);
         else if (message.verb == "pause" && AnyoneStarts() && s_clock.playing) {
           s_pause_asked = true;
           s_pause = Number(fields, "paused") != 0;
@@ -603,6 +774,17 @@ namespace Ensemble {
           Receive(fields);
         else if (message.verb == "sheet")
           ReceiveSheet(fields);
+        else if (message.verb == "pressed")
+          ReadPresses(Value(fields, "from"), Value(fields, "keys"));
+        else if (message.verb == "scores") {
+          const int64_t count = min<int64_t>(64, Number(fields, "scores"));
+          for (int64_t i = 0; i < count; ++i) {
+            const Score score = ReadScore(fields, to_string(i));
+            // Its own is known better here
+            if (!score.id.empty() && score.id != MyId())
+              s_scores[score.id] = score;
+          }
+        }
         else if (message.verb == "players")
           ReadPlayers(fields);
         else if (message.verb == "clock") {
@@ -612,7 +794,10 @@ namespace Ensemble {
           s_clock.at = Number(fields, "at");
           s_clock.base = Number(fields, "base");
           s_clock.speed = static_cast<int>(max<int64_t>(0, min<int64_t>(400, Number(fields, "speed"))));
-          s_clock.run = static_cast<int>(Number(fields, "run"));
+          const int run = static_cast<int>(Number(fields, "run"));
+          if (run != s_clock.run)
+            ForgetScores();
+          s_clock.run = run;
           s_clock.by = Value(fields, "by");
           s_clock.by_name = Value(fields, "byname");
           s_clock.beats = static_cast<int>(max<int64_t>(0, min<int64_t>(16, Number(fields, "beats"))));
@@ -622,11 +807,17 @@ namespace Ensemble {
     }
     if (role == Net::Session::Hosting)
       TellPlayers();
+    if (role != Net::Session::Alone) {
+      TellPresses();
+      TellScores();
+    }
 
     // Back in, the host has forgotten it
     if (role == Net::Session::Joined && !Session().Connected())
       s_part_told = "";
   }
+
+  bool HasSong() { return s_song_pending; }
 
   bool TakeSong(string &path) {
     if (!s_song_pending)
@@ -680,15 +871,13 @@ namespace Ensemble {
   void ClearPart() { SetPart({}, 0, "", false); }
 
   bool IsHeardHere(size_t track, size_t track_count) {
-    if (Following())
+    // The host's device plays them for all, unless they're wanted here too
+    if (Following() && !Hears())
       return false;
-    for (const Net::Session::Member &member : Session().Members()) {
-      const auto part = s_parts.find(member.id);
-      // Split into hands there but not here, its tracks are others
-      if (!member.away && part != s_parts.end() && part->second.playing && part->second.track_count == track_count &&
-          part->second.tracks.count(track))
+    // Split into hands there but not here, its tracks are others
+    for (const Player &player : Others())
+      if (!player.away && player.playing && player.track_count == track_count && player.tracks.count(track))
         return false;
-    }
     return true;
   }
 }

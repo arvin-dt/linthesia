@@ -74,6 +74,7 @@ namespace Ensemble {
 
   // Guest: a song came, to be opened. True once for each.
   bool TakeSong(std::string &path);
+  bool HasSong();
 
   // Guest: the host started that song. True once each time.
   bool TakeStart(const std::string &path);
@@ -141,6 +142,40 @@ namespace Ensemble {
 
   // Host: somebody did, and who (an id). True once.
   bool TakePause(bool &pause, std::string &by);
+
+  // What the others play is shown on the keys here, or heard from the
+  // output here. Each device chooses. Kept in the settings.
+  bool Sees();
+  bool Hears();
+  void SetSees(bool on);
+  void SetHears(bool on);
+
+  // A key pressed or released here (velocity 0), for the others. Those
+  // that hit a note of the song have its channel.
+  void Played(int note, int velocity, int channel, bool hit);
+
+  // One that somebody else did. In the order they came.
+  struct Press {
+    std::string player;   // id
+    int color = 0;
+    int note = 0, velocity = 0, channel = 0;
+    bool hit = false;
+  };
+  bool TakePress(Press &press);
+
+  // How somebody does, or did once the song is over. They're kept until it's
+  // started again.
+  struct Score {
+    std::string id, name, part;
+    int color = 0;
+    int hits = 0, played = 0, total = 0, wrong = 0, streak = 0, points = 0;
+    bool over = false;
+    int Percent() const { return played > 0 ? hits * 100 / played : 0; }
+  };
+  void SetScore(const Score &score);
+
+  // This one's first, as "You". Only those that play.
+  std::vector<Score> Scores();
 
   // Whether a track that's played automatically is heard from this device
   bool IsHeardHere(size_t track, size_t track_count);

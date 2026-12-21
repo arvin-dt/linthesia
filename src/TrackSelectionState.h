@@ -115,6 +115,7 @@ private:
   // In a session: who starts the song, and who plays what. See Ensemble.
   std::string TogetherWho() const;
   std::string TogetherParts() const;
+  std::string EffectOf(const TrackTile &tile) const;
   void DrawTogether(Renderer &renderer) const;
   void DrawPlayers(Renderer &renderer, const TrackTile &tile) const;
   int TogetherY() const;

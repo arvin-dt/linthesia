@@ -9,6 +9,7 @@
 #ifndef __PLAYING_STATE_H
 #define __PLAYING_STATE_H
 
+#include <map>
 #include <string>
 #include <vector>
 #include <map>
@@ -51,6 +52,8 @@ struct ActiveNote {
 };
 
 typedef std::set<ActiveNote, ActiveNote> ActiveNoteSet;
+
+struct Binding;
 
 class PlayingState : public GameState {
 public:
@@ -241,6 +244,8 @@ private:
   bool m_hand_editing = false;  // the notes are shown instead of the pause, to be clicked
   ButtonState m_hands_button, m_hands_undo;
   void drawBindings(Renderer &renderer) const;
+  bool isUsable(const Binding &binding) const;
+  std::string bindingText(const Binding &binding) const;
   // The keys used most, in two columns as large as fit, centered there
   void drawKeyLegend(Renderer &renderer, int center_x, int center_y, int width, int height, double alpha) const;
   ButtonState m_bindings_button;
@@ -334,6 +339,19 @@ private:
   void goOnTogether(microseconds_t position);
   void drawCountIn(Renderer &renderer) const;
   void drawPlayers(Renderer &renderer) const;
+  void updateOthers(microseconds_t frame_time);
+  void silenceOthers();
+  void drawOthers(Renderer &renderer) const;
+  void tellScore(bool over);
+
+  // Keys the others hold, by who and which, and those just released, which
+  // stay a moment to be seen
+  struct OtherKey {
+    int color = 0, channel = 0;
+    bool hit = false, held = true, heard = false;
+    microseconds_t left = 0;
+  };
+  std::map<std::pair<std::string, int>, OtherKey> m_other_keys;
   void seekTo(microseconds_t new_time);
   Together m_together = Solo;
   int m_together_run = 0;

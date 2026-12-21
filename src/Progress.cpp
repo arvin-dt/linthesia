@@ -196,6 +196,18 @@ namespace Progress {
       version = 2;
     }
 
+    // Without a new version: those from before this can go on using it, as
+    // it's never needed
+    if (ok && version == 2) {
+      bool there = false;
+      {
+        Statement s("PRAGMA table_info(attempts)");
+        while (s.Row())
+          there = there || s.Str(1) == "ensemble";
+      }
+      ok = there || Exec("ALTER TABLE attempts ADD COLUMN ensemble TEXT NOT NULL DEFAULT ''");
+    }
+
     if (!ok)
       sqlite3_exec(db, "ROLLBACK", 0, 0, 0);
     else if (version != 2) {
@@ -308,8 +320,8 @@ namespace Progress {
                 " tracks, speed, completed, notes_total, notes_hit, notes_missed, notes_correct,"
                 " wrong_presses, on_time, early, late, timing_error_us, wait_us,"
                 " replay_hits, replay_misses, replay_wrong, replay_wait_us,"
-                " session_id, practice_us, drill)"
-                " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)");
+                " session_id, practice_us, drill, ensemble)"
+                " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)");
     s << profile << a.song_id << a.song_title << a.started_at << a.hand << a.mode
       << a.tracks << (long long)a.Speed() << (long long)a.completed
       << (long long)a.notes_total << (long long)a.notes_hit << (long long)a.notes_missed
@@ -318,7 +330,7 @@ namespace Progress {
       << a.timing_error_us << a.wait_us
       << (long long)a.replay_hits << (long long)a.replay_misses
       << (long long)a.replay_wrong << a.replay_wait_us
-      << session << a.practice_us << a.drill;
+      << session << a.practice_us << a.drill << a.ensemble;
     return s.Done();
   }
 
@@ -539,6 +551,8 @@ namespace Progress {
     e.practice_us = s.Int(8);
     e.last_at = s.Int(9);
     e.song_id = s.Str(10);
+    e.ensemble = s.Str(11);
+    e.together = s.Int(12);
     return e;
   }
 
@@ -548,7 +562,7 @@ namespace Progress {
       return result;
 
     Statement s("SELECT song_title, drill, hand, mode, speed, 1, completed, " ACCURACY ","
-                " practice_us, started_at, song_id FROM attempts"
+                " practice_us, started_at, song_id, ensemble, ensemble != '' FROM attempts"
                 " WHERE session_id = ? AND profile_id = ? ORDER BY started_at, id");
     s << session_id << Current().id;
     while (s.Row())
@@ -565,9 +579,11 @@ namespace Progress {
     // The latest attempt decides the title, and whether it's a drill. Until
     // one is completed, the best of the unfinished ones is shown.
     Statement s("SELECT l.song_title, l.drill, l.hand, l.mode, l.speed, t.attempts, t.completed,"
-                " t.accuracy, t.practice, l.started_at, l.song_id"
-                " FROM (SELECT song_id, MAX(id) AS last_id, COUNT(*) AS attempts, SUM(completed) AS completed,"
-                "   COALESCE(MAX(CASE WHEN completed THEN " ACCURACY " END), MAX(" ACCURACY ")) AS accuracy,"
+                " t.accuracy, t.practice, l.started_at, l.song_id, l.ensemble, t.together"
+                " FROM (SELECT song_id, MAX(id) AS last_id, COUNT(*) AS attempts,"
+                "   SUM(completed AND ensemble = '') AS completed, SUM(ensemble != '') AS together,"
+                "   COALESCE(MAX(CASE WHEN completed AND ensemble = '' THEN " ACCURACY " END),"
+                "            MAX(CASE WHEN ensemble = '' THEN " ACCURACY " END), MAX(" ACCURACY ")) AS accuracy,"
                 "   SUM(practice_us) AS practice"
                 "   FROM attempts WHERE profile_id = ? GROUP BY song_id) t"
                 " JOIN attempts l ON l.id = t.last_id WHERE (l.drill != '') = ?"

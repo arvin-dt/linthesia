@@ -275,6 +275,17 @@ namespace Layout {
       }
       break;
     }
+    case IconTogether:
+      // Two people, one behind the other
+      renderer.DrawPolygon(Arc(cx + 3.5f, cy - 4, 2.8f, 2.8f));
+      renderer.DrawPolygon(Arc(cx + 3.5f, cy + 5, 5, 5, 0, 180));
+      renderer.SetColor(cut);
+      renderer.DrawPolygon(Arc(cx - 3, cy - 2, 4, 4));
+      renderer.DrawPolygon(Arc(cx - 3, cy + 8, 6.3f, 6.3f, 0, 180));
+      renderer.SetColor(ink);
+      renderer.DrawPolygon(Arc(cx - 3, cy - 2, 3, 3));
+      renderer.DrawPolygon(Arc(cx - 3, cy + 8, 5.3f, 5.3f, 0, 180));
+      break;
     case NoIcon:
       break;
     }
@@ -306,6 +317,10 @@ namespace Layout {
       writer << text;
     else
       writer << Text(text, Renderer::ToColor(0x78, 0x78, 0x78));
+  }
+
+  void DrawSmallIcon(Renderer &renderer, Icon icon, int middle_x, int middle_y) {
+    DrawIcon(renderer, icon, static_cast<float>(middle_x), static_cast<float>(middle_y), Shade(0xD8), Shade(0x48));
   }
 
   void DrawLitButton(Renderer &renderer, const ButtonState &b, Icon icon) {

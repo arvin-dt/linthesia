@@ -104,11 +104,14 @@ namespace Layout {
   // Drawn in front of the words of buttons that lead somewhere, or are special
   enum Icon { NoIcon, IconBack, IconExit, IconHelp, IconProgress, IconSong, IconSearch,
               IconPrevious, IconNext, IconPlay, IconRetry, IconTheme, IconProfile,
-              IconTracks, IconKeys, IconLearn, IconPlaylist, IconNetwork };
+              IconTracks, IconKeys, IconLearn, IconPlaylist, IconNetwork, IconTogether };
 
   // Like DrawTextButton, with the icon at the left. Only the icon, if there are no words.
   void DrawIconButton(Renderer &renderer, const ButtonState &button, Icon icon, const std::string &text,
                       bool selected = false, bool enabled = true);
+
+  // Around its middle, without a button
+  void DrawSmallIcon(Renderer &renderer, Icon icon, int middle_x, int middle_y);
 
   // Only the icon, lit: something is going on there. Green, brighter than
   // the rest in the dark look and darker in the light one.

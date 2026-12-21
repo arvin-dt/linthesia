@@ -50,6 +50,14 @@ public:
   void Update(const MouseInfo &translated_mouse);
   void Draw(Renderer &renderer, const Midi *midi, Tga *buttons, Tga *box) const;
 
+  // Said below the modes instead of what's chosen, when something else
+  // comes of it
+  void SetEffect(const std::string &effect) { m_effect = effect; }
+
+  // Learning waits for the notes, which an ensemble can't: not offered then
+  void SetLearning(bool offered) { m_learning = offered; }
+  const std::string &Effect() const { return m_effect; }
+
   int GetX() const {
     return m_x;
   }
@@ -150,6 +158,8 @@ private:
   int m_x;
   int m_y;
   int m_w;
+  std::string m_effect;
+  bool m_learning = true;
   bool m_hand_guessed = false;
 
   Track::Mode m_mode;

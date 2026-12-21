@@ -9,6 +9,11 @@
 #include "SheetPages.h"
 #include "SheetView.h"
 #include "MyMusic.h"
+#include "Progress.h"
+#include "ProgressState.h"
+#include "StatsState.h"
+
+#include <sqlite3.h>
 #include "TrackSelectionState.h"
 
 #include <glib.h>
@@ -112,6 +117,8 @@ static void TestGuest() {
 
   Start(new SongLibState(NewState()));
   Net::Session &session = Net::LocalSession();
+  // On, but without looking for real ones
+  UserSetting::Set(NETWORK_KEY, "on");
   REQUIRE(session.Join(peer));
   REQUIRE(Until(host, [&] { return session.Connected() && session.ClockKnown() && !host.Members().empty(); }));
 
@@ -148,6 +155,51 @@ static void TestGuest() {
   const vector<Ensemble::Player> left = Ensemble::PlayersOf(song->m_track_tiles[0].GetTrackId(), song->m_state.midi->Tracks().size());
   CHECK(left.size() == 1 && left[0].name == "You" && left[0].color == 1);
   Screenshot("together-guest-song");
+
+  // The tracks say what comes of it
+  CHECK_SAME(song->m_track_tiles[0].Effect(), "You play it");
+  CHECK_SAME(song->m_track_tiles[1].Effect(), "studio-mac plays it");
+  Choose(Track::ModeLearning, Track::ModeYouPlay);
+  For(host, 0.1);
+  CHECK_SAME(song->m_track_tiles[0].Effect(), "You play it: Learning is off here");
+  // Not chosen there, nor for all of them
+  Click(song->m_apply_all[Track::ModeLearning]);
+  CHECK(song->m_track_tiles[1].GetMode() == Track::ModeYouPlay);
+  LeaveMouse();
+  Screenshot("together-no-learning");
+  CHECK_SAME(song->m_track_tiles[1].Effect(), "You and studio-mac play it");
+  Choose(Track::ModePlayedAutomatically, Track::ModePlayedAutomatically);
+  For(host, 0.1);
+  CHECK_SAME(song->m_track_tiles[0].Effect(), "By itself, from the host's device");
+  Choose(Track::ModeYouPlay, Track::ModePlayedAutomatically);
+
+  // The others are seen and heard only if it's wanted, after a warning
+  NetworkPanel &panel = song->m_network;
+  CHECK(!Ensemble::Sees() && !Ensemble::Hears());
+  Click(panel.m_button);
+  REQUIRE(panel.IsOpen());
+  Frame();
+  LeaveMouse();
+  Screenshot("together-options");
+  Click(panel.m_hear_on);
+  CHECK(panel.m_asking == NetworkPanel::ToHear && !Ensemble::Hears());
+  LeaveMouse();
+  Screenshot("together-warning-hear");
+  Click(panel.m_cancel);
+  CHECK(panel.m_asking == NetworkPanel::Nothing && !Ensemble::Hears());
+  Click(panel.m_see_on);
+  CHECK(!Ensemble::Sees());
+  LeaveMouse();
+  Screenshot("together-warning-see");
+  Click(panel.m_turn_on);
+  CHECK(Ensemble::Sees() && !Ensemble::Hears());
+  Click(panel.m_hear_on);
+  Click(panel.m_turn_on);
+  CHECK(Ensemble::Hears());
+  Click(panel.m_hear_off);
+  CHECK(!Ensemble::Hears() && Ensemble::Sees());
+  Press(KeyEscape);
+  CHECK(!panel.IsOpen());
 
   // Its sheet music comes along, only as what it is
   const string key = SheetJob::Key(SheetView::ScoreOf(*song->m_state.midi, song->m_state.track_properties));
@@ -249,6 +301,47 @@ static void TestGuest() {
   CHECK(Where() == paused);
   Screenshot("together-paused");
 
+  // What's the host's doesn't do anything here, and isn't offered
+  const int zoomed = Ensemble::Speed();
+  for (const GameKey key : { KeyLeft, KeyRight, KeyForward, KeyBackward, KeyRestart })
+    Press(key);
+  For(host, 0.1);
+  CHECK(playing->m_state.song_speed == zoomed && Where() == paused);
+  state_manager->KeyPress(KeyBindings);
+  Frame();
+  CHECK(playing->m_bindings_shown);
+  Screenshot("together-keys-guest");
+  Press(KeyEscape);
+  CHECK(!playing->m_bindings_shown);
+
+  // The keys of the others: seen while held, and a moment longer
+  host.TellAll("clock", ClockAt(host.HostNow(), 21000000, 7));
+  For(host, 0.1);
+  host.TellAll("pressed", { { "from", "kim" }, { "keys", "60 80 0 1;64 64 0 0;300 1 0 1;x" } });
+  For(host, 0.1);
+  CHECK(playing->m_other_keys.size() == 2);
+  CHECK(playing->m_other_keys[make_pair(string("kim"), 60)].hit);
+  CHECK(!playing->m_other_keys[make_pair(string("kim"), 64)].hit);
+  CHECK(!playing->m_other_keys[make_pair(string("kim"), 60)].heard);
+  host.TellAll("pressed", { { "from", "host" }, { "keys", "72 80 0 1" } });
+  host.TellAll("scores", { { "scores", "1" }, { "id0", "host" }, { "name0", "studio-mac" }, { "part0", "right hand" },
+                           { "color0", "0" }, { "hits0", "23" }, { "played0", "25" }, { "total0", "454" },
+                           { "wrong0", "2" }, { "streak0", "17" }, { "points0", "2300" } });
+  For(host, 0.05);
+  Screenshot("together-seen");
+  host.TellAll("pressed", { { "from", "kim" }, { "keys", "60 0 0 0;64 0 0 0" } });
+  For(host, 0.4);
+  CHECK(playing->m_other_keys.size() == 1);
+
+  // Its own are told, those of the song and others
+  s_told.clear();
+  playing->HandleNote(MidiEvent::Build(MidiEventSimple(0x90, 30, 70)));
+  playing->HandleNote(MidiEvent::Build(MidiEventSimple(0x80, 30, 0)));
+  For(host, 0.4);
+  CHECK_SAME(Told("press")["keys"], "30 64 0 0;30 0 0 0");
+  CHECK_SAME(Told("score")["wrong"], "1");
+  CHECK_SAME(Told("score")["part"], "left hand");
+
   // Anyone may pause it for all, if the host lets them: it's asked, and
   // the host's answer is what counts
   Fields by = ClockAt(host.HostNow(), 21000000, 7);
@@ -325,8 +418,55 @@ static void TestGuest() {
   CHECK(Ensemble::IsSongOfGame());
   CHECK(Is<TrackSelectionState>()->m_keep_button.w == 0);
 
+  // To its end, which the host may be at a little before. All see how it went.
+  Choose(Track::ModeYouPlay, Track::ModePlayedAutomatically);
+  host.TellAll("clock", ClockAt(host.HostNow(), base, 9));
+  REQUIRE(Until(host, [] { return Is<PlayingState>(); }));
+  const Midi &midi = *Is<PlayingState>()->m_state.midi;
+  const int64_t end = midi.GetDeadAirStartOffsetMicroseconds() + midi.GetSongLengthInMicroseconds() + 600000;
+  host.TellAll("clock", ClockAt(host.HostNow(), end, 9));
+  For(host, 0.1);
+  host.TellAll("scores", { { "scores", "2" }, { "id0", "host" }, { "name0", "studio-mac" }, { "part0", "right hand" },
+                           { "color0", "0" }, { "hits0", "431" }, { "played0", "454" }, { "total0", "454" },
+                           { "wrong0", "12" }, { "streak0", "120" }, { "points0", "98200" }, { "over0", "1" },
+                           { "id1", "kim" }, { "name1", "Kim" }, { "part1", "left hand" }, { "color1", "2" },
+                           { "hits1", "180" }, { "played1", "212" }, { "total1", "212" }, { "wrong1", "9" },
+                           { "streak1", "41" }, { "points1", "31700" }, { "over1", "1" } });
+  host.TellAll("clock", ClockAt(host.HostNow(), end, 9, false, false, 100, true));
+  REQUIRE(Until(host, [] { return Is<StatsState>(); }));
+  For(host, 0.4);
+  StatsState *stats = Is<StatsState>();
+  CHECK(stats->m_everyone && stats->m_scores.size() == 3);
+  CHECK_SAME(stats->m_scores[0].name, "You");
+  CHECK_SAME(Told("score")["over"], "1");
+  LeaveMouse();
+  Screenshot("together-results");
+  Click(stats->m_yours_button);
+  CHECK(!stats->m_everyone);
+  LeaveMouse();
+  Screenshot("together-results-yours");
+
+  // Again: only practice here, unless it may start it for all, which asks
+  s_told.clear();
+  host.TellAll("players", { { "anyone", "1" }, { "open", "1" }, { "players", "0" } });
+  For(host, 0.1);
+  CHECK(Ensemble::CanCue(Is<StatsState>()->m_state.song_path));
+  Click(stats->m_continue_button);
+  For(host, 0.1);
+  CHECK(Is<StatsState>());
+  CHECK(any_of(s_told.begin(), s_told.end(), [](const Message &m) { return m.verb == "cue"; }));
+  host.TellAll("players", { { "anyone", "0" }, { "open", "1" }, { "players", "0" } });
+  For(host, 0.1);
+
+  // The host starts it again: from here too
+  host.TellAll("clock", ClockAt(host.HostNow() + 500000, base, 10));
+  CHECK(Until(host, [] { return Is<PlayingState>(); }));
+  CHECK(Ensemble::Scores().size() <= 1);
+  host.TellAll("clock", ClockAt(0, 0, 10, false));
+  REQUIRE(Until(host, [] { return Is<TrackSelectionState>(); }));
+
   // Once more, and the session ends in the middle: it goes on alone
-  host.TellAll("clock", ClockAt(host.HostNow(), base, 8));
+  host.TellAll("clock", ClockAt(host.HostNow(), base, 11));
   CHECK(Until(host, [] { return Is<PlayingState>(); }));
   host.Leave();
   CHECK(Until(host, [&] { return !session.Active(); }));
@@ -408,6 +548,16 @@ static void TestHost() {
   For(guest, 2.6);
   CHECK(Near(Where(), base + guest.HostNow() - start));
 
+  // What a guest plays goes to all, and how it does
+  guest.TellHost("press", { { "keys", "67 80 0 1" } });
+  guest.TellHost("score", { { "part", "right hand" }, { "hits", "4" }, { "played", "5" }, { "total", "454" } });
+  For(guest, 0.5);
+  CHECK_SAME(Told("pressed")["keys"], "67 80 0 1");
+  CHECK_SAME(Told("pressed")["from"], "guest");
+  CHECK(any_of(s_told.begin(), s_told.end(), [](const Message &m) {
+    return m.verb == "scores" && m.fields.at("scores") == "2"; }));
+  CHECK(Ensemble::Scores().size() == 2 && Ensemble::Scores()[1].hits == 4);
+
   // What another plays isn't played here too
   const size_t count = playing->m_state.track_properties.size();
   CHECK(Ensemble::IsHeardHere(1, count));
@@ -474,14 +624,89 @@ static void TestHost() {
   CHECK_SAME(Told("clock")["over"], "0");
   For(guest, 0.3);
   CHECK(Is<TrackSelectionState>());
+
+  // From its results too, as one that's let asks
+  REQUIRE(Ensemble::AnyoneStarts());
+  Start(new StatsState(Is<TrackSelectionState>()->m_state));
+  For(guest, 0.1);
+  guest.TellHost("cue", {});
+  CHECK(Until(guest, [] { return Is<PlayingState>() && Is<PlayingState>()->m_together == PlayingState::Host; }));
+  Press(KeyEscape);
+  CHECK(Until(guest, [] { return Is<TrackSelectionState>(); }));
   guest.Leave();
   CHECK(Until(guest, [&] { return !session.Active(); }));
   session.Close();
+}
+
+// Attempts with others are marked, and don't count for the best
+static void TestProgress() {
+  const string path = TestDir() + "/progress.sqlite";
+  REQUIRE(Progress::Open(path));
+  Attempt a;
+  a.song_id = "s1";
+  a.song_title = "Alone and together";
+  a.hand = "right";
+  a.mode = "you-play";
+  a.started_at = 1000000;
+  a.ended_at = 1000100;
+  a.completed = true;
+  a.notes_total = a.notes_hit = 100;
+  a.notes_correct = 60;
+  CHECK(Progress::Save(a));
+  a.ensemble = "Kim, studio-mac";
+  a.notes_correct = 95;
+  a.started_at += 200;
+  a.ended_at += 200;
+  CHECK(Progress::Save(a));
+  a.song_id = "s2";
+  a.song_title = "Only together";
+  a.started_at += 200;
+  a.ended_at += 200;
+  CHECK(Progress::Save(a));
+
+  vector<Progress::Entry> songs = Progress::Songs(false);
+  REQUIRE(songs.size() == 2);
+  CHECK(songs[0].together == 1 && songs[0].completed == 0 && songs[0].accuracy == 95);
+  CHECK(songs[1].attempts == 2 && songs[1].together == 1 && songs[1].completed == 1 && songs[1].accuracy == 60);
+  CHECK(Progress::Overall().songs_learned == 0);
+  const vector<Progress::Entry> entries = Progress::SessionEntries(Progress::Sessions()[0].id);
+  REQUIRE(entries.size() == 3);
+  CHECK(entries[0].ensemble.empty() && entries[1].ensemble == "Kim, studio-mac");
+
+  Start(new ProgressState(NewState()));
+  ProgressState *progress = dynamic_cast<ProgressState *>(state_manager->m_current_state);
+  REQUIRE(progress);
+  progress->Show(ProgressState::SongList);
+  CHECK(progress->m_together.size() == 2);
+  LeaveMouse();
+  Screenshot("together-progress-songs");
+  progress->OpenSession(0);
+  CHECK(progress->m_together.size() == 2 && !progress->m_together.count(0));
+  LeaveMouse();
+  Screenshot("together-progress-session");
+  Progress::Close();
+
+  // One of an earlier version gets the column, and that version can still use it
+  sqlite3 *db = nullptr;
+  REQUIRE(sqlite3_open(path.c_str(), &db) == SQLITE_OK);
+  CHECK(sqlite3_exec(db, "ALTER TABLE attempts DROP COLUMN ensemble", 0, 0, 0) == SQLITE_OK);
+  sqlite3_close(db);
+  CHECK(Progress::Open(path));
+  CHECK(Progress::Songs(false).size() == 2);
+  CHECK(Progress::Save(a));
+  Progress::Close();
+  REQUIRE(sqlite3_open(path.c_str(), &db) == SQLITE_OK);
+  CHECK(sqlite3_exec(db, "INSERT INTO attempts SELECT id + 100, profile_id, song_id, song_title, started_at, hand, mode, tracks,"
+                         " speed, completed, notes_total, notes_hit, notes_missed, notes_correct, wrong_presses, on_time, early,"
+                         " late, timing_error_us, wait_us, replay_hits, replay_misses, replay_wrong, replay_wait_us, session_id,"
+                         " practice_us, drill, '' FROM attempts WHERE id = 1", 0, 0, 0) == SQLITE_OK);
+  sqlite3_close(db);
 }
 
 int main(int argc, char **argv) {
   StartGame(argc, argv);
   TestGuest();
   TestHost();
+  TestProgress();
   Finish();
 }

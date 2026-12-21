@@ -29,7 +29,7 @@ public:
 
   // While it's open, nothing else should react to input
   bool IsOpen() const { return m_open; }
-  void Close() { m_open = false; m_pressed_outside = false; }
+  void Close() { m_open = false; m_pressed_outside = false; m_asking = Nothing; }
 
   const std::string &Tooltip() const { return m_tooltip; }
 
@@ -42,6 +42,16 @@ public:
 private:
   enum Action { None, Join, Leave };
   static Action ActionFor(const Net::Peer &peer, std::string &label);
+
+  // In a session: whether the others are seen and heard here. Before
+  // either is turned on, what comes of it is said.
+  enum Asking { Nothing, ToSee, ToHear };
+  void UpdateOptions(const MouseInfo &mouse);
+  void DrawOptions(Renderer &renderer) const;
+  int OptionsTop() const;
+  static int ShownRows();
+  Asking m_asking = Nothing;
+  ButtonState m_see_off, m_see_on, m_hear_off, m_hear_on, m_turn_on, m_cancel;
 
   int RowsTop() const;
   int PanelHeight() const;

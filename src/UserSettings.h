@@ -28,6 +28,9 @@
 #define NETWORK_KEY "network"
 // Ensemble: whether those that joined may start the song too
 #define ANYONE_STARTS_KEY "anyone-starts"
+// And what the others play, on the keys here and from the output here
+#define SEE_ENSEMBLE_KEY "see-ensemble"
+#define HEAR_ENSEMBLE_KEY "hear-ensemble"
 
 namespace UserSetting {
 

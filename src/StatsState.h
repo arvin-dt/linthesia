@@ -11,6 +11,10 @@
 
 #include "SharedState.h"
 #include "GameState.h"
+#include "Ensemble.h"
+
+#include <string>
+#include <vector>
 #include "HomeButton.h"
 #include "FullscreenButton.h"
 #include "MenuLayout.h"
@@ -31,6 +35,12 @@ protected:
 private:
   ButtonState m_continue_button;
   ButtonState m_back_button;
+
+  // Played with others: how all of them did, or only this one in detail
+  void DrawEveryone(Renderer &renderer) const;
+  bool m_everyone = false;
+  ButtonState m_everyone_button, m_yours_button;
+  std::vector<Ensemble::Score> m_scores;
 
   std::string m_tooltip;
 

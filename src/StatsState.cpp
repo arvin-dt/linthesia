@@ -13,12 +13,14 @@
 #include "Renderer.h"
 #include "Textures.h"
 #include "StatIcons.h"
+#include "Appearance.h"
 
 #include <iomanip>
 
 using namespace std;
 
 void StatsState::Init() {
+  m_everyone = m_state.stats.together;
   Resize();
 }
 
@@ -26,11 +28,40 @@ void StatsState::Resize() {
   m_back_button = Layout::BottomLeft(0, GetStateHeight());
   m_home_button.PlaceAtBottom(GetStateHeight());
   m_continue_button = Layout::BottomRight(0, GetStateWidth(), GetStateHeight());
+
+  // Those that only listened have nothing of their own
+  const bool both = m_state.stats.together && m_state.stats.attempt.notes_total > 0;
+  const int middle = GetStateWidth() / 2, y = Layout::ScreenMarginY + 12;
+  m_everyone_button = both ? ButtonState(middle - 124, y, 120, 28) : ButtonState();
+  m_yours_button = both ? ButtonState(middle + 4, y, 120, 28) : ButtonState();
 }
 
 void StatsState::Update() {
 
   MouseInfo mouse = Mouse();
+
+  // The host goes on with it, or with another: so does this one
+  if (Ensemble::HasSong()) {
+    ChangeState(new TrackSelectionState(m_state));
+    return;
+  }
+  if (Ensemble::TakeStart(m_state.song_path)) {
+    ChangeState(new PlayingState(m_state));
+    return;
+  }
+
+  // The last of the others come a moment later. Kept, if they leave.
+  if (m_state.stats.together) {
+    const vector<Ensemble::Score> scores = Ensemble::Scores();
+    if (scores.size() >= m_scores.size())
+      m_scores = scores;
+  }
+  m_everyone_button.Update(mouse);
+  m_yours_button.Update(mouse);
+  if (m_everyone_button.hit)
+    m_everyone = true;
+  if (m_yours_button.hit)
+    m_everyone = false;
 
   m_continue_button.Update(mouse);
   m_back_button.Update(mouse);
@@ -51,7 +82,15 @@ void StatsState::Update() {
     return;
   }
 
-  if (IsKeyPressed(KeyEnter) || m_continue_button.hit) {
+  // Host: again for all, also when one that's let asks. Guest: so it's asked,
+  // if it may; or else it's only practice here.
+  Ensemble::SetOpen(m_state.song_path);
+  bool again = IsKeyPressed(KeyEnter) || m_continue_button.hit;
+  if (again && Ensemble::CanCue(m_state.song_path)) {
+    Ensemble::Cue();
+    again = false;
+  }
+  if (again || Ensemble::TakeCue()) {
     ChangeState(new PlayingState(m_state));
     return;
   }
@@ -67,7 +106,9 @@ void StatsState::Update() {
     m_tooltip = m_state.from_library ? "Return to the song library." : "Return to the track selection screen.";
 
   if (m_continue_button.hovering)
-    m_tooltip = "Try this song again with the same settings.";
+    m_tooltip = Ensemble::Hosting() || Ensemble::CanCue(m_state.song_path) ? "Counts in and starts it again on every device." :
+                Ensemble::Following() ? "Play it alone, until the host starts it again." :
+                "Try this song again with the same settings.";
 }
 
 // With commas between the thousands: 1,234,567
@@ -76,6 +117,71 @@ static string Grouped(long long n) {
   for (int i = static_cast<int>(digits.size()) - 3; i > 0; i -= 3)
     digits.insert(i, ",");
   return (n < 0 ? "-" : "") + digits;
+}
+
+// A row for each, and one for all of them
+void StatsState::DrawEveryone(Renderer &renderer) const {
+  const int width = min(GetStateWidth() - 2 * Layout::ScreenMarginX, 900);
+  const int left = (GetStateWidth() - width) / 2;
+  const int top = Layout::ScreenMarginY + 60;
+  const int count = static_cast<int>(m_scores.size());
+  const int available = GetStateHeight() - Layout::ScreenMarginY - 12 - top;
+  const int row = max(26, min(52, available / (count + 3)));
+  const int size = min(18, row / 2);
+
+  const static double Columns[] = { 0, 0.24, 0.42, 0.62, 0.74, 0.86 };
+  const auto cell = [&](int column, int y, const string &text, SDL_Color color, int text_size) {
+    const double end = column < 5 ? Columns[column + 1] : 1.0;
+    int fitted_size = text_size;
+    const string fitted = Layout::Fit(text, static_cast<int>(width * (end - Columns[column])) - 10, fitted_size, 10);
+    TextWriter writer(left + static_cast<int>(width * Columns[column]), y + (row - fitted_size) / 2 - 3, renderer, false, fitted_size);
+    writer << Text(fitted, color);
+  };
+
+  int y = top;
+  const char *Names[] = { "Player", "Part", "Good notes", "Wrong", "Streak", "Score" };
+  for (int i = 0; i < 6; ++i)
+    cell(i, y, Names[i], Gray, 14);
+  y += row;
+
+  if (m_scores.empty()) {
+    cell(0, y, "Waiting for them...", White, size);
+    return;
+  }
+
+  long long hits = 0, played = 0, wrong = 0, points = 0;
+  int streak = 0;
+  bool waiting = false;
+  for (const Ensemble::Score &s : m_scores) {
+    renderer.ForceTexture(0);
+    renderer.SetColor(Appearance::Map(Renderer::ToColor(0x4C, 0x4C, 0x4C)));
+    renderer.DrawQuad(left - 8, y + 1, width + 16, row - 3);
+    renderer.SetColor(White);
+    Layout::DrawTag(renderer, left, y + (row - 20) / 2, s.name, Layout::PlayerColor(s.color), static_cast<int>(width * 0.24) - 12);
+    cell(1, y, s.part, White, size);
+    cell(2, y, STRING(s.hits << " / " << s.played << "  (" << s.Percent() << " %)"), White, size);
+    cell(3, y, Grouped(s.wrong), White, size);
+    cell(4, y, Grouped(s.streak), White, size);
+    cell(5, y, Grouped(s.points), White, size);
+    hits += s.hits;
+    played += s.played;
+    wrong += s.wrong;
+    points += s.points;
+    streak = max(streak, s.streak);
+    waiting = waiting || !s.over;
+    y += row;
+  }
+
+  y += row / 4;
+  Layout::DrawHorizontalRule(renderer, GetStateWidth(), y);
+  y += 4;
+  cell(0, y, "Ensemble", White, size + 2);
+  if (waiting)
+    cell(1, y, "not all done", Gray, 13);
+  cell(2, y, STRING(hits << " / " << played << "  (" << (played ? hits * 100 / played : 0) << " %)"), White, size + 1);
+  cell(3, y, Grouped(wrong), White, size + 1);
+  cell(4, y, Grouped(streak), White, size + 1);
+  cell(5, y, Grouped(points), White, size + 1);
 }
 
 void StatsState::Draw(Renderer &renderer) const {
@@ -91,8 +197,22 @@ void StatsState::Draw(Renderer &renderer) const {
   Layout::DrawHorizontalRule(renderer, GetStateWidth(), Layout::ScreenMarginY);
   Layout::DrawHorizontalRule(renderer, GetStateWidth(), GetStateHeight() - Layout::ScreenMarginY);
 
-  Layout::DrawIconButton(renderer, m_continue_button, Layout::IconRetry, "Retry Song");
+  Layout::DrawIconButton(renderer, m_continue_button, Layout::IconRetry,
+                         Ensemble::Hosting() || Ensemble::CanCue(m_state.song_path) ? "Again for all" :
+                         Ensemble::Following() ? "Practice" : "Retry Song",
+                         Ensemble::Hosting() || Ensemble::CanCue(m_state.song_path));
   Layout::DrawIconButton(renderer, m_back_button, Layout::IconBack, "Back");
+
+  if (m_everyone_button.w > 0) {
+    Layout::DrawTextButton(renderer, m_everyone_button, "Everyone", m_everyone);
+    Layout::DrawTextButton(renderer, m_yours_button, "Yours", !m_everyone);
+  }
+  if (m_everyone) {
+    DrawEveryone(renderer);
+    Layout::DrawFitted(renderer, m_tooltip, m_back_button.x + m_back_button.w + 12, m_continue_button.x - 12,
+                       GetStateHeight() - Layout::ScreenMarginY/2, Layout::TitleFontSize);
+    return;
+  }
 
   const SongStatistics &s = m_state.stats;
 
@@ -183,7 +303,7 @@ void StatsState::Draw(Renderer &renderer) const {
 
   // One table, between the two rules whatever the window size. The
   // grade is the first row, twice as tall as the others.
-  const int top = Layout::ScreenMarginY + 16;
+  const int top = Layout::ScreenMarginY + (m_everyone_button.w > 0 ? 48 : 16);
   const int available = GetStateHeight() - Layout::ScreenMarginY - 16 - top;
   const int row_count = static_cast<int>(rows.size());
   const int row_height = min(44, available / (row_count + 2));

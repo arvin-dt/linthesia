@@ -18,6 +18,7 @@
 struct Attempt {
   std::string song_id, song_title, hand, mode, tracks;
   std::string drill;         // what kind of drill, empty for a song
+  std::string ensemble;      // who else played it, empty if it was alone
   long long started_at = 0;  // Unix time
   long long ended_at = 0;    // when the user was last playing
   long long practice_us = 0; // without pauses, or being away from the keys
@@ -114,6 +115,9 @@ namespace Progress {
     int speed, attempts, completed;
     int accuracy;            // in %.  The best completed one, if there are many attempts
     long long practice_us, last_at;
+    std::string ensemble;    // Who else played. Of many, the last one's.
+    int together = 0;        // Attempts with others. They count as practice, but not
+                             // for completing it or the best: nothing waits then.
   };
 
   struct Day {

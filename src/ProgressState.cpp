@@ -90,6 +90,7 @@ void ProgressState::Show(Tab tab) {
   m_title = "";
   m_rows.clear();
   m_paths.clear();
+  m_together.clear();
   // Its row is gone
   m_sample.Stop(m_state);
   m_message = "";
@@ -120,7 +121,9 @@ void ProgressState::Songs(bool drills) {
   const vector<Progress::Entry> songs = Progress::Songs(drills);
   for (size_t i = 0; i < songs.size(); ++i) {
     const Progress::Entry &e = songs[i];
-    const string status = !e.completed ? "Started" :
+    if (e.together > 0)
+      m_together.insert(i);
+    const string status = !e.completed ? (e.together == e.attempts ? "Ensemble" : "Started") :
       e.accuracy >= Progress::LearnedAccuracy ? "Learned" : "Completed";
     m_rows.push_back({ e.title, drills ? e.drill : status, STRING(e.attempts), STRING(e.accuracy << " %"),
                        Length(e.practice_us / 1000000), Time(e.last_at, "%d %b %Y") });
@@ -155,6 +158,7 @@ void ProgressState::OpenSession(size_t index) {
   m_heading = { "What", "Type", "Hands", "Mode", "Speed", "Good", "Time" };
   m_rows.clear();
   m_paths.clear();
+  m_together.clear();
   // Its row is gone
   m_sample.Stop(m_state);
   m_message = "";
@@ -163,7 +167,9 @@ void ProgressState::OpenSession(size_t index) {
   const vector<Progress::Entry> entries = Progress::SessionEntries(s.id);
   for (size_t i = 0; i < entries.size(); ++i) {
     const Progress::Entry &e = entries[i];
-    m_rows.push_back({ e.title + (e.completed ? "" : " (unfinished)"), e.drill.empty() ? "Song" : e.drill,
+    if (e.together > 0)
+      m_together.insert(i);
+    m_rows.push_back({ e.title + (e.ensemble.empty() ? "" : " with " + e.ensemble) + (e.completed ? "" : " (unfinished)"), e.drill.empty() ? "Song" : e.drill,
                        HandName(e.hand), ModeName(e.mode), STRING(e.speed << " %"),
                        STRING(e.accuracy << " %"), Length(e.practice_us / 1000000) });
     m_paths.push_back(PathOf(e));
@@ -413,14 +419,18 @@ void ProgressState::DrawOverview(Renderer &renderer) const {
            min(bottom - top, row_height * static_cast<int>(rows.size())));
 }
 
-void ProgressState::DrawRow(Renderer &renderer, const Row &row, int y, bool heading) const {
+void ProgressState::DrawRow(Renderer &renderer, const Row &row, int y, bool heading, bool together) const {
   const int left = Layout::ScreenMarginX + 10;
   const int width = GetStateWidth() - 2 * left - (Playable() ? ButtonsWidth + 10 : 0);
 
   for (size_t i = 0; i < row.size(); ++i) {
     const double end = (i + 1 < m_columns.size()) ? m_columns[i + 1] : 1.0;
-    const int x = left + static_cast<int>(width * m_columns[i]);
-    const string text = Fit(row[i], 14, static_cast<int>(width * (end - m_columns[i])) - 8);
+    // The icon of those played with others goes first
+    const int icon = together && i == 0 ? 22 : 0;
+    const int x = left + static_cast<int>(width * m_columns[i]) + icon;
+    if (icon)
+      Layout::DrawSmallIcon(renderer, Layout::IconTogether, x - 14, y + 15);
+    const string text = Fit(row[i], 14, static_cast<int>(width * (end - m_columns[i])) - 8 - icon);
 
     TextWriter writer(x, y + 6, renderer, false, 14);
     if (heading)
@@ -454,7 +464,7 @@ void ProgressState::DrawTable(Renderer &renderer) const {
     renderer.SetColor(Shade(clickable && b.hovering ? 0x70 : 0x48));
     renderer.DrawQuad(b.x, b.y, b.w, b.h);
     renderer.SetColor(White);
-    DrawRow(renderer, m_rows[index], b.y, false);
+    DrawRow(renderer, m_rows[index], b.y, false, m_together.count(index) > 0);
 
     const bool song = index < m_paths.size() && !m_paths[index].empty();
     if (song) {

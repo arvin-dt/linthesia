@@ -374,6 +374,12 @@ void TrackSelectionState::Update() {
   const set<size_t> own = OwnPart();
   Ensemble::SetPart(own, m_state.midi->Tracks().size(), Ensemble::PartName(*m_state.midi, own), false);
 
+  const bool together = Ensemble::Hosting() || Ensemble::Following();
+  for (TrackTile &tile : m_track_tiles) {
+    tile.SetEffect(EffectOf(tile));
+    tile.SetLearning(!together);
+  }
+
   // The row comes and goes with the session
   if (m_together_row != (Ensemble::Hosting() || Ensemble::Following()) ||
       (m_anyone_button.w > 0) != Ensemble::Hosting())
@@ -511,7 +517,7 @@ void TrackSelectionState::Update() {
   }
 
   for (int mode = 0; mode < Track::ModeCount; ++mode) {
-    if (!m_apply_all[mode].hit)
+    if (!m_apply_all[mode].hit || (together && TrackStore::IsLearning(static_cast<Track::Mode>(mode))))
       continue;
 
     for (size_t i = 0; i < m_track_tiles.size(); ++i)
@@ -615,7 +621,9 @@ void TrackSelectionState::Update() {
     m_tooltip = "Whether those that joined may start and pause the song for all too.";
 
   for (int i = 0; i < Track::ModeCount; ++i) {
-    if (m_apply_all[i].hovering)
+    if (m_apply_all[i].hovering && m_together_row && TrackStore::IsLearning(static_cast<Track::Mode>(i)))
+      m_tooltip = "Learning waits for you, which an ensemble can't: You Play instead.";
+    else if (m_apply_all[i].hovering)
       m_tooltip = ModeTooltip(static_cast<Track::Mode>(i));
   }
 
@@ -851,9 +859,15 @@ void TrackSelectionState::Draw(Renderer &renderer) const {
     const Track::Mode mode = static_cast<Track::Mode>(i);
     const ButtonState &b = m_apply_all[i];
 
-    Layout::DrawButtonBox(renderer, b, same_mode && m_track_tiles[0].GetMode() == mode);
-    TileIcons::DrawMode(renderer, b.x + b.w / 2 - TileIcons::ModeWidth / 2, b.y + 5, mode);
-    Layout::DrawFitted(renderer, ModeLabels[i], b.x + 4, b.x + b.w - 4, b.y + b.h - 11, 12);
+    // Nothing waits in an ensemble
+    const bool offered = !m_together_row || !TrackStore::IsLearning(mode);
+    Layout::DrawButtonBox(renderer, b, same_mode && m_track_tiles[0].GetMode() == mode, offered);
+    if (offered) {
+      TileIcons::DrawMode(renderer, b.x + b.w / 2 - TileIcons::ModeWidth / 2, b.y + 5, mode);
+      Layout::DrawFitted(renderer, ModeLabels[i], b.x + 4, b.x + b.w - 4, b.y + b.h - 11, 12);
+    }
+    else
+      Layout::DrawFitted(renderer, "Not here", b.x + 4, b.x + b.w - 4, b.y + b.h / 2, 12);
   }
 
   if (m_sheet_row) {
@@ -975,6 +989,38 @@ string TrackSelectionState::TogetherWho() const {
                                     host + " starts the song for all. Choose what you play.";
 }
 
+// In a session, what comes of the mode that's chosen: it depends on the
+// others too, and on what's connected
+string TrackSelectionState::EffectOf(const TrackTile &tile) const {
+  if (!Ensemble::Hosting() && !Ensemble::Following())
+    return "";
+  const Track::Mode mode = tile.GetMode();
+  const bool chosen = TrackStore::IsPlayedByUser(mode);
+  string others;
+  bool mine = false;
+  const vector<Ensemble::Player> players = Ensemble::PlayersOf(tile.GetTrackId(), m_state.midi->Tracks().size());
+  for (const Ensemble::Player &player : players) {
+    if (player.name == "You" && !mine && chosen)
+      mine = true;
+    else
+      others += (others.empty() ? "" : ", ") + player.name;
+  }
+
+  if (chosen && !TrackStore::HasPiano(m_state.midi_in))
+    return others.empty() ? "No piano here: plays by itself" : "No piano here: " + others + " plays it";
+  if (chosen) {
+    const string learning = TrackStore::IsLearning(mode) ? ": Learning is off here" : "";
+    return (others.empty() ? "You play it" : "You and " + others + " play it") + learning;
+  }
+  if (!others.empty())
+    return others + (others.find(", ") == string::npos ? " plays it" : " play it");
+  if (mode == Track::ModeNotPlayed)
+    return "";
+  if (Ensemble::Hosting())
+    return "By itself, from this device";
+  return Ensemble::Hears() ? "By itself, here and from the host" : "By itself, from the host's device";
+}
+
 // Everyone's. Several may play the same: it's shown on the track.
 string TrackSelectionState::TogetherParts() const {
   string all = "You: " + Ensemble::PartName(*m_state.midi, OwnPart());
@@ -1021,7 +1067,7 @@ void TrackSelectionState::DrawTogether(Renderer &renderer) const {
   const int right = m_anyone_button.w > 0 ? m_anyone_button.x - 12 : m_keep_button.w > 0 ? m_keep_button.x - 12 : GetStateWidth() - Layout::ScreenMarginX;
 
   TextWriter label(Layout::ScreenMarginX, y + TogetherHeight / 2 - 11, renderer, false, 15);
-  label << Text("Together", Gray);
+  label << Text("Ensemble", Gray);
 
   const auto line = [&](const string &text, int line_y, int size, SDL_Color color) {
     const string fitted = Layout::Fit(text, right - x, size, 10);

@@ -60,6 +60,9 @@ struct SongStatistics {
   int LeftPoints() const { return static_cast<int>(left_score); }
   int RightPoints() const { return Points() - LeftPoints(); }
 
+  // Played with others, see Ensemble: they have results too
+  bool together = false;
+
   // Detailed results of the attempt, and whether they were saved
   Attempt attempt;
   bool saved;

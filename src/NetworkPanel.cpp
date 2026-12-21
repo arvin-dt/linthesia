@@ -9,6 +9,7 @@
 #include "FullscreenButton.h"
 #include "Network.h"
 #include "Session.h"
+#include "Ensemble.h"
 #include "Renderer.h"
 #include "TextWriter.h"
 
@@ -21,6 +22,7 @@ const static int PanelPadding = 14;
 const static int SwitchWidth = 70;
 const static int LineHeight = 20;
 const static int RowHeight = 46;
+const static int OptionHeight = 32, OptionsHeight = 2*OptionHeight + 8;
 
 // Switch, two lines about it, the heading of the list
 const static int TopHeight = 28 + 10 + 2*LineHeight + 12 + LineHeight + 6;
@@ -74,13 +76,21 @@ static vector<Net::Peer> Rows() {
 }
 
 int NetworkPanel::RowsTop() const {
-  return m_panel.y + PanelPadding + TopHeight + (HasStatus() ? LineHeight + 4 : 0);
+  return m_panel.y + PanelPadding + TopHeight + (HasStatus() ? LineHeight + 4 + OptionsHeight : 0);
 }
+
+// Below the line on how it goes
+int NetworkPanel::OptionsTop() const {
+  return m_on.y + m_on.h + 10 + 2*LineHeight + 4 + LineHeight + 6;
+}
+
+// Fewer, to leave room for the options
+int NetworkPanel::ShownRows() { return HasStatus() ? MaxRows - 2 : MaxRows; }
 
 int NetworkPanel::PanelHeight() const {
   const size_t peers = Rows().size();
   const int rows = !Net::Enabled() ? 0 :
-    max(1, static_cast<int>(min<size_t>(peers, MaxRows)) + (peers > MaxRows ? 1 : 0));
+    max(1, min(static_cast<int>(peers), ShownRows()) + (static_cast<int>(peers) > ShownRows() ? 1 : 0));
   return RowsTop() - m_panel.y + rows * RowHeight + PanelPadding - 4;
 }
 
@@ -163,6 +173,8 @@ void NetworkPanel::Update(const MouseInfo &mouse) {
   if (m_off.hit && Net::Enabled())
     Net::SetEnabled(false);
 
+  UpdateOptions(mouse);
+
   // Join or Leave, on the rows
   m_actions.clear();
   if (!Net::Enabled())
@@ -170,7 +182,7 @@ void NetworkPanel::Update(const MouseInfo &mouse) {
   const vector<Net::Peer> peers = Rows();
   const int x = m_panel.x + PanelPadding, width = m_panel.w - 2*PanelPadding;
   int y = RowsTop();
-  for (size_t i = 0; i < peers.size() && i < MaxRows; ++i, y += RowHeight) {
+  for (size_t i = 0; i < peers.size() && static_cast<int>(i) < ShownRows(); ++i, y += RowHeight) {
     string label;
     const Action action = ActionFor(peers[i], label);
     m_actions.push_back(ActionButton(x, width, y));
@@ -185,6 +197,70 @@ void NetworkPanel::Update(const MouseInfo &mouse) {
     if (button.hit && action == Leave)
       Net::LocalSession().Leave();
   }
+}
+
+void NetworkPanel::UpdateOptions(const MouseInfo &mouse) {
+  if (!HasStatus()) {
+    m_asking = Nothing;
+    return;
+  }
+  const int right = m_panel.x + m_panel.w - PanelPadding, y = OptionsTop();
+  if (m_asking != Nothing) {
+    m_turn_on = ButtonState(right - 100, y + 38, 100, 26);
+    m_cancel = ButtonState(m_turn_on.x - 6 - 100, y + 38, 100, 26);
+    m_turn_on.Update(mouse);
+    m_cancel.Update(mouse);
+    if (m_turn_on.hit)
+      m_asking == ToSee ? Ensemble::SetSees(true) : Ensemble::SetHears(true);
+    if (m_turn_on.hit || m_cancel.hit)
+      m_asking = Nothing;
+    return;
+  }
+
+  const auto place = [&](ButtonState &off, ButtonState &on, int row_y) {
+    on = ButtonState(right - SwitchWidth, row_y, SwitchWidth, 26);
+    off = ButtonState(on.x - 6 - SwitchWidth, row_y, SwitchWidth, 26);
+    off.Update(mouse);
+    on.Update(mouse);
+  };
+  place(m_see_off, m_see_on, y);
+  place(m_hear_off, m_hear_on, y + OptionHeight);
+  if (m_see_off.hovering || m_see_on.hovering)
+    m_tooltip = "The keys the others press, lit above yours in their colors.";
+  if (m_hear_off.hovering || m_hear_on.hovering)
+    m_tooltip = "What the others play, from the output of this device.";
+  if (m_see_off.hit)
+    Ensemble::SetSees(false);
+  if (m_hear_off.hit)
+    Ensemble::SetHears(false);
+  if (m_see_on.hit && !Ensemble::Sees())
+    m_asking = ToSee;
+  if (m_hear_on.hit && !Ensemble::Hears())
+    m_asking = ToHear;
+}
+
+void NetworkPanel::DrawOptions(Renderer &renderer) const {
+  const int x = m_panel.x + PanelPadding, y = OptionsTop(), width = m_panel.w - 2*PanelPadding;
+  const auto text = [&](const string &words, int line_y, int size, SDL_Color color) {
+    TextWriter writer(x, line_y, renderer, false, size);
+    writer << Text(Shorten(words, width, size), color);
+  };
+
+  if (m_asking != Nothing) {
+    text(m_asking == ToSee ? "Everyone's keys light up at once, beside your notes." :
+                             "The others sound here too, a little late. In the same", y - 2, 13, White);
+    text(m_asking == ToSee ? "That can be confusing. Turn it on?" :
+                             "room you'd hear them twice. Turn it on?", y + 16, 13, White);
+    Layout::DrawTextButton(renderer, m_cancel, "Cancel");
+    Layout::DrawTextButton(renderer, m_turn_on, "Turn on", true);
+    return;
+  }
+  text("See Ensemble", y + 4, 14, White);
+  Layout::DrawTextButton(renderer, m_see_off, "Off", !Ensemble::Sees());
+  Layout::DrawTextButton(renderer, m_see_on, "On", Ensemble::Sees());
+  text("Hear Ensemble", y + OptionHeight + 4, 14, White);
+  Layout::DrawTextButton(renderer, m_hear_off, "Off", !Ensemble::Hears());
+  Layout::DrawTextButton(renderer, m_hear_on, "On", Ensemble::Hears());
 }
 
 void NetworkPanel::Draw(Renderer &renderer) const {
@@ -259,6 +335,9 @@ void NetworkPanel::DrawPanel(Renderer &renderer) const {
       status = "Joined " + session.HostName() + ": clocks agree within " +
                to_string(max<int64_t>(1, (session.Uncertainty() + 999) / 1000)) + " ms.";
     line(status, White, 14);
+    DrawOptions(renderer);
+    renderer.ForceTexture(0);
+    y += OptionsHeight;
   }
 
   y += 12;
@@ -275,7 +354,7 @@ void NetworkPanel::DrawPanel(Renderer &renderer) const {
     return;
   }
 
-  for (size_t i = 0; i < peers.size() && i < MaxRows; ++i, y += RowHeight) {
+  for (size_t i = 0; i < peers.size() && static_cast<int>(i) < ShownRows(); ++i, y += RowHeight) {
     const Net::Peer &peer = peers[i];
     DrawBox(renderer, ButtonState(x, y, width, RowHeight - 4),
             Appearance::Map(Gray8(0x50)), Appearance::Map(Gray8(0x38)));
@@ -303,8 +382,8 @@ void NetworkPanel::DrawPanel(Renderer &renderer) const {
       tag << Text(label, dim);
     }
   }
-  if (peers.size() > MaxRows) {
+  if (static_cast<int>(peers.size()) > ShownRows()) {
     TextWriter more(x, y + 8, renderer, false, 13);
-    more << Text("and " + to_string(peers.size() - MaxRows) + " more", dim);
+    more << Text("and " + to_string(peers.size() - ShownRows()) + " more", dim);
   }
 }

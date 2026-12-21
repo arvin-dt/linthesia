@@ -9,6 +9,7 @@
 #include "libmidi/Midi.h"
 
 #include "TrackTile.h"
+#include "TrackStore.h"
 #include "Renderer.h"
 #include "Tga.h"
 #include "TileIcons.h"
@@ -92,7 +93,7 @@ void TrackTile::Update(const MouseInfo &translated_mouse) {
   button_split_higher.Update(translated_mouse);
   for (int i = 0; i < Track::ModeCount; ++i) {
     button_modes[i].Update(translated_mouse);
-    if (button_modes[i].hit)
+    if (button_modes[i].hit && (m_learning || !TrackStore::IsLearning(static_cast<Track::Mode>(i))))
       m_mode = static_cast<Track::Mode>(i);
   }
 
@@ -191,9 +192,11 @@ void TrackTile::Draw(Renderer &renderer, const Midi *midi, Tga *buttons, Tga *bo
   // The mode chosen is lit
   for (int i = 0; i < Track::ModeCount; ++i) {
     const ButtonState &b = button_modes[i];
-    Layout::DrawButtonBox(renderer, b, i == m_mode);
-    TileIcons::DrawMode(renderer, b.x + (b.w - TileIcons::ModeWidth) / 2, b.y + (b.h - TileIcons::ModeHeight) / 2,
-                        static_cast<Track::Mode>(i));
+    const bool offered = m_learning || !TrackStore::IsLearning(static_cast<Track::Mode>(i));
+    Layout::DrawButtonBox(renderer, b, i == m_mode, offered);
+    if (offered)
+      TileIcons::DrawMode(renderer, b.x + (b.w - TileIcons::ModeWidth) / 2, b.y + (b.h - TileIcons::ModeHeight) / 2,
+                          static_cast<Track::Mode>(i));
   }
 
   renderer.DrawTga(buttons, BUTTON_RECT(button_color),
@@ -223,7 +226,7 @@ void TrackTile::Draw(Renderer &renderer, const Midi *midi, Tga *buttons, Tga *bo
   // What the mode chosen is, below them
   const int modes_left = button_modes[0].x;
   const int modes_right = button_modes[Track::ModeCount - 1].x + button_modes[Track::ModeCount - 1].w;
-  Layout::DrawFitted(renderer, Track::ModeName(m_mode), modes_left, modes_right, 106, 13, true);
+  Layout::DrawFitted(renderer, m_effect.empty() ? Track::ModeName(m_mode) : m_effect, modes_left, modes_right, 106, 13, true);
 
   renderer.ResetOffset();
 }

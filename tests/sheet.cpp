@@ -1628,6 +1628,31 @@ static void TestUploads() {
   REQUIRE(Is<TrackSelectionState>());
   CHECK(Is<TrackSelectionState>()->m_state.song_title == "Mine");
 
+  // The same with the keys: Down chooses a row, Tab its buttons, Enter presses one
+  Start(new UploadsState(NewState()));
+  state = Is<UploadsState>();
+  Press(KeyDown);
+  CHECK(state->m_focus.row == 0 && state->m_focus.action == 0);
+  for (int i = 0; i < 4; ++i)
+    Press(KeyDown);
+  CHECK(state->m_focus.row == 4);
+  Press(KeyUp);
+  Press(KeyDown);
+  const vector<UploadsState::Action> actions = state->Actions(4);
+  const size_t open = find(actions.begin(), actions.end(), UploadsState::ActOpen) - actions.begin();
+  REQUIRE(open < actions.size());
+  for (size_t i = 0; i < open; ++i)
+    Press(KeyTab);
+  // Around, and back
+  for (size_t i = 0; i < actions.size(); ++i)
+    Press(KeyBackTab);
+  CHECK(state->m_focus.row == 4 && state->m_focus.action == static_cast<int>(open));
+  LeaveMouse();
+  Screenshot("uploads-keys");
+  Press(KeyEnter);
+  REQUIRE(Is<SongLibState>());
+  CHECK(Is<SongLibState>()->m_current_path == music + "/Many");
+
   // Deleted meanwhile
   remove((music + "/Many/a.mid").c_str());
   Start(new UploadsState(NewState()));

@@ -617,15 +617,20 @@ static void TestSearch() {
   LeaveMouse();
 }
 
-static void CtrlKey(SDL_Keycode key) {
+// As the keyboard sends it
+static void SdlKey(SDL_Keycode key, Uint16 mod) {
   SDL_KeyboardEvent e;
   memset(&e, 0, sizeof(e));
   e.type = SDL_KEYDOWN;
   e.keysym.sym = key;
-  e.keysym.mod = KMOD_LCTRL;
+  e.keysym.mod = mod;
   s_area->on_key_press(e);
   Frame();
   Frame();
+}
+
+static void CtrlKey(SDL_Keycode key) {
+  SdlKey(key, KMOD_LCTRL);
 }
 
 static SongTile *Tile(SongTile::Action action, const string &name) {
@@ -835,6 +840,38 @@ static void TestProgress() {
   REQUIRE(progress && !progress->m_paths.empty());
   CHECK(progress->m_paths[0] == path);
   Screenshot("progress-songs");
+
+  // Down chooses the song, Tab Sample, Open or Play, and Enter presses it
+  Press(KeyDown);
+  CHECK(progress->m_focus.row == 0 && progress->m_focus.action == 0);
+  Press(KeyEnter);
+  CHECK(progress->m_sample.IsPlaying(path) || !progress->m_message.empty());
+  Press(KeyBackTab);
+  CHECK(progress->m_focus.action == 2);
+  Press(KeyTab);
+  Press(KeyTab);
+  CHECK(progress->m_focus.action == 1);
+  // The Tab key itself, which elsewhere may be a note
+  SdlKey(SDLK_TAB, KMOD_NONE);
+  CHECK(progress->m_focus.action == 2);
+  SdlKey(SDLK_TAB, KMOD_LSHIFT);
+  CHECK(progress->m_focus.action == 1);
+  LeaveMouse();
+  Screenshot("progress-keys");
+  Press(KeyEnter);
+  REQUIRE(Is<TrackSelectionState>());
+  CHECK(Is<TrackSelectionState>()->m_state.song_path == path);
+
+  Start(new ProgressState(Is<TrackSelectionState>()->m_state));
+  Click(Is<ProgressState>()->m_tabs[ProgressState::SongList]);
+  progress = Is<ProgressState>();
+  REQUIRE(progress);
+  Click(progress->m_open_buttons[0]);
+  REQUIRE(Is<TrackSelectionState>());
+  Start(new ProgressState(Is<TrackSelectionState>()->m_state));
+  Click(Is<ProgressState>()->m_tabs[ProgressState::SongList]);
+  progress = Is<ProgressState>();
+  REQUIRE(progress);
   Click(progress->m_play_buttons[0]);
   REQUIRE(Is<PlayingState>());
   CHECK(Is<PlayingState>()->m_state.song_path == path);

@@ -111,6 +111,7 @@ game_sources = files(
   'StatsState.cpp',
   'LinthesiaError.cpp',
   'SongLibState.cpp',
+  'SongSample.cpp',
   'DpmsThread.cpp',
   'FileSelector.cpp',
 ) + platform_sources

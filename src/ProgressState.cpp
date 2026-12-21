@@ -7,6 +7,7 @@
 #include "ProgressState.h"
 #include "SongLibState.h"
 #include "PlayingState.h"
+#include "TrackSelectionState.h"
 #include "SongPaths.h"
 #include "Appearance.h"
 #include "Header.h"
@@ -25,8 +26,9 @@ const static int RowHeight = 32;
 const static int TabsY = Layout::ScreenMarginY + 10;
 const static int TableY = TabsY + 34 + 12;
 
-// At the right of the rows of songs
-const static int PlayWidth = 60;
+// At the right of the rows of songs: Sample, Open and Play
+const static int SampleWidth = 70, OpenWidth = 60, PlayWidth = 60, ButtonGap = 6;
+const static int ButtonsWidth = SampleWidth + OpenWidth + PlayWidth + 2 * ButtonGap;
 
 static SDL_Color Shade(int v) {
   return Appearance::Map(Renderer::ToColor(v, v, v));
@@ -88,6 +90,10 @@ void ProgressState::Show(Tab tab) {
   m_title = "";
   m_rows.clear();
   m_paths.clear();
+  // Its row is gone
+  m_sample.Stop(m_state);
+  m_message = "";
+  m_focus.Clear();
 
   if (tab == SessionList) {
     m_empty = "No sessions yet. They start when you play a song or a drill.";
@@ -149,6 +155,10 @@ void ProgressState::OpenSession(size_t index) {
   m_heading = { "What", "Type", "Hands", "Mode", "Speed", "Good", "Time" };
   m_rows.clear();
   m_paths.clear();
+  // Its row is gone
+  m_sample.Stop(m_state);
+  m_message = "";
+  m_focus.Clear();
 
   const vector<Progress::Entry> entries = Progress::SessionEntries(s.id);
   for (size_t i = 0; i < entries.size(); ++i) {
@@ -182,7 +192,12 @@ int ProgressState::PageCount() const {
 }
 
 void ProgressState::TurnPage(int delta) {
+  if (delta) {
+    m_sample.Stop(m_state);
+    m_message = "";
+  }
   m_page = max(0, min(PageCount() - 1, m_page + delta));
+  m_focus.Fit(RowsShown());
 }
 
 void ProgressState::Resize() {
@@ -197,18 +212,35 @@ void ProgressState::Resize() {
   m_prev = Layout::BottomRight(1, GetStateWidth(), GetStateHeight());
 
   m_row_buttons.clear();
+  m_sample_buttons.clear();
+  m_open_buttons.clear();
   m_play_buttons.clear();
   for (int i = 0; i < RowsPerPage(); ++i) {
     const ButtonState row(left, TableY + (2 + i) * RowHeight, GetStateWidth() - 2 * left, RowHeight - 2);
     m_row_buttons.push_back(row);
-    m_play_buttons.push_back(ButtonState(row.x + row.w - PlayWidth - 3, row.y + 2, PlayWidth, row.h - 4));
+    const int play_x = row.x + row.w - PlayWidth - 3, open_x = play_x - ButtonGap - OpenWidth;
+    m_play_buttons.push_back(ButtonState(play_x, row.y + 2, PlayWidth, row.h - 4));
+    m_open_buttons.push_back(ButtonState(open_x, row.y + 2, OpenWidth, row.h - 4));
+    m_sample_buttons.push_back(ButtonState(open_x - ButtonGap - SampleWidth, row.y + 2, SampleWidth, row.h - 4));
   }
 
   TurnPage(0);
 }
 
+int ProgressState::RowsShown() const {
+  if (m_tab == Overview)
+    return 0;
+  const int per_page = static_cast<int>(m_row_buttons.size());
+  return max(0, min(per_page, static_cast<int>(m_rows.size()) - m_page * per_page));
+}
+
+void ProgressState::Finish() {
+  m_sample.Stop(m_state);
+}
+
 void ProgressState::Update() {
   const MouseInfo mouse = Mouse();
+  m_sample.Update(m_state, static_cast<microseconds_t>(GetDeltaMicroseconds()));
 
   m_fullscreen.PlaceInHeader(GetStateWidth());
   m_fullscreen.Update(mouse);
@@ -243,6 +275,18 @@ void ProgressState::Update() {
   if (IsKeyPressed(KeyBackward) || (m_prev.hit && m_page > 0)) TurnPage(-1);
   if (IsKeyPressed(KeyForward) || (m_next.hit && m_page + 1 < PageCount())) TurnPage(1);
 
+  // Up and Down choose a row, also on the next page; Tab its Sample, Open
+  // or Play, and Enter presses it, or opens a session
+  const int rows = RowsShown();
+  if (IsKeyPressed(KeyDown) || IsKeyPressed(KeyUp)) {
+    const int turn = m_focus.MoveRow(IsKeyPressed(KeyDown) ? 1 : -1, rows, m_page > 0, m_page + 1 < PageCount());
+    if (turn)
+      TurnPage(turn);
+  }
+  const int tab = IsKeyPressed(KeyTab) ? 1 : IsKeyPressed(KeyBackTab) ? -1 : 0;
+  if (tab && rows > 0)
+    m_focus.MoveAction(tab, 3, rows);
+
   for (int i = 0; i < TabCount; ++i) {
     m_tabs[i].Update(mouse);
     if (m_tabs[i].hit) {
@@ -255,15 +299,33 @@ void ProgressState::Update() {
     m_row_buttons[i].Update(mouse);
 
     const size_t index = m_page * m_row_buttons.size() + i;
-    if (m_tab == SessionList && !m_in_session && m_row_buttons[i].hit && index < m_sessions.size()) {
+    const bool chosen = IsKeyPressed(KeyEnter) && m_focus.IsRow(static_cast<int>(i));
+    if (m_tab == SessionList && !m_in_session && (m_row_buttons[i].hit || chosen) && index < m_sessions.size()) {
       OpenSession(index);
       return;
     }
 
-    // Like Play beside a song in the library
+    // Like the buttons beside a song in the library
+    m_sample_buttons[i].Update(mouse);
+    m_open_buttons[i].Update(mouse);
     m_play_buttons[i].Update(mouse);
-    if (m_play_buttons[i].hit && index < m_paths.size() && !m_paths[index].empty() &&
-        SongLibState::StartSong(m_state, m_paths[index])) {
+    if (index >= m_paths.size() || m_paths[index].empty())
+      continue;
+    if (chosen)
+      (m_focus.action == 0 ? m_sample_buttons : m_focus.action == 1 ? m_open_buttons : m_play_buttons)[i].hit = true;
+    const string &path = m_paths[index];
+
+    if (m_sample_buttons[i].hit) {
+      if (m_sample.IsPlaying(path))
+        m_sample.Stop(m_state);
+      else
+        m_message = m_sample.Start(m_state, path);
+    }
+    if (m_open_buttons[i].hit && SongLibState::OpenSong(m_state, path)) {
+      ChangeState(new TrackSelectionState(m_state));
+      return;
+    }
+    if (m_play_buttons[i].hit && SongLibState::StartSong(m_state, path)) {
       ChangeState(new PlayingState(m_state));
       return;
     }
@@ -353,7 +415,7 @@ void ProgressState::DrawOverview(Renderer &renderer) const {
 
 void ProgressState::DrawRow(Renderer &renderer, const Row &row, int y, bool heading) const {
   const int left = Layout::ScreenMarginX + 10;
-  const int width = GetStateWidth() - 2 * left - (Playable() ? PlayWidth + 10 : 0);
+  const int width = GetStateWidth() - 2 * left - (Playable() ? ButtonsWidth + 10 : 0);
 
   for (size_t i = 0; i < row.size(); ++i) {
     const double end = (i + 1 < m_columns.size()) ? m_columns[i + 1] : 1.0;
@@ -394,8 +456,22 @@ void ProgressState::DrawTable(Renderer &renderer) const {
     renderer.SetColor(White);
     DrawRow(renderer, m_rows[index], b.y, false);
 
-    if (index < m_paths.size() && !m_paths[index].empty())
+    const bool song = index < m_paths.size() && !m_paths[index].empty();
+    if (song) {
+      const bool playing = m_sample.IsPlaying(m_paths[index]);
+      Layout::DrawTextButton(renderer, m_sample_buttons[i], playing ? "Stop" : "Sample", playing);
+      Layout::DrawTextButton(renderer, m_open_buttons[i], "Open");
       Layout::DrawIconButton(renderer, m_play_buttons[i], Layout::IconPlay, "Play");
+    }
+
+    // Chosen with the keys
+    if (m_focus.IsRow(static_cast<int>(i))) {
+      Layout::DrawFocus(renderer, b.x - 3, b.y - 2, b.w + 6, b.h + 4);
+      if (song) {
+        const ButtonState &a = (m_focus.action == 0 ? m_sample_buttons : m_focus.action == 1 ? m_open_buttons : m_play_buttons)[i];
+        Layout::DrawFocus(renderer, a.x - 3, a.y - 3, a.w + 6, a.h + 6, 3);
+      }
+    }
   }
 }
 
@@ -420,11 +496,18 @@ void ProgressState::Draw(Renderer &renderer) const {
     DrawTable(renderer);
 
   Layout::DrawIconButton(renderer, m_back, Layout::IconBack, "Back");
+  // Why a sample can't play, in place of the page
+  if (!m_message.empty()) {
+    TextWriter message(GetStateWidth() / 2, m_back.y + 8, renderer, true, 14);
+    message << m_message;
+  }
   if (m_tab != Overview && PageCount() > 1) {
     Layout::DrawIconButton(renderer, m_prev, Layout::IconPrevious, "Previous", false, m_page > 0);
     Layout::DrawIconButton(renderer, m_next, Layout::IconNext, "Next", false, m_page + 1 < PageCount());
 
-    TextWriter page(GetStateWidth() / 2, m_next.y + 8, renderer, true, 14);
-    page << Text(STRING("Page " << m_page + 1 << " of " << PageCount()), Gray);
+    if (m_message.empty()) {
+      TextWriter page(GetStateWidth() / 2, m_next.y + 8, renderer, true, 14);
+      page << Text(STRING("Page " << m_page + 1 << " of " << PageCount()), Gray);
+    }
   }
 }

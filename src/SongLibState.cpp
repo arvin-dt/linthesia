@@ -640,58 +640,11 @@ void SongLibState::LoadNextCount() {
 }
 
 void SongLibState::StartSample(const string &path) {
-    StopSample();
-    m_message = "";
-
-    // Nothing chose an output yet, if no song was opened
-    if (!m_state.midi_out) {
-        MidiCommOut::UpdateDeviceList();
-        m_state.midi_out = Devices::OpenLastOutput();
-    }
-    if (!m_state.midi_out) {
-        m_message = "Open a song to choose a sound output";
-        return;
-    }
-
-    try {
-        m_sample.reset(new Midi(Midi::ReadFromFile(path)));
-    }
-    catch (const MidiError &) {
-        m_message = "This song can't be read";
-        return;
-    }
-
-    const microseconds_t LeadIn = 250000;
-    m_sample->Reset(LeadIn, LeadIn);
-    m_sample_path = path;
-    m_sample_left = SampleLength + LeadIn;
-}
-
-void SongLibState::PlaySample(microseconds_t delta_microseconds) {
-    if (!m_sample)
-        return;
-
-    const MidiEventListWithTrackId evs = m_sample->Update(delta_microseconds);
-    for (MidiEventListWithTrackId::const_iterator i = evs.begin(); i != evs.end(); ++i) {
-        MidiEvent ev = i->second;
-        if (ev.Type() == MidiEventType_NoteOn)
-            ev.SetVelocity(VolumeSlider::Velocity(ev.NoteVelocity(), m_state.base_volume));
-        m_state.midi_out->Write(ev);
-    }
-
-    m_sample_left -= delta_microseconds;
-    if (m_sample_left <= 0 || m_sample->IsSongOver())
-        StopSample();
+    m_message = m_sample.Start(m_state, path);
 }
 
 void SongLibState::StopSample() {
-    if (!m_sample)
-        return;
-
-    m_sample.reset();
-    m_sample_path = "";
-    if (m_state.midi_out)
-        m_state.midi_out->Reset();
+    m_sample.Stop(m_state);
 }
 
 void SongLibState::Update() {
@@ -721,7 +674,7 @@ void SongLibState::Update() {
     if (UpdatePanels())
         return;
 
-    PlaySample(static_cast<microseconds_t>(GetDeltaMicroseconds()));
+    m_sample.Update(m_state, static_cast<microseconds_t>(GetDeltaMicroseconds()));
     LoadNextDuration();
     LoadNextCount();
     GradeSongs();
@@ -1044,7 +997,7 @@ void SongLibState::Update() {
             if (m_song_tiles[i].GetAction() == SongTile::OpensFile && !m_song_tiles[i].GetPath().empty() &&
                 m_song_tiles[i].ButtonSample().hit) {
                 const string path = m_song_tiles[i].GetPath();
-                if (m_sample && m_sample_path == path)
+                if (m_sample.IsPlaying(path))
                     StopSample();
                 else
                     StartSample(path);
@@ -1448,11 +1401,16 @@ void SongLibState::MakeSheetMusic(const string &path) {
     }
 }
 
+bool SongLibState::OpenSong(SharedState &state, const string &path) {
+    Midi *midi = ReadSong(path);
+    if (midi)
+        UseSong(state, midi, path);
+    return midi != nullptr;
+}
+
 void SongLibState::OpenSongScreen(string path) {
-    if (Midi *midi = ReadSong(path)) {
-        UseSong(m_state, midi, path);
+    if (OpenSong(m_state, path))
         ChangeState(new TrackSelectionState(m_state));
-    }
 }
 
 bool SongLibState::StartSong(SharedState &state, const string &path) {
@@ -1655,7 +1613,7 @@ void SongLibState::Draw(Renderer &renderer) const {
     for(std::vector<SongTile>::size_type i = 0; i < m_song_tiles.size(); i++) {
         if(m_song_tiles[i].IsVisible()) {
             renderer.ForceTexture(0);
-            m_song_tiles[i].Draw(renderer, m_sample && m_sample_path == m_song_tiles[i].GetPath(), static_cast<int>(i) == m_focus);
+            m_song_tiles[i].Draw(renderer, m_sample.IsPlaying(m_song_tiles[i].GetPath()), static_cast<int>(i) == m_focus);
         }
     }
 

@@ -109,6 +109,16 @@ namespace Layout {
     return Appearance::Map(Renderer::ToColor(v, v, v));
   }
 
+  void DrawFocus(Renderer &renderer, int x, int y, int w, int h, int line) {
+    renderer.ForceTexture(0);
+    renderer.SetColor(0xFC, 0xAF, 0x3E);
+    renderer.DrawQuad(x, y, w, line);
+    renderer.DrawQuad(x, y + h - line, w, line);
+    renderer.DrawQuad(x, y, line, h);
+    renderer.DrawQuad(x + w - line, y, line, h);
+    renderer.SetColor(White);
+  }
+
   void DrawButtonBox(Renderer &renderer, const ButtonState &b, bool selected, bool enabled) {
     renderer.ForceTexture(0);
     renderer.SetColor(Shade(selected ? 0xF0 : enabled ? 0x38 : 0x40));

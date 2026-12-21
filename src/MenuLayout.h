@@ -63,6 +63,10 @@ struct ButtonState {
 namespace Layout {
 
   void DrawTitle(Renderer &renderer, const std::string &title);
+
+  // An orange line around what's chosen with the keys, as around a song in
+  // the library
+  void DrawFocus(Renderer &renderer, int x, int y, int w, int h, int line = 2);
   void DrawSubTitle(Renderer &renderer, const std::string &title);
 
   // Places in the row at the bottom, counted from either side. On the left,

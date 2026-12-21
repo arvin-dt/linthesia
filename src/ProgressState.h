@@ -10,9 +10,11 @@
 #include "SharedState.h"
 #include "GameState.h"
 #include "HomeButton.h"
+#include "ListFocus.h"
 #include "FullscreenButton.h"
 #include "MenuLayout.h"
 #include "Progress.h"
+#include "SongSample.h"
 
 #include <map>
 #include <string>
@@ -25,10 +27,13 @@ public:
   ProgressState(const SharedState &state) : m_state(state) { }
 
 protected:
-  virtual void Init();
-  virtual void Update();
-  virtual void Resize();
-  virtual void Draw(Renderer &renderer) const;
+  void Init() override;
+  void Update() override;
+  void Resize() override;
+  void Draw(Renderer &renderer) const override;
+  // Tab chooses a row's button, rather than being a note
+  bool TypesNotes() const override { return false; }
+  void Finish() override;
 
 private:
   enum Tab { Overview, SessionList, SongList, DrillList, TabCount };
@@ -72,10 +77,17 @@ private:
   std::vector<Row> m_rows;
   std::vector<ButtonState> m_row_buttons;
   std::vector<std::string> m_paths;           // of each row, if it's a song
-  std::vector<ButtonState> m_play_buttons;    // in the rows shown
+  // Sample, Open and Play, in the rows shown, as beside a song in the library
+  std::vector<ButtonState> m_sample_buttons, m_open_buttons, m_play_buttons;
+  SongSample m_sample;
+  std::string m_message;
   std::map<std::string, std::string> m_found; // paths, by song id
   int m_page = 0;
   int m_session_page = 0;
+  ListFocus m_focus;
+
+  // Rows on this page
+  int RowsShown() const;
 };
 
 #endif // __PROGRESS_STATE_H

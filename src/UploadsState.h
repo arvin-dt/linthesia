@@ -10,6 +10,7 @@
 #include "SharedState.h"
 #include "GameState.h"
 #include "HomeButton.h"
+#include "ListFocus.h"
 #include "FullscreenButton.h"
 #include "MenuLayout.h"
 #include "SongRemoval.h"
@@ -25,11 +26,13 @@ public:
   UploadsState(const SharedState &state) : m_state(state) { }
 
 protected:
-  virtual void Init();
-  virtual void Update();
-  virtual void Resize();
-  virtual void Finish() { StopSample(); }
-  virtual void Draw(Renderer &renderer) const;
+  void Init() override;
+  void Update() override;
+  void Resize() override;
+  void Finish() override { StopSample(); }
+  void Draw(Renderer &renderer) const override;
+  // Tab chooses a row's button, rather than being a note
+  bool TypesNotes() const override { return false; }
 
 private:
   struct Row {
@@ -39,6 +42,12 @@ private:
     std::string path;    // of the song, or the folder if there are several
     std::string info;    // the size of its MIDI file, and how hard it is
   };
+
+  // A row's buttons that are shown, left to right, for Tab and Enter
+  enum Action { ActSample, ActOpen, ActFolder, ActCancel, ActRemove };
+  std::vector<Action> Actions(size_t row) const;
+  static ButtonState &Button(Row &row, Action action);
+  static const ButtonState &Button(const Row &row, Action action);
 
   void Refresh();
   void StartSample(const std::string &path);
@@ -65,6 +74,7 @@ private:
   unsigned m_version = 0;
   int m_page = 0;
   bool m_sure = false;       // to clear it
+  ListFocus m_focus;
 
   // What is heard, if anything is
   std::unique_ptr<Midi> m_sample;

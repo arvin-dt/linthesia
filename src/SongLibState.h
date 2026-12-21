@@ -5,6 +5,7 @@
 #ifndef __SONGLIB_STATE_H
 #define __SONGLIB_STATE_H
 
+#include "SongSample.h"
 #include "SharedState.h"
 #include "GameState.h"
 #include "SongTile.h"
@@ -40,6 +41,10 @@ public:
     // Makes it the current song
     static void UseSong(SharedState &state, Midi *midi, const std::string &path);
 
+    // Makes it the current song, for its screen. False, after telling the
+    // user, if it can't be read.
+    static bool OpenSong(SharedState &state, const std::string &path);
+
     // Ready to be played at once, with the last devices and tracks, like
     // Play beside a song. False, after telling the user, if it can't be read.
     static bool StartSong(SharedState &state, const std::string &path);
@@ -64,13 +69,9 @@ private:
     void PlaceControls();
 
     void StartSample(const std::string &path);
-    void PlaySample(microseconds_t delta_microseconds);
     void StopSample();
 
-    // The song whose sample is playing, if any
-    std::unique_ptr<Midi> m_sample;
-    std::string m_sample_path;
-    microseconds_t m_sample_left = 0;
+    SongSample m_sample;
 
     void GoUpDirectory();
 

@@ -105,6 +105,38 @@ void UploadsState::PlaceRows() {
     row.can_cancel = m_entries[i].Active() && ScoreImport::CanCancel(m_entries[i].id);
     m_rows.push_back(row);
   }
+  m_focus.Fit(static_cast<int>(m_rows.size()));
+}
+
+vector<UploadsState::Action> UploadsState::Actions(size_t i) const {
+  const Row &row = m_rows[i];
+  const Uploads::Entry &entry = m_entries[static_cast<size_t>(m_page) * RowsPerPage() + i];
+  vector<Action> actions;
+  if (row.can_cancel)
+    actions.push_back(ActCancel);
+  else if (row.there) {
+    if (row.song)
+      actions.push_back(ActSample);
+    actions.push_back(ActOpen);
+    actions.push_back(ActFolder);
+  }
+  if (!entry.Active())
+    actions.push_back(ActRemove);
+  return actions;
+}
+
+ButtonState &UploadsState::Button(Row &row, Action action) {
+  switch (action) {
+  case ActSample: return row.sample;
+  case ActOpen:   return row.open;
+  case ActFolder: return row.folder;
+  case ActCancel: return row.cancel;
+  default:        return row.remove;
+  }
+}
+
+const ButtonState &UploadsState::Button(const Row &row, Action action) {
+  return Button(const_cast<Row &>(row), action);
 }
 
 void UploadsState::Resize() {
@@ -167,7 +199,16 @@ void UploadsState::Update() {
   else if (mouse.released.left)
     m_sure = false;
 
-  const int turn = (IsKeyPressed(KeyRight) || m_next.hit ? 1 : 0) - (IsKeyPressed(KeyLeft) || m_prev.hit ? 1 : 0);
+  int turn = (IsKeyPressed(KeyRight) || m_next.hit ? 1 : 0) - (IsKeyPressed(KeyLeft) || m_prev.hit ? 1 : 0);
+
+  // Up and Down choose a row, also on the next page, Tab its buttons
+  const int rows = static_cast<int>(m_rows.size());
+  if (IsKeyPressed(KeyDown) || IsKeyPressed(KeyUp))
+    turn = m_focus.MoveRow(IsKeyPressed(KeyDown) ? 1 : -1, rows, m_page > 0, m_page + 1 < PageCount());
+  const int tab = IsKeyPressed(KeyTab) ? 1 : IsKeyPressed(KeyBackTab) ? -1 : 0;
+  if (tab && rows > 0)
+    m_focus.MoveAction(tab, static_cast<int>(Actions(static_cast<size_t>(max(0, m_focus.row))).size()), rows);
+
   if (turn) {
     StopSample();
     m_page += turn;
@@ -179,15 +220,23 @@ void UploadsState::Update() {
     const string id = m_entries[static_cast<size_t>(m_page) * RowsPerPage() + i].id;
     row.can_cancel = row.can_cancel && ScoreImport::CanCancel(id);
     row.cancel.Update(mouse);
+    row.sample.Update(mouse);
+    row.open.Update(mouse);
+    row.folder.Update(mouse);
+    row.remove.Update(mouse);
+
+    // Enter presses the chosen button
+    if (IsKeyPressed(KeyEnter) && m_focus.IsRow(static_cast<int>(i))) {
+      const vector<Action> actions = Actions(i);
+      if (!actions.empty())
+        Button(row, actions[min<size_t>(m_focus.action, actions.size() - 1)]).hit = true;
+    }
+
     if (row.can_cancel && row.cancel.hit) {
       ScoreImport::Cancel(id);
       Refresh();
       return;
     }
-    row.sample.Update(mouse);
-    row.open.Update(mouse);
-    row.folder.Update(mouse);
-    row.remove.Update(mouse);
     const Uploads::Entry entry = m_entries[static_cast<size_t>(m_page) * RowsPerPage() + i];
     if (!entry.Active() && row.remove.hit) {
       AskRemove(entry);
@@ -453,6 +502,16 @@ void UploadsState::Draw(Renderer &renderer) const {
       }
       Layout::DrawTextButton(renderer, row.open, "Open");
       Layout::DrawTextButton(renderer, row.folder, "Folder");
+    }
+
+    // Chosen with the keys
+    if (m_focus.IsRow(static_cast<int>(i))) {
+      Layout::DrawFocus(renderer, left - 6, y, GetStateWidth() - 2 * left + 12, RowHeight - 2);
+      const vector<Action> actions = Actions(i);
+      if (!actions.empty()) {
+        const ButtonState &b = Button(row, actions[min<size_t>(m_focus.action, actions.size() - 1)]);
+        Layout::DrawFocus(renderer, b.x - 3, b.y - 3, b.w + 6, b.h + 6, 3);
+      }
     }
   }
 

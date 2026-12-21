@@ -110,6 +110,16 @@ namespace Layout {
   void DrawIconButton(Renderer &renderer, const ButtonState &button, Icon icon, const std::string &text,
                       bool selected = false, bool enabled = true);
 
+  // Only the icon, lit: something is going on there. Green, brighter than
+  // the rest in the dark look and darker in the light one.
+  void DrawLitButton(Renderer &renderer, const ButtonState &button, Icon icon);
+
+  // A name on a color of its own, 18 high. Returns its width.
+  int DrawTag(Renderer &renderer, int x, int y, const std::string &text, SDL_Color color, int widest);
+
+  // Of those that play together, see Ensemble::Player
+  SDL_Color PlayerColor(int color);
+
   // A button with a triangle, pointing to the left or to the right
   void DrawArrowButton(Renderer &renderer, const ButtonState &button, bool right);
 

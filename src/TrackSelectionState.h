@@ -15,6 +15,7 @@
 #include "HomeButton.h"
 #include "FullscreenButton.h"
 #include "NetworkPanel.h"
+#include <set>
 #include "VolumeSlider.h"
 #include "TrackTile.h"
 #include "libmidi/MidiTypes.h"
@@ -110,6 +111,16 @@ private:
   SharedState m_state;
   FullscreenButton m_fullscreen;
   NetworkPanel m_network;
+
+  // In a session: who starts the song, and who plays what. See Ensemble.
+  std::string TogetherWho() const;
+  std::string TogetherParts() const;
+  void DrawTogether(Renderer &renderer) const;
+  void DrawPlayers(Renderer &renderer, const TrackTile &tile) const;
+  int TogetherY() const;
+  std::set<size_t> OwnPart() const;
+  bool m_together_row = false;
+  ButtonState m_anyone_button;
   HomeButton m_home_button;
   VolumeSlider m_volume;
 };

@@ -7,6 +7,7 @@
 // See COPYING for license information
 
 #include "PlayingState.h"
+#include "Ensemble.h"
 #include "ProfileSettings.h"
 #include "HandEdit.h"
 #include "SongTrim.h"
@@ -204,6 +205,20 @@ void PlayingState::ResetSong() {
 
   m_bars.clear();
   const MidiEventMicrosecondList &lines = m_state.midi->GetBarLines();
+
+  // A bar of the song's beats before its first note, or as many as fit
+  const microseconds_t first_note = m_state.midi->GetDeadAirStartOffsetMicroseconds();
+  double first_beat = 0;
+  while (first_beat < 10000 && m_state.midi->TimeOfBeat(first_beat) < first_note)
+    ++first_beat;
+  m_count_length = max<microseconds_t>(100000, m_state.midi->TimeOfBeat(first_beat + 1) -
+                                               m_state.midi->TimeOfBeat(first_beat));
+  m_count_beats = 4;
+  if (lines.size() > 1 && lines[1] > lines[0])
+    m_count_beats = max(2, min(6, static_cast<int>((lines[1] - lines[0]) / double(m_count_length) + 0.5)));
+  m_count_beats = min(m_count_beats, static_cast<int>(LeadIn / m_count_length));
+  m_counted = 0;
+
   const microseconds_t song_end = m_state.midi->GetDeadAirStartOffsetMicroseconds() +
                                   m_state.midi->GetSongLengthInMicroseconds();
   for (MidiEventMicrosecondList::const_iterator i = lines.begin(); i != lines.end(); ++i)
@@ -482,6 +497,231 @@ void PlayingState::restart() {
   m_state.dpms_thread->pauseScreensaver(!m_any_learning_track);
 }
 
+// Elsewhere in the song, with its notes from there on
+void PlayingState::seekTo(microseconds_t new_time) {
+  m_state.midi->GoTo(new_time);
+  m_required_notes.clear();
+  m_wait_time = 0;
+  if (m_state.midi_out)
+    m_state.midi_out->Reset();
+  m_keyboard->ResetActiveKeys();
+  m_notes = m_state.midi->Notes();
+  m_notes_history.clear();
+  filterNotesBySection();
+  SetupNoteState();
+  m_should_retry = false;
+  m_should_wait_after_retry = false;
+  m_retry_start = new_time;
+
+  // It would be the same notes again
+  m_streak.Reset();
+  m_streak.NewPass();
+}
+
+// Less than this it catches up, or waits; more, it jumps
+const static microseconds_t TogetherJump = 500000;
+// The others hear of a jump or the end of a pause before it goes on
+const static microseconds_t TogetherDelay = 300000;
+const static microseconds_t TogetherMessageTime = 5000000;
+
+// The host started this song: from its beginning, or where it is by now
+void PlayingState::joinTogether() {
+  m_together = Guest;
+  m_together_run = Ensemble::Run();
+  m_together_paused = m_paused = Ensemble::IsPaused();
+  m_together_message_left = TogetherMessageTime;
+}
+
+// Host: tells the others what was done here. Guest: does what the host did.
+// True when it left the song.
+bool PlayingState::updateTogether() {
+  if (m_together == Solo) {
+    if (!Ensemble::TakeStart(m_state.song_path))
+      return false;
+    restart();
+    joinTogether();
+  }
+
+  // Only the whole song, and nobody waits
+  if (m_state.section.active)
+    clearSection();
+  m_required_notes.clear();
+
+  if (m_together == Host) {
+    if (!Ensemble::Hosting()) {
+      m_together = Solo;
+      return false;
+    }
+    // Somebody else's pause, or their going on. Not under the list of keys,
+    // which pauses it too.
+    bool pause = false;
+    string by;
+    if (Ensemble::TakePause(pause, by) && !m_bindings_shown && pause != m_paused) {
+      m_paused = pause;
+      m_section_done = false;
+      if (m_paused)
+        silenceBackingNotes();
+      m_state.dpms_thread->pauseScreensaver(!m_any_learning_track && !m_paused);
+    }
+
+    const microseconds_t position = m_state.midi->GetSongPositionInMicroseconds();
+    const bool moved = position != m_together_position;
+    if (m_paused) {
+      if (!m_together_paused)
+        Ensemble::Pause(position, by);
+      else if (moved)
+        Ensemble::MovePaused(position);
+    }
+    else if (m_together_paused)
+      goOnTogether(position);
+    else if (moved)
+      Ensemble::Go(position, m_state.song_speed, TogetherDelay);
+    else if (m_state.song_speed != Ensemble::Speed())
+      Ensemble::ChangeSpeed(position, m_state.song_speed);
+    m_together_paused = m_paused;
+    m_together_position = position;
+    return false;
+  }
+
+  if (!Ensemble::Following()) {
+    m_together = Solo;
+    return false;
+  }
+
+  // The host left the song, or opened another. If it's only over there, it
+  // is here too in a moment.
+  if (!Ensemble::IsPlaying(m_state.song_path)) {
+    if (Ensemble::IsOver() && Ensemble::IsShared(m_state.song_path))
+      return false;
+    SaveAttempt();
+    if (m_state.midi_out)
+      m_state.midi_out->Reset();
+    if (m_state.midi_in)
+      m_state.midi_in->Reset();
+    leaveToTracks();
+    return true;
+  }
+
+  if (Ensemble::TakeStart(m_state.song_path) && Ensemble::Run() != m_together_run) {
+    restart();
+    joinTogether();
+  }
+  if (Ensemble::IsPaused() != m_together_paused) {
+    m_together_paused = m_paused = Ensemble::IsPaused();
+    if (m_paused)
+      silenceBackingNotes();
+  }
+  m_state.song_speed = Ensemble::Speed();
+  return false;
+}
+
+// Host: after a pause, a bar is counted, for all to come in together.
+// Before the first note, that's counted anyway.
+void PlayingState::goOnTogether(microseconds_t position) {
+  const static microseconds_t Longest = 4000000;
+  const Midi &midi = *m_state.midi;
+  if (position < midi.GetDeadAirStartOffsetMicroseconds() || m_state.song_speed <= 0) {
+    Ensemble::Go(position, m_state.song_speed, TogetherDelay);
+    return;
+  }
+
+  // As fast as it is there, and played
+  double beat = 0;
+  while (beat < 100000 && midi.TimeOfBeat(beat + 1) <= position)
+    ++beat;
+  const microseconds_t length = max<microseconds_t>(150000, (midi.TimeOfBeat(beat + 1) - midi.TimeOfBeat(beat)) *
+                                                            100 / m_state.song_speed);
+  const int beats = max(2, min(max(2, m_count_beats), static_cast<int>(Longest / length)));
+  Ensemble::GoCounted(position, m_state.song_speed, beats, min(length, Longest / 2));
+}
+
+// How far to go in this update, to be where the clock is
+microseconds_t PlayingState::togetherDelta() {
+  if (m_paused)
+    return 0;
+  const microseconds_t target = Ensemble::Position();
+  const microseconds_t ahead = target - m_state.midi->GetSongPositionInMicroseconds();
+  if (ahead > TogetherJump || ahead < -TogetherJump) {
+    seekTo(target);
+    return 0;
+  }
+  return max<microseconds_t>(0, ahead);
+}
+
+// The host leaves these to this device
+void PlayingState::tellPart() {
+  set<size_t> tracks;
+  for (size_t i = 0; i < m_state.track_properties.size(); ++i)
+    if (isUserPlayableTrack(i) && m_state.midi->Tracks()[i].hasNotes())
+      tracks.insert(i);
+  Ensemble::SetPart(tracks, m_state.track_properties.size(), Ensemble::PartName(*m_state.midi, tracks), true);
+}
+
+// The beat before the first note, from 1, or 0 before and after them
+// Or that before it goes on after a pause.
+int PlayingState::countInBeat() const {
+  if (m_together != Solo)
+    if (const int beat = Ensemble::CountedBeat())
+      return beat;
+  const microseconds_t left = m_state.midi->GetDeadAirStartOffsetMicroseconds() -
+                              m_state.midi->GetSongPositionInMicroseconds();
+  if (m_together == Solo || left <= 0 || left > m_count_beats * m_count_length)
+    return 0;
+  return m_count_beats - static_cast<int>((left - 1) / m_count_length);
+}
+
+// Clicks, as of the metronome in Free Play, on every device
+void PlayingState::countIn() {
+  const int beat = countInBeat();
+  if (beat == m_counted)
+    return;
+  m_counted = beat;
+  if (!beat || m_paused || !m_state.midi_out)
+    return;
+  const int note = beat == 1 ? 76 : 77;
+  m_state.midi_out->Write(MidiEvent::Build(MidiEventSimple(0x99, note, scaledVelocity(100))));
+  m_state.midi_out->Write(MidiEvent::Build(MidiEventSimple(0x89, note, 0)));
+}
+
+// The color of each track's notes, and who plays them
+void PlayingState::drawPlayers(Renderer &renderer) const {
+  if (m_together == Solo || isSheetFull())
+    return;
+  const size_t count = m_state.track_properties.size();
+  // Below Home and Back, while they're shown there
+  int y = notesTop() + (m_cursor_visible ? 48 : 12), rows = 0;
+  for (size_t i = 0; i < count && rows < 6; ++i) {
+    const vector<Ensemble::Player> players = Ensemble::PlayersOf(i, count);
+    if (players.empty())
+      continue;
+    renderer.ForceTexture(0);
+    renderer.SetColor(Renderer::ToColor(0x18, 0x18, 0x18));
+    renderer.DrawQuad(43, y - 1, 20, 20);
+    renderer.SetColor(Track::ColorNoteWhite[m_state.track_properties[i].color]);
+    renderer.DrawQuad(44, y, 18, 18);
+    renderer.SetColor(White);
+    int x = 66;
+    for (const Ensemble::Player &player : players)
+      x += Layout::DrawTag(renderer, x, y, player.name, Layout::PlayerColor(player.color), 160) + 4;
+    y += 24;
+    ++rows;
+  }
+}
+
+void PlayingState::drawCountIn(Renderer &renderer) const {
+  const int beat = countInBeat();
+  if (!beat || m_paused)
+    return;
+  const int size = 72, x = GetStateWidth() / 2, y = notesTop() + 72;
+  renderer.ForceTexture(0);
+  renderer.SetColor(Renderer::ToColor(0, 0, 0, 0xB0));
+  renderer.DrawQuad(x - 60, y - 6, 120, 108);
+  renderer.SetColor(White);
+  TextWriter number(x, y, renderer, true, size);
+  // White on its dark box, in either look
+  number.keep_colors() << STRING(beat);
+}
+
 void PlayingState::leaveToTracks() {
   if (!m_chosen_tracks.empty())
     m_state.track_properties = m_chosen_tracks;
@@ -526,6 +766,23 @@ void PlayingState::Init() {
   Compatible::HideMouseCursor();
 
   ResetSong();
+
+  if (Ensemble::Hosting()) {
+    Ensemble::Share(m_state.song_path);
+    if (m_state.section.active) {
+      clearSection();
+      ResetSong();
+      m_state.section.active = false;
+    }
+    m_together = Host;
+    m_together_message_left = TogetherMessageTime;
+    m_together_position = m_state.midi->GetSongPositionInMicroseconds();
+    Ensemble::Begin(m_together_position, m_state.song_speed);
+  }
+  else if (Ensemble::IsPlaying(m_state.song_path)) {
+    Ensemble::TakeStart(m_state.song_path);
+    joinTogether();
+  }
 
   m_state.dpms_thread->pauseScreensaver(true && !m_any_learning_track);
 }
@@ -931,6 +1188,9 @@ void PlayingState::Interrupt() {
     return;
   m_paused = true;
   m_section_done = false;
+  // Now: there may be no update until it's back
+  if (m_together == Host)
+    updateTogether();
   silenceBackingNotes();
   m_state.dpms_thread->pauseScreensaver(false);
 }
@@ -1034,6 +1294,10 @@ void PlayingState::Finish()
 }
 
 PlayingState::~PlayingState() {
+  if (m_together == Host)
+    Ensemble::End(m_song_over);
+  Ensemble::ClearPart();
+
   if (s_active == this)
     s_active = 0;
 
@@ -1131,6 +1395,12 @@ void PlayingState::Play(microseconds_t delta_microseconds) {
         (ev.Type() == MidiEventType_NoteOn || ev.Type() == MidiEventType_NoteOff) &&
         !isNoteInPlayableRange(ev.NoteNumber()))
       play = true;
+
+    // Playing together, another device plays it, or somebody there does
+    if (m_together != Solo && ev.Type() == MidiEventType_NoteOn && ev.NoteVelocity() > 0 &&
+        (mode == Track::ModePlayedAutomatically || mode == Track::ModePlayedButHidden) &&
+        !Ensemble::IsHeardHere(track_id, m_state.track_properties.size()))
+      play = false;
 
     // Only the section is heard, not what leads to it or follows it
     if (muted && ev.Type() == MidiEventType_NoteOn && ev.NoteVelocity() > 0)
@@ -1977,6 +2247,11 @@ void PlayingState::drawControls(Renderer &renderer) const {
 }
 
 void PlayingState::Update() {
+  if (updateTogether())
+    return;
+  if (m_together != Solo)
+    tellPart();
+
   updateCursor();
 
   updateControls();
@@ -1991,6 +2266,7 @@ void PlayingState::Update() {
   m_fireworks.Advance(frame_time);
   m_praise_left = max<microseconds_t>(0, m_praise_left - frame_time);
   m_no_piano_left = max<microseconds_t>(0, m_no_piano_left - frame_time);
+  m_together_message_left = max<microseconds_t>(0, m_together_message_left - frame_time);
 
   // Calculate how visible the title bar should be
   const static double fade_in_ms = 350.0;
@@ -2021,6 +2297,12 @@ void PlayingState::Update() {
 
   if (m_paused)
     delta_microseconds = 0;
+
+  // By the clock instead, whatever the frames here take
+  if (m_together != Solo && !m_first_update) {
+    delta_microseconds = togetherDelta();
+    m_required_notes.clear();
+  }
 
   // Our delta milliseconds on the first frame after state start is extra
   // long because we just reset the MIDI.  By skipping the "Play" that
@@ -2062,6 +2344,8 @@ void PlayingState::Update() {
   }
 
   m_first_update = false;
+  m_together_position = m_state.midi->GetSongPositionInMicroseconds();
+  countIn();
 
   microseconds_t cur_time = m_state.midi->GetSongPositionInMicroseconds();
 
@@ -2114,7 +2398,8 @@ void PlayingState::Update() {
     }
   }
 
-  updateSection();
+  if (m_together == Solo)
+    updateSection();
   // Read again, trimmed, by another
   if (m_trim_reloaded)
     return;
@@ -2162,23 +2447,7 @@ void PlayingState::Update() {
     if (m_state.section.active)
       new_time = max(sectionStart() - sectionLeadIn(),
                      min(sectionEnd() - 1, new_time));
-    m_state.midi->GoTo(new_time);
-    m_required_notes.clear();
-    m_wait_time = 0;
-    if (m_state.midi_out)
-      m_state.midi_out->Reset();
-    m_keyboard->ResetActiveKeys();
-    m_notes = m_state.midi->Notes();
-    m_notes_history.clear();
-    filterNotesBySection();
-    SetupNoteState();
-    m_should_retry = false;
-    m_should_wait_after_retry = false;
-    m_retry_start = new_time;
-
-    // It would be the same notes again
-    m_streak.Reset();
-    m_streak.NewPass();
+    seekTo(new_time);
   }
   else
   if (IsKeyPressed(KeyBackward) || m_backward.hit) {
@@ -2188,23 +2457,7 @@ void PlayingState::Update() {
     if (m_state.section.active)
       new_time = max(sectionStart() - sectionLeadIn(),
                      min(sectionEnd() - 1, new_time));
-    m_state.midi->GoTo(new_time);
-    m_required_notes.clear();
-    m_wait_time = 0;
-    if (m_state.midi_out)
-      m_state.midi_out->Reset();
-    m_keyboard->ResetActiveKeys();
-    m_notes = m_state.midi->Notes();
-    m_notes_history.clear();
-    filterNotesBySection();
-    SetupNoteState();
-    m_should_retry = false;
-    m_should_wait_after_retry = false;
-    m_retry_start = new_time;
-
-    // It would be the same notes again
-    m_streak.Reset();
-    m_streak.NewPass();
+    seekTo(new_time);
   }
   else
   {
@@ -2220,7 +2473,7 @@ void PlayingState::Update() {
     bool next_bar_reached = checkpoint_time > next_bar_time;
     if (next_bar_exists && next_bar_reached)
     {
-      if (m_should_retry)
+      if (m_should_retry && m_together == Solo)
       {
         TranslatedNoteSet old = m_notes;
         old.insert(m_notes_history.begin(), m_notes_history.end());
@@ -2278,13 +2531,17 @@ void PlayingState::Update() {
   const PianoCommand piano = m_piano_command;
   m_piano_command = PianoNone;
 
-  if (IsKeyPressed(KeyRestart))
+  if (IsKeyPressed(KeyRestart) && m_together != Guest)
     restart();
 
-  if (piano == PianoRestart)
+  if (piano == PianoRestart && m_together != Guest)
     restartWithoutScore();
 
-  if (IsKeyPressed(KeySpace) || m_pause.hit || piano == PianoPause)
+  const bool pause = IsKeyPressed(KeySpace) || m_pause.hit || piano == PianoPause;
+  // For all, by the host. Only paused here (the app was left), it's for this one.
+  if (pause && m_together == Guest && m_paused == Ensemble::IsPaused() && Ensemble::CanPause(m_state.song_path))
+    Ensemble::AskPause(!m_paused);
+  else if (pause)
   {
     m_paused = !m_paused;
     m_section_done = false;
@@ -2333,6 +2590,7 @@ void PlayingState::Update() {
   }
 
   if (m_state.midi->IsSongOver()) {
+    m_song_over = true;
     SaveAttempt();
 
     if (m_state.midi_out)
@@ -2476,6 +2734,16 @@ void PlayingState::Draw(Renderer &renderer) const {
     drawModes(renderer);
   }
 
+  drawCountIn(renderer);
+  drawPlayers(renderer);
+
+  // Above the title and the keys listed while paused
+  if (m_together != Solo && m_paused && Ensemble::IsPaused() && !m_hand_editing && !isSheetFull())
+    drawMessage(renderer, "Paused by " + Ensemble::PausedBy(), notesTop() + 40);
+  else if (m_together != Solo && m_together_message_left > 0 && !isSheetFull())
+    drawMessage(renderer, m_together == Host ? "Playing together: the others follow this device" :
+                          "Playing together with " + Ensemble::HostName(), notesTop() + 40);
+
   if (m_no_piano_left > 0 && !isSheetFull())
     drawMessage(renderer, "No piano connected: playing automatically", bottom - 34);
 
@@ -2593,6 +2861,8 @@ bool PlayingState::isKeyPressed(int note_number)
 
 bool PlayingState::areAllRequiredKeysPressed()
 {
+    if (m_together != Solo)
+      return true;
     return m_required_notes.empty();
 }
 

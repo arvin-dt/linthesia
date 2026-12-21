@@ -7,6 +7,8 @@
 // See COPYING for license information
 
 #include "TrackSelectionState.h"
+#include "Ensemble.h"
+#include "Session.h"
 #include "SongLibState.h"
 
 #include "LearnState.h"
@@ -35,6 +37,7 @@ const static int DevicesY = Layout::ScreenMarginY + 10;
 const static int DevicesRuleY = DevicesY + DeviceStrip::Height + 10;
 const static int ApplyAllY = DevicesRuleY + 10;
 const static int ApplyAllHeight = 46;
+const static int TogetherHeight = 38, AnyoneWidth = 256;
 const static int SheetRowY = ApplyAllY + ApplyAllHeight + 8, SheetRowHeight = 30;
 const static int SheetButtonWidth = 150;
 const static int CombosButtonWidth = 150;
@@ -92,6 +95,11 @@ TrackSelectionState::TrackSelectionState(const SharedState &state) :
 
 // Below the row of sheet music, if there's one
 int TrackSelectionState::TracksRuleY() const {
+  return TogetherY() + (m_together_row ? TogetherHeight + 10 : 0);
+}
+
+// Below that, while in a session
+int TrackSelectionState::TogetherY() const {
   return m_sheet_row ? SheetRowY + SheetRowHeight + 10 : ApplyAllY + ApplyAllHeight + 10;
 }
 
@@ -159,6 +167,10 @@ void TrackSelectionState::Init() {
     m_sheet_button = ButtonState();
   m_sheet_all = SheetTracks::All();
   m_sheet_mode = SheetView::Chosen(*m_state.midi);
+
+  m_together_row = Ensemble::Hosting() || Ensemble::Following();
+  m_anyone_button = Ensemble::Hosting() ? ButtonState(GetStateWidth() - Layout::ScreenMarginX - AnyoneWidth,
+                                                      TogetherY() + 4, AnyoneWidth, 30) : ButtonState();
 
   // Beside Back
   m_combos_button = Layout::BottomLeft(1, GetStateHeight());
@@ -338,10 +350,36 @@ void TrackSelectionState::Update() {
     return;
   }
 
+  // Playing together: the host's song goes to the others, and opens there
+  Ensemble::Share(m_state.song_path);
+  string shared;
+  if (Ensemble::TakeSong(shared)) {
+    StopTrackPreview();
+    if (m_state.midi_out)
+      m_state.midi_out->Reset();
+    m_devices.KeepKeyboard(m_state);
+    KeepTracks();
+    if (SongLibState::OpenSong(m_state, shared)) {
+      ChangeState(new TrackSelectionState(m_state));
+      return;
+    }
+  }
+  Ensemble::SetOpen(m_state.song_path);
+  const set<size_t> own = OwnPart();
+  Ensemble::SetPart(own, m_state.midi->Tracks().size(), Ensemble::PartName(*m_state.midi, own), false);
+
+  // The row comes and goes with the session
+  if (m_together_row != (Ensemble::Hosting() || Ensemble::Following()) ||
+      (m_anyone_button.w > 0) != Ensemble::Hosting())
+    Resize();
+
+  // By the host, or anyone it lets
+  const bool started = Ensemble::TakeStart(m_state.song_path) || Ensemble::TakeCue();
+
   // Open, it takes every click: one outside closes it
   const bool network_was_open = m_network.IsOpen();
   m_network.Update(MouseInfo(Mouse()));
-  if (network_was_open || m_network.IsOpen()) {
+  if (!started && (network_was_open || m_network.IsOpen())) {
     if (IsKeyPressed(KeyEscape))
       m_network.Close();
     m_tooltip = m_network.Tooltip();
@@ -350,6 +388,10 @@ void TrackSelectionState::Update() {
 
   for (int i = 0; i < Track::ModeCount; ++i)
     m_apply_all[i].Update(MouseInfo(Mouse()));
+
+  m_anyone_button.Update(MouseInfo(Mouse()));
+  if (m_anyone_button.hit)
+    Ensemble::SetAnyoneStarts(!Ensemble::AnyoneStarts());
 
   m_continue_button.Update(MouseInfo(Mouse()));
   m_back_button.Update(MouseInfo(Mouse()));
@@ -464,7 +506,12 @@ void TrackSelectionState::Update() {
       DistinctColor(i, false);
   }
 
-  const bool play_requested = IsKeyPressed(KeyEnter) || m_continue_button.hit;
+  bool play_requested = started || IsKeyPressed(KeyEnter) || m_continue_button.hit;
+  // The host starts it, for this one too
+  if (play_requested && !started && Ensemble::CanCue(m_state.song_path)) {
+    Ensemble::Cue();
+    play_requested = false;
+  }
   if (play_requested) {
 
     m_devices.StopPreviews(m_state);
@@ -539,7 +586,13 @@ void TrackSelectionState::Update() {
                             : "The lowest key and the next ones are only notes, for this song.";
 
   if (m_continue_button.hovering)
-    m_tooltip = "Click to begin playing with these settings.";
+    m_tooltip = Ensemble::Hosting() || Ensemble::CanCue(m_state.song_path) ? "Counts in and starts the song on every device." :
+                Ensemble::IsPlaying(m_state.song_path) ? "Join in where the others are." :
+                Ensemble::Following() ? "Play it alone, until the host starts it." :
+                "Click to begin playing with these settings.";
+
+  if (m_anyone_button.hovering)
+    m_tooltip = "Whether those that joined may start and pause the song for all too.";
 
   for (int i = 0; i < Track::ModeCount; ++i) {
     if (m_apply_all[i].hovering)
@@ -797,7 +850,12 @@ void TrackSelectionState::Draw(Renderer &renderer) const {
   Layout::DrawHorizontalRule(renderer, GetStateWidth(), TracksRuleY());
   Layout::DrawHorizontalRule(renderer, GetStateWidth(), GetStateHeight() - Layout::ScreenMarginY);
 
-  Layout::DrawIconButton(renderer, m_continue_button, Layout::IconPlay, "Play Song");
+  DrawTogether(renderer);
+  Layout::DrawIconButton(renderer, m_continue_button, Layout::IconPlay,
+                         Ensemble::Hosting() || Ensemble::CanCue(m_state.song_path) ? "Start for all" :
+                         Ensemble::IsPlaying(m_state.song_path) ? "Join in" :
+                         Ensemble::Following() ? "Practice" : "Play Song",
+                         Ensemble::Hosting() || Ensemble::CanCue(m_state.song_path));
   Layout::DrawIconButton(renderer, m_learn_button, Layout::IconLearn, "Learn");
   Layout::DrawIconButton(renderer, m_back_button, Layout::IconBack, "Back");
   if (m_sheet_shown)
@@ -837,9 +895,103 @@ void TrackSelectionState::Draw(Renderer &renderer) const {
 
   for (size_t i = start; i < end; ++i) {
     m_track_tiles[i].Draw(renderer, m_state.midi, buttons, box);
+    DrawPlayers(renderer, m_track_tiles[i]);
   }
 
   m_network.DrawPanel(renderer);
+}
+
+// What's played by hand here
+set<size_t> TrackSelectionState::OwnPart() const {
+  set<size_t> tracks;
+  // Without a piano they'll be played automatically
+  if (!TrackStore::HasPiano(m_state.midi_in))
+    return tracks;
+  for (const TrackTile &tile : m_track_tiles) {
+    const Track::Mode mode = tile.GetMode();
+    if (mode == Track::ModeYouPlay || mode == Track::ModeYouPlaySilently ||
+        mode == Track::ModeLearning || mode == Track::ModeLearningSilently)
+      tracks.insert(tile.GetTrackId());
+  }
+  return tracks;
+}
+
+string TrackSelectionState::TogetherWho() const {
+  const string host = Ensemble::HostName();
+  if (Ensemble::Hosting())
+    return Ensemble::AnyoneStarts() ? "You're the host. Anyone can start and pause." :
+                                      "You're the host: you start the song for all.";
+  if (!Net::LocalSession().Connected())
+    return "Connecting to " + host + "...";
+  if (!Ensemble::IsShared(m_state.song_path))
+    return "Waiting for " + host + " to open a song.";
+  if (Ensemble::IsPlaying(m_state.song_path))
+    return host + " is playing. Join in at any time.";
+  if (Ensemble::CanCue(m_state.song_path))
+    return "Anyone can start and pause the song for all.";
+  return Ensemble::AnyoneStarts() ? "Waiting for " + host + " to come back to the song." :
+                                    host + " starts the song for all. Choose what you play.";
+}
+
+// Everyone's. Several may play the same: it's shown on the track.
+string TrackSelectionState::TogetherParts() const {
+  string all = "You: " + Ensemble::PartName(*m_state.midi, OwnPart());
+  for (const Ensemble::Player &player : Ensemble::Others())
+    all += "  \u00B7  " + player.name + ": " +
+           (player.away ? "away" : player.part.empty() ? "not ready" : player.part);
+  return all;
+}
+
+// Who plays it: an outline of their color, and their names on its edge
+void TrackSelectionState::DrawPlayers(Renderer &renderer, const TrackTile &tile) const {
+  const vector<Ensemble::Player> players = Ensemble::PlayersOf(tile.GetTrackId(), m_state.midi->Tracks().size());
+  if (players.empty())
+    return;
+  const int x = tile.GetX(), y = tile.GetY(), w = tile.GetW(), h = TrackTileHeight, line = 3;
+  renderer.ForceTexture(0);
+  // Shared by as many as chose it
+  const int count = static_cast<int>(players.size());
+  for (int i = 0; i < count; ++i) {
+    const int from = x + w * i / count, to = x + w * (i + 1) / count;
+    renderer.SetColor(Layout::PlayerColor(players[i].color));
+    renderer.DrawQuad(from, y - line, to - from, line);
+    renderer.DrawQuad(from, y + h, to - from, line);
+    if (i == 0)
+      renderer.DrawQuad(x - line, y - line, line, h + 2*line);
+    if (i == count - 1)
+      renderer.DrawQuad(x + w, y - line, line, h + 2*line);
+  }
+  renderer.SetColor(White);
+
+  int tag_x = x + 12;
+  for (const Ensemble::Player &player : players) {
+    const int room = x + w - 12 - tag_x;
+    if (room < 40)
+      break;
+    tag_x += Layout::DrawTag(renderer, tag_x, y - 11, player.name, Layout::PlayerColor(player.color), min(room, 160)) + 6;
+  }
+}
+
+void TrackSelectionState::DrawTogether(Renderer &renderer) const {
+  if (!m_together_row)
+    return;
+  const int y = TogetherY(), x = Layout::ScreenMarginX + DeviceStrip::LabelWidth;
+  const int right = m_anyone_button.w > 0 ? m_anyone_button.x - 12 : GetStateWidth() - Layout::ScreenMarginX;
+
+  TextWriter label(Layout::ScreenMarginX, y + TogetherHeight / 2 - 11, renderer, false, 15);
+  label << Text("Together", Gray);
+
+  const auto line = [&](const string &text, int line_y, int size, SDL_Color color) {
+    const string fitted = Layout::Fit(text, right - x, size, 10);
+    TextWriter writer(x, line_y, renderer, false, size);
+    writer << Text(fitted, color);
+  };
+  line(TogetherWho(), y, 14, White);
+  line(TogetherParts(), y + 20, 13, Gray);
+
+  if (m_anyone_button.w > 0)
+    Layout::DrawTextButton(renderer, m_anyone_button, Ensemble::AnyoneStarts() ? "Anyone can start and pause: on" : "Anyone can start and pause: off",
+                           Ensemble::AnyoneStarts());
 }
 
 // Three columns of them, below the title

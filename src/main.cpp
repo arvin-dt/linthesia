@@ -38,6 +38,7 @@
 #include "Progress.h"
 #include "Network.h"
 #include "Session.h"
+#include "Ensemble.h"
 #ifdef __ANDROID__
 #include "AndroidFiles.h"
 #endif
@@ -956,6 +957,7 @@ int main(int argc, char *argv[]) {
         else
           cout << "Session: " << session.Members().size() << " joined this one" << endl;
       }
+      Ensemble::Update();
       // Asleep, it would leave the others
       dpms_thread->keepAwake(session.Active());
 

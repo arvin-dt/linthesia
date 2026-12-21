@@ -323,6 +323,27 @@ private:
 
   bool m_first_update;
 
+  // Playing together, see Ensemble: the song goes by the host's clock
+  enum Together { Solo, Host, Guest };
+  bool updateTogether();
+  void joinTogether();
+  microseconds_t togetherDelta();
+  void tellPart();
+  int countInBeat() const;
+  void countIn();
+  void goOnTogether(microseconds_t position);
+  void drawCountIn(Renderer &renderer) const;
+  void drawPlayers(Renderer &renderer) const;
+  void seekTo(microseconds_t new_time);
+  Together m_together = Solo;
+  int m_together_run = 0;
+  bool m_together_paused = false;
+  bool m_song_over = false;
+  int m_count_beats = 0, m_counted = 0;     // Before the first note
+  microseconds_t m_count_length = 0;
+  microseconds_t m_together_position = 0;   // Host: where the clock left it
+  microseconds_t m_together_message_left = 0;
+
   SharedState m_state;
   FullscreenButton m_fullscreen;
   HomeButton m_home_button = HomeButton(Layout::ScreenMarginX, 8, 40, 34);

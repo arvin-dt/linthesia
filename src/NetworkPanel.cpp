@@ -189,7 +189,11 @@ void NetworkPanel::Update(const MouseInfo &mouse) {
 
 void NetworkPanel::Draw(Renderer &renderer) const {
   renderer.ForceTexture(0);
-  Layout::DrawIconButton(renderer, m_button, Layout::IconNetwork, "", m_open);
+  // Lit while it's together with others
+  if (Net::LocalSession().Active())
+    Layout::DrawLitButton(renderer, m_button, Layout::IconNetwork);
+  else
+    Layout::DrawIconButton(renderer, m_button, Layout::IconNetwork, "", m_open);
 }
 
 void NetworkPanel::DrawPanel(Renderer &renderer) const {

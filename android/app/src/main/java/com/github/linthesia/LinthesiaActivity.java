@@ -26,6 +26,7 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.ParcelUuid;
+import android.provider.Settings;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -66,6 +67,13 @@ public class LinthesiaActivity extends SDLActivity {
     // Held while the game looks for others on the network (Network.cpp):
     // without it, many devices drop broadcasts from the Wi-Fi
     private static WifiManager.MulticastLock netLock;
+
+    // What its owner named the device, for the others to see (Network.cpp)
+    public static String deviceName() {
+        String name = Settings.Global.getString(SDL.getContext().getContentResolver(), "device_name");
+        // Fire OS has only the model there, whatever it's named
+        return name == null || name.equals(Build.MODEL) ? "" : name;
+    }
 
     public static void netLock(boolean on) {
         if (on && netLock == null) {

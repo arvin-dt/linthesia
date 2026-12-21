@@ -8,6 +8,7 @@
 #define __SESSION_H
 
 #include <cstdint>
+#include <deque>
 #include <map>
 #include <string>
 #include <vector>
@@ -80,7 +81,24 @@ namespace Net {
 
     // Joined: whether the clock is known yet, and how far off it may be
     bool Synced() const;
+    // Known at least once: still good enough while connecting again
+    bool ClockKnown() const { return !joined || clock_known; }
     int64_t Uncertainty() const;
+
+    // What the devices tell each other, beyond being there: see Ensemble.
+    // From the host to all that joined, or to one of them, or to the host.
+    typedef std::map<std::string, std::string> Fields;
+    void TellAll(const std::string &verb, const Fields &fields);
+    void TellMember(const std::string &id, const std::string &verb, const Fields &fields);
+    void TellHost(const std::string &verb, const Fields &fields);
+
+    // What came, in order. "joined" is told by the session itself, each
+    // time one joins or comes back.
+    struct Message {
+      std::string from, verb;
+      Fields fields;
+    };
+    bool Take(Message &message);
 
     // How long a dropped one is waited for
     static const int64_t Patience;
@@ -122,6 +140,9 @@ namespace Net {
     int pings = 0;
     std::vector<Sample> samples;
     int64_t offset = 0;     // host's time minus ours
+    bool clock_known = false;
+
+    std::deque<Message> inbox;
   };
 
   // The game's own, beside Local(): listens while the network is on

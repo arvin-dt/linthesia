@@ -308,6 +308,43 @@ namespace Layout {
       writer << Text(text, Renderer::ToColor(0x78, 0x78, 0x78));
   }
 
+  void DrawLitButton(Renderer &renderer, const ButtonState &b, Icon icon) {
+    const bool light = Appearance::IsLight();
+    const SDL_Color fill = light ? Renderer::ToColor(0x15, 0x80, 0x3D) : Renderer::ToColor(0x4A, 0xDE, 0x80);
+    const SDL_Color hovered = light ? Renderer::ToColor(0x1C, 0x9A, 0x4B) : Renderer::ToColor(0x86, 0xEF, 0xAC);
+    const SDL_Color ink = light ? Renderer::ToColor(0xFF, 0xFF, 0xFF) : Renderer::ToColor(0x10, 0x20, 0x16);
+    renderer.ForceTexture(0);
+    renderer.SetColor(Appearance::Map(Renderer::ToColor(0xF0, 0xF0, 0xF0)));
+    renderer.DrawQuad(b.x, b.y, b.w, b.h);
+    renderer.SetColor(b.hovering ? hovered : fill);
+    renderer.DrawQuad(b.x + 2, b.y + 2, b.w - 4, b.h - 4);
+    DrawIcon(renderer, icon, b.x + b.w / 2.0f, b.y + b.h / 2.0f, ink, fill);
+  }
+
+  SDL_Color PlayerColor(int color) {
+    const static SDL_Color Colors[] = {
+      { 0xFF, 0x9A, 0x3C, 0xFF }, { 0x4F, 0xD8, 0xFF, 0xFF }, { 0xFF, 0x7A, 0xC8, 0xFF },
+      { 0xFF, 0xE1, 0x4D, 0xFF }, { 0xB8, 0xF5, 0x5A, 0xFF }, { 0xC3, 0xA2, 0xFF, 0xFF },
+    };
+    return Colors[max(0, color) % (sizeof(Colors) / sizeof(Colors[0]))];
+  }
+
+  int DrawTag(Renderer &renderer, int x, int y, const string &text, SDL_Color color, int widest) {
+    int size = 13;
+    const string fitted = Fit(text, widest - 14, size, 10);
+    const int width = TextWriter::Width(fitted, size) + 14;
+    renderer.ForceTexture(0);
+    renderer.SetColor(Renderer::ToColor(0x18, 0x18, 0x18));
+    renderer.DrawQuad(x - 1, y - 1, width + 2, 20);
+    renderer.SetColor(color);
+    renderer.DrawQuad(x, y, width, 18);
+    renderer.SetColor(White);
+    // Dark in either look: the color under it is the same
+    TextWriter writer(x + 7, y + 1 + (13 - size) / 2, renderer, false, size);
+    writer.keep_colors() << Text(fitted, Renderer::ToColor(0x18, 0x18, 0x18));
+    return width;
+  }
+
   void DrawArrowButton(Renderer &renderer, const ButtonState &b, bool right) {
     DrawButtonBox(renderer, b);
 

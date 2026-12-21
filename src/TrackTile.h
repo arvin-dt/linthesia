@@ -50,12 +50,16 @@ public:
   void Update(const MouseInfo &translated_mouse);
   void Draw(Renderer &renderer, const Midi *midi, Tga *buttons, Tga *box) const;
 
-  int GetX() {
+  int GetX() const {
     return m_x;
   }
 
-  int GetY() {
+  int GetY() const {
     return m_y;
+  }
+
+  int GetW() const {
+    return m_w;
   }
 
   void SetMode(Track::Mode mode) {

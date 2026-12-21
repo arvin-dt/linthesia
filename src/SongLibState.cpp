@@ -22,6 +22,7 @@
 #include "VolumeSlider.h"
 #include "LibrarySearch.h"
 #include "ProfilePanel.h"
+#include "Ensemble.h"
 #include "Playlists.h"
 
 #include <algorithm>
@@ -736,6 +737,14 @@ void SongLibState::Update() {
 
     if (UpdatePanels())
         return;
+
+    // The host of the session opened a song: here too
+    string shared;
+    if (Ensemble::TakeSong(shared)) {
+        StopSample();
+        OpenSongScreen(shared);
+        return;
+    }
 
     m_sample.Update(m_state, static_cast<microseconds_t>(GetDeltaMicroseconds()));
     LoadNextDuration();

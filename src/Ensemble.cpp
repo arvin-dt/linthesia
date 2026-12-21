@@ -1,0 +1,594 @@
+// -*- mode: c++; coding: utf-8 -*-
+
+// Linthesia
+
+// See COPYING for license information
+
+#include "Ensemble.h"
+#include "Session.h"
+#include "UserSettings.h"
+#include "Progress.h"
+#include "libmidi/Midi.h"
+
+#include <algorithm>
+#include <cstring>
+#include <iostream>
+#include <map>
+#include <sstream>
+
+#include <glib.h>
+
+using namespace std;
+
+namespace Ensemble {
+
+  // For the others to have opened the song, when it starts
+  static const int64_t StartDelay = 2 * G_USEC_PER_SEC;
+
+  typedef Net::Session::Fields Fields;
+
+  struct Clock {
+    bool playing = false, paused = false, over = false;
+    int64_t at = 0;      // The host's time when it's at base, and goes on
+    int64_t base = 0;
+    int speed = 100;
+    int run = 0;
+    string by, by_name;  // Who paused it
+    int beats = 0;       // Counted before it goes on, up to at
+    int64_t beat = 0;
+  };
+
+  // The screen of the song says so each update, or it isn't open
+  static const int64_t OpenFor = G_USEC_PER_SEC;
+
+  static Clock s_clock;
+
+  // The song shared: here, and as it's sent
+  static string s_path, s_name, s_data, s_checksum;
+
+  static bool s_song_pending = false;
+  static int s_started = 0;        // The run that was taken
+
+  static Player s_own;               // What's played here
+  static map<string, Player> s_parts;  // Host: by member
+  static vector<Player> s_players;   // Guest: as the host told, itself first
+  static string s_part_told;         // Guest
+  static Fields s_players_told;      // Host
+  static bool s_anyone = false, s_open = false;  // Guest: as the host told
+  static int64_t s_opened = 0;       // Host
+  static bool s_cued = false;
+  static bool s_pause_asked = false, s_pause = false;  // Host
+  static string s_pause_by;
+  static map<string, int> s_colors;  // Host: by member, itself 0
+
+  static Net::Session &Session() { return Net::LocalSession(); }
+
+  void Reset() {
+    s_clock = Clock();
+    s_path = s_name = s_data = s_checksum = s_part_told = "";
+    s_song_pending = false;
+    s_started = 0;
+    s_parts.clear();
+    s_players.clear();
+    s_players_told.clear();
+    s_colors.clear();
+    s_own.color = 0;
+    s_anyone = s_open = s_cued = s_pause_asked = false;
+    s_opened = 0;
+  }
+
+  bool Hosting() { return Session().GetRole() == Net::Session::Hosting; }
+  bool Following() { return Session().GetRole() == Net::Session::Joined; }
+  string HostName() { return Session().HostName(); }
+
+  static int64_t Number(const Fields &fields, const char *key) {
+    const auto i = fields.find(key);
+    return i == fields.end() ? 0 : g_ascii_strtoll(i->second.c_str(), nullptr, 10);
+  }
+
+  static string Value(const Fields &fields, const char *key) {
+    const auto i = fields.find(key);
+    return i == fields.end() ? "" : i->second;
+  }
+
+  static string Checksum(const string &data) {
+    gchar *sum = g_compute_checksum_for_data(G_CHECKSUM_SHA256,
+                                             reinterpret_cast<const guchar *>(data.data()), data.size());
+    const string result = sum;
+    g_free(sum);
+    return result;
+  }
+
+  static Fields SongFields() {
+    gchar *text = g_base64_encode(reinterpret_cast<const guchar *>(s_data.data()), s_data.size());
+    const Fields fields = { { "name", s_name }, { "midi", text } };
+    g_free(text);
+    return fields;
+  }
+
+  static Fields ClockFields() {
+    return { { "playing", s_clock.playing ? "1" : "0" }, { "paused", s_clock.paused ? "1" : "0" },
+             { "over", s_clock.over ? "1" : "0" }, { "at", to_string(s_clock.at) },
+             { "base", to_string(s_clock.base) }, { "speed", to_string(s_clock.speed) },
+             { "run", to_string(s_clock.run) }, { "by", s_clock.by }, { "byname", s_clock.by_name },
+             { "beats", to_string(s_clock.beats) }, { "beat", to_string(s_clock.beat) } };
+  }
+
+  static string MyId() {
+    const string &id = Net::Local().Id();
+    return id.empty() ? Net::DeviceId() : id;
+  }
+
+  // Who plays here: the profile, unless it was never given a name
+  static string OwnName() {
+    static string name;
+    static int64_t read = 0;
+    const int64_t now = g_get_monotonic_time();
+    if (!read || now - read > G_USEC_PER_SEC) {
+      read = now;
+      name = Progress::Current().name;
+      if (name == "Player 1")
+        name = "";
+    }
+    if (!name.empty())
+      return name;
+    return Net::Local().Name().empty() ? Net::DeviceName() : Net::Local().Name();
+  }
+
+  static string List(const set<size_t> &tracks) {
+    string list;
+    for (const size_t track : tracks)
+      list += (list.empty() ? "" : " ") + to_string(track);
+    return list;
+  }
+
+  static set<size_t> Tracks(const string &list) {
+    set<size_t> tracks;
+    istringstream in(list);
+    for (size_t track; in >> track;)
+      tracks.insert(track);
+    return tracks;
+  }
+
+  static bool IsOpen() { return s_opened && g_get_monotonic_time() - s_opened < OpenFor; }
+
+  // Host: who plays what, and whether they may start it, when it changed
+  static void TellPlayers() {
+    Fields fields = { { "anyone", AnyoneStarts() ? "1" : "0" }, { "open", IsOpen() ? "1" : "0" } };
+    vector<Player> players = Others();
+    s_own.id = MyId();
+    s_own.name = OwnName();
+    players.insert(players.begin(), s_own);
+    fields["players"] = to_string(players.size());
+    for (size_t i = 0; i < players.size(); ++i) {
+      const string n = to_string(i);
+      fields["id" + n] = players[i].id;
+      fields["name" + n] = players[i].name;
+      fields["part" + n] = players[i].part;
+      fields["tracks" + n] = List(players[i].tracks);
+      fields["of" + n] = to_string(players[i].track_count);
+      fields["color" + n] = to_string(players[i].color);
+      fields["away" + n] = players[i].away ? "1" : "0";
+    }
+    if (fields == s_players_told)
+      return;
+    s_players_told = fields;
+    Session().TellAll("players", fields);
+  }
+
+  static void ReadPlayers(const Fields &fields) {
+    s_anyone = Number(fields, "anyone") != 0;
+    s_open = Number(fields, "open") != 0;
+    s_players.clear();
+    const int64_t count = min<int64_t>(64, Number(fields, "players"));
+    for (int64_t i = 0; i < count; ++i) {
+      const string n = to_string(i);
+      Player player;
+      player.id = Value(fields, ("id" + n).c_str());
+      player.name = Value(fields, ("name" + n).c_str());
+      player.part = Value(fields, ("part" + n).c_str());
+      player.tracks = Tracks(Value(fields, ("tracks" + n).c_str()));
+      player.track_count = static_cast<size_t>(Number(fields, ("of" + n).c_str()));
+      player.away = Number(fields, ("away" + n).c_str()) != 0;
+      player.color = static_cast<int>(max<int64_t>(0, Number(fields, ("color" + n).c_str())) % ColorCount);
+      if (player.id != MyId())
+        s_players.push_back(player);
+      else
+        s_own.color = player.color;
+    }
+  }
+
+  vector<Player> Others() {
+    if (!Hosting())
+      return Following() ? s_players : vector<Player>();
+    vector<Player> others;
+    for (const Net::Session::Member &member : Session().Members()) {
+      Player player;
+      const auto part = s_parts.find(member.id);
+      if (part != s_parts.end())
+        player = part->second;
+      player.id = member.id;
+      // With the device, if others have the same
+      const auto named = [&](const string &id) {
+        const auto i = s_parts.find(id);
+        return i == s_parts.end() ? string() : i->second.name;
+      };
+      const string own = named(member.id);
+      bool same = own == OwnName();
+      for (const Net::Session::Member &other : Session().Members())
+        same = same || (other.id != member.id && named(other.id) == own);
+      player.name = own.empty() ? member.name : same && own != member.name ? own + " (" + member.name + ")" : own;
+      player.away = member.away;
+      // The first that's free, and then it stays
+      if (!s_colors.count(member.id)) {
+        int color = 1;
+        while (color < ColorCount && any_of(s_colors.begin(), s_colors.end(),
+                                            [&](const pair<const string, int> &c) { return c.second == color; }))
+          ++color;
+        s_colors[member.id] = color % ColorCount;
+      }
+      player.color = s_colors[member.id];
+      others.push_back(player);
+    }
+    // Those of who left are free again
+    for (auto i = s_colors.begin(); i != s_colors.end();)
+      i = any_of(others.begin(), others.end(), [&](const Player &p) { return p.id == i->first; }) ? next(i) : s_colors.erase(i);
+    return others;
+  }
+
+  vector<Player> PlayersOf(size_t track, size_t track_count) {
+    vector<Player> players;
+    if (!Hosting() && !Following())
+      return players;
+    if (s_own.tracks.count(track) && s_own.track_count == track_count) {
+      players.push_back(s_own);
+      players.back().name = "You";
+    }
+    for (const Player &player : Others())
+      if (!player.away && player.track_count == track_count && player.tracks.count(track))
+        players.push_back(player);
+    return players;
+  }
+
+  string PartName(const Midi &midi, const set<size_t> &tracks) {
+    if (tracks.empty())
+      return "listens";
+    size_t left = 0, right = 0;
+    for (const size_t track : tracks) {
+      left += midi.Tracks()[track].Hand() == HandLeft;
+      right += midi.Tracks()[track].Hand() == HandRight;
+    }
+    if (left == tracks.size())
+      return "left hand";
+    if (right == tracks.size())
+      return "right hand";
+    if (left && right && left + right == tracks.size())
+      return "both hands";
+    return tracks.size() == 1 ? "one track" : to_string(tracks.size()) + " tracks";
+  }
+
+  bool AnyoneStarts() {
+    return Following() ? s_anyone : UserSetting::Get(ANYONE_STARTS_KEY, "off") == "on";
+  }
+
+  void SetAnyoneStarts(bool anyone) { UserSetting::Set(ANYONE_STARTS_KEY, anyone ? "on" : "off"); }
+
+  void SetOpen(const string &path) {
+    if (Hosting() && IsShared(path))
+      s_opened = g_get_monotonic_time();
+  }
+
+  bool CanCue(const string &path) {
+    return Following() && Session().Connected() && s_anyone && s_open && !s_song_pending &&
+           IsShared(path) && !s_clock.playing;
+  }
+
+  void Cue() { Session().TellHost("cue", {}); }
+
+  bool TakeCue() {
+    const bool cued = s_cued;
+    s_cued = false;
+    return cued;
+  }
+
+  bool CanPause(const string &path) {
+    return Session().Connected() && s_anyone && IsPlaying(path);
+  }
+
+  void AskPause(bool pause) { Session().TellHost("pause", { { "paused", pause ? "1" : "0" } }); }
+
+  bool TakePause(bool &pause, string &by) {
+    if (!s_pause_asked)
+      return false;
+    s_pause_asked = false;
+    pause = s_pause;
+    by = s_pause_by;
+    return true;
+  }
+
+  static void TellClock() {
+    if (Hosting())
+      Session().TellAll("clock", ClockFields());
+  }
+
+  void Share(const string &path, bool again) {
+    if (!Hosting() || path.empty() || (path == s_path && !again))
+      return;
+    gchar *contents = nullptr;
+    gsize length = 0;
+    if (!g_file_get_contents(path.c_str(), &contents, &length, nullptr))
+      return;
+    s_path = path;
+    gchar *name = g_path_get_basename(path.c_str());
+    s_name = name;
+    g_free(name);
+    s_data.assign(contents, length);
+    g_free(contents);
+
+    const string checksum = Checksum(s_name + "\n" + s_data);
+    if (checksum == s_checksum)
+      return;
+    s_checksum = checksum;
+    Session().TellAll("song", SongFields());
+  }
+
+  void Go(int64_t position, int speed, int64_t delay) {
+    s_clock.playing = true;
+    s_clock.paused = s_clock.over = false;
+    s_clock.at = Session().HostNow() + delay;
+    s_clock.base = position;
+    s_clock.speed = speed;
+    s_clock.beats = 0;
+    TellClock();
+  }
+
+  void GoCounted(int64_t position, int speed, int beats, int64_t beat_length) {
+    // A little before the first of them, for the others to hear of it
+    const int64_t Before = G_USEC_PER_SEC * 3 / 10;
+    s_clock.playing = true;
+    s_clock.paused = s_clock.over = false;
+    s_clock.at = Session().HostNow() + Before + beats * beat_length;
+    s_clock.base = position;
+    s_clock.speed = speed;
+    s_clock.beats = beats;
+    s_clock.beat = beat_length;
+    TellClock();
+  }
+
+  void ChangeSpeed(int64_t position, int speed) {
+    if (Session().HostNow() < s_clock.at) {
+      s_clock.speed = speed;
+      TellClock();
+    } else
+      Go(position, speed, 0);
+  }
+
+  void Pause(int64_t position, const string &by) {
+    s_clock.paused = true;
+    s_clock.base = position;
+    s_clock.beats = 0;
+    s_clock.by = by.empty() ? MyId() : by;
+    s_clock.by_name = OwnName();
+    for (const Player &player : Others())
+      if (player.id == by)
+        s_clock.by_name = player.name;
+    TellClock();
+  }
+
+  void MovePaused(int64_t position) {
+    s_clock.base = position;
+    TellClock();
+  }
+
+  string PausedBy() {
+    if (s_clock.by == MyId())
+      return "you";
+    return s_clock.by_name.empty() ? HostName() : s_clock.by_name;
+  }
+
+  int CountedBeat() {
+    if (!s_clock.playing || s_clock.paused || s_clock.beats <= 0 || s_clock.beat <= 0)
+      return 0;
+    const int64_t left = s_clock.at - Session().HostNow();
+    if (left <= 0 || left > s_clock.beats * s_clock.beat)
+      return 0;
+    return s_clock.beats - static_cast<int>((left - 1) / s_clock.beat);
+  }
+
+  void Begin(int64_t position, int speed) {
+    // Not from 1: a host that was started again would count the same
+    if (s_clock.run == 0)
+      s_clock.run = g_random_int_range(1, 1000000000);
+    ++s_clock.run;
+    Go(position, speed, StartDelay);
+  }
+
+  void End(bool over) {
+    if (!s_clock.playing)
+      return;
+    s_pause_asked = false;
+    s_clock.playing = false;
+    s_clock.over = over;
+    TellClock();
+  }
+
+  // A name for the file, from another device: never a path, nor hidden
+  static string SafeName(const string &sent) {
+    string name;
+    for (const char c : sent)
+      name += (static_cast<unsigned char>(c) < 32 || strchr("/\\:*?\"<>|", c)) ? '_' : c;
+    while (!name.empty() && name[0] == '.')
+      name.erase(0, 1);
+    if (name.size() > 120 || !g_utf8_validate(name.c_str(), -1, nullptr))
+      name = "";
+    if (name.size() < 5)
+      name = "Shared.mid";
+    const string end = name.substr(name.size() - 4);
+    return g_ascii_strcasecmp(end.c_str(), ".mid") == 0 ? name : name + ".mid";
+  }
+
+  // The host's song, into the cache: only what can be read as one
+  static void Receive(const Fields &fields) {
+    const string text = Value(fields, "midi");
+    gsize length = 0;
+    guchar *bytes = g_base64_decode(text.c_str(), &length);
+    const string data(reinterpret_cast<const char *>(bytes), length);
+    g_free(bytes);
+
+    const string name = SafeName(Value(fields, "name"));
+    const string checksum = Checksum(name + "\n" + data);
+    // Sent again when the connection comes back
+    if (checksum == s_checksum)
+      return;
+
+    try {
+      istringstream in(data);
+      Midi::ReadFromStream(in);
+    }
+    catch (const exception &) {
+      cout << "WARNING :: the song from " << HostName() << " can't be read" << endl;
+      return;
+    }
+
+    const string folder = string(g_get_user_cache_dir()) + "/linthesia/shared";
+    const string path = folder + "/" + name;
+    g_mkdir_with_parents(folder.c_str(), 0700);
+    if (!g_file_set_contents(path.c_str(), data.data(), data.size(), nullptr)) {
+      cout << "WARNING :: can't write " << path << endl;
+      return;
+    }
+    s_path = path;
+    s_name = name;
+    s_checksum = checksum;
+    s_song_pending = true;
+  }
+
+  void Update() {
+    static Net::Session::Role s_role = Net::Session::Alone;
+    static string s_host;
+    const Net::Session::Role role = Session().GetRole();
+    if (role != s_role || Session().HostId() != s_host) {
+      s_role = role;
+      s_host = Session().HostId();
+      Reset();
+    }
+
+    Net::Session::Message message;
+    while (Session().Take(message)) {
+      const Fields &fields = message.fields;
+      if (role == Net::Session::Hosting) {
+        if (message.verb == "joined") {
+          s_parts.erase(message.from);
+          s_players_told.clear();
+          if (!s_checksum.empty())
+            Session().TellMember(message.from, "song", SongFields());
+          if (s_clock.playing)
+            Session().TellMember(message.from, "clock", ClockFields());
+        } else if (message.verb == "part") {
+          Player part;
+          part.track_count = static_cast<size_t>(Number(fields, "count"));
+          part.tracks = Tracks(Value(fields, "tracks"));
+          part.part = Value(fields, "name");
+          part.name = Value(fields, "player");
+          part.playing = Number(fields, "playing") != 0;
+          s_parts[message.from] = part;
+        } else if (message.verb == "cue")
+          // It may have been too late: not kept for the next song
+          s_cued = AnyoneStarts() && IsOpen() && !s_clock.playing;
+        else if (message.verb == "pause" && AnyoneStarts() && s_clock.playing) {
+          s_pause_asked = true;
+          s_pause = Number(fields, "paused") != 0;
+          s_pause_by = message.from;
+        }
+      } else if (role == Net::Session::Joined) {
+        if (message.verb == "song")
+          Receive(fields);
+        else if (message.verb == "players")
+          ReadPlayers(fields);
+        else if (message.verb == "clock") {
+          s_clock.playing = Number(fields, "playing") != 0;
+          s_clock.paused = Number(fields, "paused") != 0;
+          s_clock.over = Number(fields, "over") != 0;
+          s_clock.at = Number(fields, "at");
+          s_clock.base = Number(fields, "base");
+          s_clock.speed = static_cast<int>(max<int64_t>(0, min<int64_t>(400, Number(fields, "speed"))));
+          s_clock.run = static_cast<int>(Number(fields, "run"));
+          s_clock.by = Value(fields, "by");
+          s_clock.by_name = Value(fields, "byname");
+          s_clock.beats = static_cast<int>(max<int64_t>(0, min<int64_t>(16, Number(fields, "beats"))));
+          s_clock.beat = max<int64_t>(0, min<int64_t>(10 * G_USEC_PER_SEC, Number(fields, "beat")));
+        }
+      }
+    }
+    if (role == Net::Session::Hosting)
+      TellPlayers();
+
+    // Back in, the host has forgotten it
+    if (role == Net::Session::Joined && !Session().Connected())
+      s_part_told = "";
+  }
+
+  bool TakeSong(string &path) {
+    if (!s_song_pending)
+      return false;
+    s_song_pending = false;
+    path = s_path;
+    return true;
+  }
+
+  bool IsShared(const string &path) { return !s_path.empty() && path == s_path; }
+
+  bool IsPlaying(const string &path) {
+    // Without the clock, it wouldn't know where to start
+    return Following() && s_clock.playing && !s_song_pending && IsShared(path) && Session().ClockKnown();
+  }
+
+  bool TakeStart(const string &path) {
+    if (!IsPlaying(path) || s_started == s_clock.run)
+      return false;
+    s_started = s_clock.run;
+    return true;
+  }
+
+  bool IsOver() { return s_clock.over; }
+  bool IsPaused() { return s_clock.paused; }
+  int Speed() { return s_clock.speed; }
+  int Run() { return s_clock.run; }
+
+  int64_t Position() {
+    if (s_clock.paused)
+      return s_clock.base;
+    return s_clock.base + max<int64_t>(0, Session().HostNow() - s_clock.at) * s_clock.speed / 100;
+  }
+
+  void SetPart(const set<size_t> &tracks, size_t track_count, const string &name, bool playing) {
+    s_own.tracks = tracks;
+    s_own.track_count = track_count;
+    s_own.part = name;
+    s_own.playing = playing;
+    if (!Following() || !Session().Connected())
+      return;
+    const Fields fields = { { "tracks", List(tracks) }, { "count", to_string(track_count) },
+                            { "name", name }, { "player", OwnName() }, { "playing", playing ? "1" : "0" } };
+    const string told = Net::Line("part", fields);
+    if (told == s_part_told)
+      return;
+    s_part_told = told;
+    Session().TellHost("part", fields);
+  }
+
+  void ClearPart() { SetPart({}, 0, "", false); }
+
+  bool IsHeardHere(size_t track, size_t track_count) {
+    if (Following())
+      return false;
+    for (const Net::Session::Member &member : Session().Members()) {
+      const auto part = s_parts.find(member.id);
+      // Split into hands there but not here, its tracks are others
+      if (!member.away && part != s_parts.end() && part->second.playing && part->second.track_count == track_count &&
+          part->second.tracks.count(track))
+        return false;
+    }
+    return true;
+  }
+}

@@ -33,8 +33,11 @@ namespace Net {
 
   static const int64_t RetryEvery = 2 * G_USEC_PER_SEC;
 
-  // More than any line should be: someone sending junk
-  static const size_t MaxLine = 64 * 1024;
+  // More than any line should be: someone sending junk. The longest is a song.
+  static const size_t MaxLine = 8 * 1024 * 1024;
+
+  // Messages nobody took: the oldest go
+  static const size_t MaxInbox = 256;
 
   Session &LocalSession() {
     static Session session;
@@ -198,6 +201,8 @@ namespace Net {
     samples.clear();
     pings = 0;
     offset = 0;
+    clock_known = false;
+    inbox.clear();
 
     for (Link &member : members) {
       Send(member, Line("bye", {}));
@@ -311,8 +316,11 @@ namespace Net {
       return true;
 
     if (verb == "hello") {
+      const bool first = link.id.empty();
       link.id = Field(fields, "id");
       link.name = Field(fields, "name");
+      if (first && !link.id.empty() && &link != &host)
+        inbox.push_back({ link.id, "joined", {} });
       return !link.id.empty();
     }
     if (verb == "bye") {
@@ -339,6 +347,7 @@ namespace Net {
       const Sample &best = *min_element(samples.begin(), samples.end(),
                                         [](const Sample &a, const Sample &b) { return a.round_trip < b.round_trip; });
       offset = best.offset;
+      clock_known = true;
       return true;
     }
 
@@ -348,8 +357,42 @@ namespace Net {
       return false;
     }
 
-    // Unknown: from a later version
+    // For whoever knows the verb. Not before it said who it is.
+    if (!link.id.empty()) {
+      inbox.push_back({ link.id, verb, fields });
+      if (inbox.size() > MaxInbox)
+        inbox.pop_front();
+    }
     return true;
+  }
+
+  bool Session::Take(Message &message) {
+    if (inbox.empty())
+      return false;
+    message = inbox.front();
+    inbox.pop_front();
+    return true;
+  }
+
+  void Session::TellAll(const string &verb, const Fields &fields) {
+    for (Link &member : members)
+      if (!member.id.empty())
+        TellMember(member.id, verb, fields);
+  }
+
+  void Session::TellMember(const string &id, const string &verb, const Fields &fields) {
+    for (Link &member : members)
+      if (member.id == id && member.socket) {
+        Send(member, Line(verb, fields));
+        Flush(member);
+      }
+  }
+
+  void Session::TellHost(const string &verb, const Fields &fields) {
+    if (!Connected())
+      return;
+    Send(host, Line(verb, fields));
+    Flush(host);
   }
 
   void Session::Accept() {

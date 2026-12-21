@@ -1,0 +1,138 @@
+// -*- mode: c++; coding: utf-8 -*-
+
+// Linthesia
+
+// See COPYING for license information
+
+#ifndef __ENSEMBLE_H
+#define __ENSEMBLE_H
+
+#include <cstdint>
+#include <set>
+#include <string>
+#include <vector>
+
+class Midi;
+
+// A song played together by the devices of a session (Net::Session). The
+// host opens a song, which goes to the others and opens there: each picks
+// the tracks it plays. When the host plays it, all of them do, each going
+// by the host's clock. It leads: its pauses, speed and jumps are theirs.
+//
+// Nothing waits for keys, as in Learning, or goes back to try again: the
+// others would be left behind. Each part is heard once: the host's device
+// plays the automatic tracks, but for those someone else plays.
+namespace Ensemble {
+
+  // From main(), after the session's own
+  void Update();
+
+  // Others joined this one
+  bool Hosting();
+
+  // Joined another
+  bool Following();
+  std::string HostName();
+
+  // Host: the song that's open now, sent to the others. Only when it's
+  // another than before, or again (it may have changed).
+  void Share(const std::string &path, bool again = false);
+
+  // Host: it goes on from that position, after a while for all to be told
+  void Go(int64_t position, int speed, int64_t delay);
+
+  // Host: the same after a pause, counted in: so many beats, this long each
+  void GoCounted(int64_t position, int speed, int beats, int64_t beat_length);
+
+  // Host: at another speed, from where it is or, if it's still waiting to
+  // go on, then
+  void ChangeSpeed(int64_t position, int speed);
+
+  // Host: paused, by itself or, with their id, by somebody who asked
+  void Pause(int64_t position, const std::string &by = "");
+  void MovePaused(int64_t position);
+
+  // Host: a new time through the song. The others start with it.
+  void Begin(int64_t position, int speed);
+
+  // Host: left it, or the song is over: then the others play to its end too
+  void End(bool over);
+
+  // Guest: a song came, to be opened. True once for each.
+  bool TakeSong(std::string &path);
+
+  // Guest: the host started that song. True once each time.
+  bool TakeStart(const std::string &path);
+
+  // Guest: the host is playing that song
+  bool IsPlaying(const std::string &path);
+
+  // Of the song that came last
+  bool IsShared(const std::string &path);
+  bool IsOver();
+
+  // Where the song is now by the clock, how fast, and which time through it
+  int64_t Position();
+  int Speed();
+  bool IsPaused();
+  int Run();
+
+  // Who paused it: "you", or a name
+  std::string PausedBy();
+
+  // Counted in after a pause: the beat it's at, from 1, or 0
+  int CountedBeat();
+
+  // The tracks played by hand here, of so many, for all to see. While
+  // playing, the host leaves them to this one.
+  void SetPart(const std::set<size_t> &tracks, size_t track_count, const std::string &name, bool playing);
+  void ClearPart();
+
+  // "right hand", "both hands", "2 tracks", or "listens"
+  std::string PartName(const Midi &midi, const std::set<size_t> &tracks);
+
+  // The others, with what they chose. No part: not at the song yet.
+  struct Player {
+    std::string id, name, part;
+    std::set<size_t> tracks;
+    size_t track_count = 0;
+    bool playing = false, away = false;
+    int color = 0;    // Of ColorCount, the same on every device
+  };
+  std::vector<Player> Others();
+
+  // Who plays a track by hand, as far as the devices have the same tracks.
+  // This one is first, as "You".
+  std::vector<Player> PlayersOf(size_t track, size_t track_count);
+  const static int ColorCount = 6;
+
+  // The host may let anyone start the song for all, pause it, and go on.
+  // Kept in the settings.
+  bool AnyoneStarts();
+  void SetAnyoneStarts(bool anyone);
+
+  // Host: this song's screen is open now, so it can be started (each update)
+  void SetOpen(const std::string &path);
+
+  // Guest: whether it may start that song now, and does. The host starts it.
+  bool CanCue(const std::string &path);
+  void Cue();
+
+  // Host: somebody did. True once.
+  bool TakeCue();
+
+  // Guest: whether it may pause that song for all now, and does, or goes on
+  bool CanPause(const std::string &path);
+  void AskPause(bool pause);
+
+  // Host: somebody did, and who (an id). True once.
+  bool TakePause(bool &pause, std::string &by);
+
+  // Whether a track that's played automatically is heard from this device
+  bool IsHeardHere(size_t track, size_t track_count);
+
+  // For tests
+  void Reset();
+}
+
+#endif // __ENSEMBLE_H

@@ -26,6 +26,8 @@
 // Net: this device's id, and whether it looks for others on the network
 #define DEVICE_ID_KEY "device-id"
 #define NETWORK_KEY "network"
+// Ensemble: whether those that joined may start the song too
+#define ANYONE_STARTS_KEY "anyone-starts"
 
 namespace UserSetting {
 

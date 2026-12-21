@@ -39,7 +39,7 @@ executable('linthesia-sheets', 'make-sheets.cpp', config,
 test_flags = test_args + ['-fno-access-control', '-Wno-unused-function', '-Wno-unused-variable']
 
 # The ALSA ones only where there's ALSA
-names = ['tape', 'versions', 'network', 'session', 'sections', 'library', 'freeplay', 'split', 'streak', 'help', 'sheet']
+names = ['tape', 'versions', 'network', 'session', 'ensemble', 'sections', 'library', 'freeplay', 'split', 'streak', 'help', 'sheet']
 if host_machine.system() == 'linux'
   names += ['alsa_metronome', 'alsa_input']
 endif
@@ -64,7 +64,7 @@ foreach name : names
       test('@0@ @1@x@2@'.format(name, size[0], size[1]), run,
            args: ['none', program, size], suite: 'game', timeout: 240,
            # network: both sizes would listen on the same ports of the loopback
-           is_parallel: name != 'network' and (name != 'sheet' or host_machine.system() != 'darwin'))
+           is_parallel: name != 'network' and name != 'ensemble' and (name != 'sheet' or host_machine.system() != 'darwin'))
     endforeach
   endif
 endforeach

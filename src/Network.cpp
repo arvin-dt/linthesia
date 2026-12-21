@@ -91,9 +91,38 @@ namespace Net {
     Local().Start(LocalSession().Port());
   }
 
+#ifdef __ANDROID__
+  static string GivenName() {
+    JNIEnv *env = static_cast<JNIEnv *>(SDL_AndroidGetJNIEnv());
+    jobject activity = env ? static_cast<jobject>(SDL_AndroidGetActivity()) : 0;
+    if (!activity)
+      return "";
+    string name;
+    jclass c = env->GetObjectClass(activity);
+    jmethodID get = env->GetStaticMethodID(c, "deviceName", "()Ljava/lang/String;");
+    jstring given = get ? static_cast<jstring>(env->CallStaticObjectMethod(c, get)) : 0;
+    if (env->ExceptionCheck()) {
+      env->ExceptionDescribe();
+      env->ExceptionClear();
+    } else if (given) {
+      const char *text = env->GetStringUTFChars(given, 0);
+      if (text)
+        name = text;
+      env->ReleaseStringUTFChars(given, text);
+      env->DeleteLocalRef(given);
+    }
+    env->DeleteLocalRef(c);
+    env->DeleteLocalRef(activity);
+    return name;
+  }
+#endif
+
   string DeviceName() {
 #ifdef __ANDROID__
-    // "Amazon KFSNWI": Android's own name for the device needs a permission
+    // As it's named in Android's settings, or else "Amazon KFSNWI"
+    const string given = GivenName();
+    if (!given.empty())
+      return given;
     char maker[PROP_VALUE_MAX] = "", model[PROP_VALUE_MAX] = "";
     __system_property_get("ro.product.manufacturer", maker);
     __system_property_get("ro.product.model", model);

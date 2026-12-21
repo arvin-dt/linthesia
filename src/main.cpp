@@ -167,6 +167,14 @@ private:
 
 void DrawingArea::PollEvent(SDL_Event& event)
 {
+  // Locked, the cover closed, or another app: what plays pauses. On
+  // Android, the game then waits in SDL until it's back.
+  if (event.type == SDL_APP_WILLENTERBACKGROUND) {
+    state_manager->Interrupt();
+    SetFocused(false);
+    return;
+  }
+
   if (TextInput::HandleEvent(event))
     return;
 

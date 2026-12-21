@@ -909,6 +909,18 @@ bool PlayingState::updateBindings() {
   return true;
 }
 
+// Paused as with the space bar, and left so: back, it waits to be resumed
+void PlayingState::Interrupt() {
+  // Also once the key list is closed
+  m_paused_before = true;
+  if (m_paused)
+    return;
+  m_paused = true;
+  m_section_done = false;
+  silenceBackingNotes();
+  m_state.dpms_thread->pauseScreensaver(false);
+}
+
 void PlayingState::drawBindings(Renderer &renderer) const {
   renderer.ForceTexture(0);
   renderer.SetColor(Appearance::Map(Renderer::ToColor(0x40, 0x40, 0x40)));

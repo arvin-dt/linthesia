@@ -625,6 +625,15 @@ void FreePlayState::Stop() {
   UpdateShownNotes();
 }
 
+// A recording pauses, and playing stops
+void FreePlayState::Interrupt() {
+  if (m_mode == Recording)
+    PauseRecording();
+  else if (m_mode != Stopped && m_mode != Paused)
+    Stop();
+  Silence();
+}
+
 void FreePlayState::PauseRecording() {
   // Held keys end here, or at the start if they were early
   m_position = max(m_position, m_count_end);

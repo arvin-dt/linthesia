@@ -273,6 +273,21 @@ libraries() {
       > "$prefix/lib/pkgconfig/sqlite3.pc"
     done_ "sqlite-$SQLITE"
   fi
+
+  if ! built "tinysoundfont-$TINYSOUNDFONT"; then
+    say "TinySoundFont $TINYSOUNDFONT"
+    rm -f "$dl/tsf.h"
+    fetch "https://raw.githubusercontent.com/schellingb/TinySoundFont/$TINYSOUNDFONT/tsf.h" "$dl/tsf.h"
+    mkdir -p "$prefix/include"
+    cp "$dl/tsf.h" "$prefix/include/"
+    done_ "tinysoundfont-$TINYSOUNDFONT"
+  fi
+
+  # Not built, only packed into the APK
+  gu=$dl/GeneralUser-GS-$GENERALUSER_GS
+  gu_url=https://raw.githubusercontent.com/mrbumpy409/GeneralUser-GS/$GENERALUSER_GS
+  fetch "$gu_url/GeneralUser-GS.sf2" "$gu/GeneralUser-GS.sf2"
+  fetch "$gu_url/documentation/LICENSE.txt" "$gu/LICENSE.txt"
 }
 
 build() {
@@ -304,6 +319,10 @@ build() {
   cp "$prefix/lib/libSDL2.so" "$apk/jniLibs/$ABI/"
   cp "$work/game/src/libmain.so" "$apk/jniLibs/$ABI/"
   cp "$src/graphics/linthesia.png" "$apk/res/mipmap/ic_launcher.png"
+  # The built-in synth's, read from the APK (not unpacked, as linthesia/ is)
+  mkdir -p "$apk/assets/soundfonts"
+  cp "$gu/GeneralUser-GS.sf2" "$apk/assets/soundfonts/"
+  cp "$gu/LICENSE.txt" "$apk/assets/soundfonts/GeneralUser-GS-LICENSE.txt"
 
   code=$(echo "$version" | awk -F. '{ printf "%d", $1 * 10000 + $2 * 100 + $3 }')
   (cd "$src/android" && "$gradle" --no-daemon --console plain assembleDebug \

@@ -27,3 +27,9 @@ GLIB=2.90.3
 PROXY_LIBINTL=0.5
 SQLITE=3550000
 SQLITE_YEAR=2026
+
+# The built-in synth: TinySoundFont (MIT, one header), and GeneralUser GS
+# v2.0.3 by S. Christian Collins (free to use and share) as its soundfont;
+# both are git commits
+TINYSOUNDFONT=a3621a19c6504885cd9583e6e26c35bc954fc8ec
+GENERALUSER_GS=684543d5e5efaef08d02be50dcda8d552478fa60

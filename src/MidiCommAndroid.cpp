@@ -14,7 +14,7 @@
 // asynchronous: notes sent before are dropped, and a thread reads the open
 // input ports, since AMidi only polls. The computer's keyboard (or the
 // screen's) is one more input. Android has no synth of its own that's a MIDI
-// device, so without a piano, or a synth app, nothing is heard.
+// device, so the game has one (BuiltInSynth.cpp), the first output.
 
 #include <atomic>
 #include <chrono>
@@ -34,12 +34,16 @@
 #include "libmidi/MidiEvent.h"
 #include "libmidi/MidiUtil.h"
 
+#include "BuiltInSynth.h"
 #include "MidiComm.h"
 
 using namespace std;
 
 static const char *KeyboardName = "Linthesia Keyboard";
-static const int KeyboardClient = -1;
+static const char *SynthName = "Built-in synth";
+static const int KeyboardClient = -1, SynthClient = -2;
+// In the APK's assets, beside its license (extra/android.sh)
+static const char *Soundfont = "soundfonts/GeneralUser-GS.sf2";
 
 static atomic<bool> emulate_kb(false);
 
@@ -56,10 +60,11 @@ static void Queue(const MidiEventSimple &e) {
 
 static bool midi_initiated = false;
 static jclass activity = 0;
-static jmethodID java_stop = 0, java_ports = 0, java_open = 0, java_close = 0;
+static jmethodID java_stop = 0, java_ports = 0, java_open = 0, java_close = 0, java_bluetooth = 0;
 
 // Set from Android's main thread: plugged in or out
 static atomic<bool> devices_changed(true), devices_added(false);
+static atomic<int> bluetooth_state(MidiBluetoothIdle), bluetooth_found(-1);
 
 // Devices and the ports in use, guarded by ports_mutex; the metronome plays
 // from its own thread, the reader reads from its own
@@ -161,6 +166,12 @@ JNIEXPORT void JNICALL Java_com_github_linthesia_LinthesiaActivity_midiOpened(JN
   OpenPorts();
 }
 
+JNIEXPORT void JNICALL Java_com_github_linthesia_LinthesiaActivity_midiBluetoothState(JNIEnv *, jclass, jint state, jint id) {
+  bluetooth_state = state;
+  if (id >= 0)
+    bluetooth_found = id;
+}
+
 // Before Java closes it
 JNIEXPORT void JNICALL Java_com_github_linthesia_LinthesiaActivity_midiRemoved(JNIEnv *, jclass, jint id) {
   devices_changed = true;
@@ -249,6 +260,9 @@ void midiInit() {
     return;
   midi_initiated = true;
 
+  if (!BuiltInSynth::Start(Soundfont))
+    cout << "WARNING :: no built-in synth" << endl;
+
   JNIEnv *env = Env();
   jobject object = env ? static_cast<jobject>(SDL_AndroidGetActivity()) : 0;
   if (!object) {
@@ -262,6 +276,7 @@ void midiInit() {
   java_ports = env->GetStaticMethodID(c, "midiPorts", "(Z)[Ljava/lang/String;");
   java_open = env->GetStaticMethodID(c, "midiOpen", "(I)V");
   java_close = env->GetStaticMethodID(c, "midiClose", "(I)V");
+  java_bluetooth = env->GetStaticMethodID(c, "midiBluetooth", "(Z)V");
   if (Failed(env) || !start || !java_stop || !java_ports || !java_open || !java_close) {
     cout << "WARNING :: the activity has no MIDI" << endl;
     env->DeleteLocalRef(c);
@@ -276,6 +291,8 @@ void midiInit() {
   }
   activity = static_cast<jclass>(env->NewGlobalRef(c));
   env->DeleteLocalRef(c);
+  if (!java_bluetooth)
+    bluetooth_state = MidiBluetoothUnavailable;
 
   reading = true;
   reader = thread(Read);
@@ -283,6 +300,7 @@ void midiInit() {
 
 void midiStop() {
 
+  BuiltInSynth::Stop();
   if (reading) {
     reading = false;
     reader.join();
@@ -304,6 +322,23 @@ void midiStop() {
   Failed(env);
   env->DeleteGlobalRef(activity);
   activity = 0;
+}
+
+void midiBluetoothSearch(bool search) {
+  midiInit();
+  if (!activity || !java_bluetooth)
+    return;
+  JNIEnv *env = Env();
+  env->CallStaticVoidMethod(activity, java_bluetooth, static_cast<jboolean>(search));
+  Failed(env);
+}
+
+MidiBluetoothState midiBluetoothState() {
+  return activity && java_bluetooth ? static_cast<MidiBluetoothState>(bluetooth_state.load()) : MidiBluetoothUnavailable;
+}
+
+int midiBluetoothFound() {
+  return bluetooth_found.exchange(-1);
 }
 
 void sendNote(const unsigned char note, bool on) {
@@ -494,6 +529,8 @@ void MidiCommIn::Reconnect() {
 // Midi OUT Ports
 
 static void UseOut(const MidiCommDescription &d) {
+  if (d.client == SynthClient)
+    return;
   lock_guard<mutex> lock(ports_mutex);
   for (OutPort &p : out_ports)
     if (p.device == d.client && p.port == d.port) {
@@ -506,6 +543,8 @@ static void UseOut(const MidiCommDescription &d) {
 }
 
 static void UnuseOut(const MidiCommDescription &d) {
+  if (d.client == SynthClient)
+    return;
   lock_guard<mutex> lock(ports_mutex);
   for (vector<OutPort>::iterator p = out_ports.begin(); p != out_ports.end(); ++p)
     if (p->device == d.client && p->port == d.port) {
@@ -543,11 +582,17 @@ MidiCommDescriptionList MidiCommOut::GetDeviceList() {
 
   out_listed = true;
   out_list.clear();
+  if (BuiltInSynth::Started())
+    out_list.push_back(Description(0, SynthName, SynthClient, 0));
   Ports(false, out_list);
   return out_list;
 }
 
 static void Send(const MidiCommDescription &to, unsigned char status, unsigned char b1, unsigned char b2) {
+  if (to.client == SynthClient) {
+    BuiltInSynth::Send(status, b1, b2);
+    return;
+  }
   lock_guard<mutex> lock(ports_mutex);
   for (OutPort &p : out_ports)
     if (p.device == to.client && p.port == to.port) {
@@ -606,6 +651,8 @@ void MidiCommOut::Reset() {
 
 void MidiCommOut::Reconnect() {
 
+  if (m_description.client == SynthClient)
+    return;
   // Plugged in again, it has another id
   MidiCommDescription d = m_description;
   if (!Refind(d, GetDeviceList())) {

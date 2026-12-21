@@ -3,17 +3,34 @@
 
 package com.github.linthesia;
 
+import android.Manifest;
+import android.app.Activity;
+import android.bluetooth.BluetoothAdapter;
+import android.bluetooth.BluetoothDevice;
+import android.bluetooth.BluetoothManager;
+import android.bluetooth.le.BluetoothLeScanner;
+import android.bluetooth.le.ScanCallback;
+import android.bluetooth.le.ScanFilter;
+import android.bluetooth.le.ScanResult;
+import android.bluetooth.le.ScanSettings;
 import android.content.Context;
+import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
+import android.location.LocationManager;
 import android.media.midi.MidiDevice;
 import android.media.midi.MidiDeviceInfo;
 import android.media.midi.MidiManager;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.ParcelUuid;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Map;
+import java.util.Set;
 
 import org.libsdl.app.SDL;
 import org.libsdl.app.SDLActivity;
@@ -25,6 +42,10 @@ import org.libsdl.app.SDLActivity;
 // MidiManager lists and opens them, AMidi in the game reads and writes their
 // ports. The static methods are called from the game's thread; what MidiManager
 // tells is passed on from Android's main thread.
+//
+// A Bluetooth piano (BLE MIDI) is listed only once it's opened: midiBluetooth
+// looks for one nearby, after asking for the permission, and opens the first
+// it finds. Its address is kept: at the start, it's looked for quietly.
 public class LinthesiaActivity extends SDLActivity {
     @Override
     protected String[] getLibraries() {
@@ -45,6 +66,7 @@ public class LinthesiaActivity extends SDLActivity {
     private static native void midiChanged();
     private static native void midiOpened(int id, MidiDevice device);
     private static native void midiRemoved(int id);
+    private static native void midiBluetoothState(int state, int id);
 
     private static MidiManager midi;
     private static Handler handler;
@@ -77,6 +99,7 @@ public class LinthesiaActivity extends SDLActivity {
         handler = new Handler(Looper.getMainLooper());
         // MIDI 1.0's bytes, which AMidi reads and writes
         midi.registerDeviceCallback(watcher, handler);
+        handler.post(() -> search(false));
         return true;
     }
 
@@ -85,6 +108,7 @@ public class LinthesiaActivity extends SDLActivity {
             return;
         midi.unregisterDeviceCallback(watcher);
         handler.post(() -> {
+            stopScan(Bluetooth.IDLE);
             for (MidiDevice device : opened.values())
                 closeQuietly(device);
             opened.clear();
@@ -165,5 +189,213 @@ public class LinthesiaActivity extends SDLActivity {
             device.close();
         } catch (java.io.IOException e) {
         }
+    }
+
+    // Bluetooth MIDI
+
+    // As MidiCommAndroid.cpp has them
+    private static final class Bluetooth {
+        static final int IDLE = 0, ASKING = 1, SEARCHING = 2, CONNECTING = 3, NOT_FOUND = 4,
+                         DENIED = 5, OFF = 6, NO_LOCATION = 7, UNAVAILABLE = 8;
+    }
+
+    // BLE MIDI's service, which pianos advertise
+    private static final ParcelUuid MidiService = ParcelUuid.fromString("03B80E5A-EDE8-4B33-A751-6CE34EC4C700");
+    private static final long SearchFor = 15000;
+    private static final int PermissionRequest = 0x4c42;
+    private static final String Known = "bluetooth-midi";
+
+    private static BluetoothLeScanner scanner;
+    private static boolean asked, connecting;
+    private static final Runnable searchedLongEnough = () -> stopScan(Bluetooth.NOT_FOUND);
+
+    // Android 12 asks for nearby devices; 10 and 11 for the location
+    private static String[] permissions() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)
+            return new String[] { Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT };
+        return new String[] { Manifest.permission.ACCESS_FINE_LOCATION };
+    }
+
+    private static boolean allowed() {
+        final Context context = SDL.getContext();
+        for (String p : permissions())
+            if (context.checkSelfPermission(p) != PackageManager.PERMISSION_GRANTED)
+                return false;
+        return true;
+    }
+
+    private static BluetoothAdapter adapter() {
+        final Context context = SDL.getContext();
+        if (!context.getPackageManager().hasSystemFeature(PackageManager.FEATURE_BLUETOOTH_LE))
+            return null;
+        final BluetoothManager manager = (BluetoothManager) context.getSystemService(Context.BLUETOOTH_SERVICE);
+        return manager == null ? null : manager.getAdapter();
+    }
+
+    private static SharedPreferences preferences() {
+        return SDL.getContext().getSharedPreferences("linthesia", Context.MODE_PRIVATE);
+    }
+
+    // Looks for a piano, or stops looking; from the game's thread
+    public static void midiBluetooth(final boolean search) {
+        if (handler == null)
+            return;
+        handler.post(() -> {
+            if (!search)
+                stopScan(Bluetooth.IDLE);
+            else if (!connecting)
+                search(true);
+        });
+    }
+
+    // Asked for (searched), it says what it does, and asks for what it
+    // needs; else it quietly looks for the pianos of before
+    private static void search(boolean searched) {
+        final BluetoothAdapter adapter = adapter();
+        final Set<String> known = preferences().getStringSet(Known, new HashSet<>());
+        if (!searched && known.isEmpty())
+            return;
+        // Already looking: now for any piano
+        if (scanner != null) {
+            if (searched && !asked) {
+                stopScan(Bluetooth.IDLE);
+                search(true);
+            }
+            return;
+        }
+        if (adapter == null) {
+            if (searched)
+                midiBluetoothState(Bluetooth.UNAVAILABLE, -1);
+            return;
+        }
+        if (!allowed()) {
+            final Context context = SDL.getContext();
+            if (!searched)
+                return;
+            if (!(context instanceof Activity)) {
+                midiBluetoothState(Bluetooth.DENIED, -1);
+                return;
+            }
+            midiBluetoothState(Bluetooth.ASKING, -1);
+            ((Activity) context).requestPermissions(permissions(), PermissionRequest);
+            return;
+        }
+        if (!adapter.isEnabled()) {
+            if (searched)
+                midiBluetoothState(Bluetooth.OFF, -1);
+            return;
+        }
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+            final LocationManager location = (LocationManager) SDL.getContext().getSystemService(Context.LOCATION_SERVICE);
+            if (location != null && !location.isLocationEnabled()) {
+                if (searched)
+                    midiBluetoothState(Bluetooth.NO_LOCATION, -1);
+                return;
+            }
+        }
+
+        final BluetoothLeScanner s = adapter.getBluetoothLeScanner();
+        if (s == null) {
+            if (searched)
+                midiBluetoothState(Bluetooth.OFF, -1);
+            return;
+        }
+        final ArrayList<ScanFilter> filters = new ArrayList<>();
+        if (searched)
+            filters.add(new ScanFilter.Builder().setServiceUuid(MidiService).build());
+        else
+            for (String address : known)
+                if (BluetoothAdapter.checkBluetoothAddress(address))
+                    filters.add(new ScanFilter.Builder().setDeviceAddress(address).build());
+        final ScanSettings settings = new ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build();
+        try {
+            s.startScan(filters, settings, found);
+        } catch (SecurityException | IllegalArgumentException e) {
+            if (searched)
+                midiBluetoothState(Bluetooth.DENIED, -1);
+            return;
+        }
+        scanner = s;
+        asked = searched;
+        if (searched)
+            midiBluetoothState(Bluetooth.SEARCHING, -1);
+        handler.postDelayed(searchedLongEnough, SearchFor);
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        if (requestCode != PermissionRequest) {
+            super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+            return;
+        }
+        if (allowed())
+            search(true);
+        else
+            midiBluetoothState(Bluetooth.DENIED, -1);
+    }
+
+    private static void stopScan(int state) {
+        handler.removeCallbacks(searchedLongEnough);
+        if (scanner == null)
+            return;
+        try {
+            scanner.stopScan(found);
+        } catch (SecurityException | IllegalStateException e) {
+        }
+        scanner = null;
+        // Looking quietly, nothing was said
+        if (asked)
+            midiBluetoothState(state, -1);
+    }
+
+    private static final ScanCallback found = new ScanCallback() {
+        @Override
+        public void onScanResult(int callbackType, ScanResult result) {
+            if (scanner == null || connecting)
+                return;
+            // The first piano that answers
+            final boolean searched = asked;
+            stopScan(Bluetooth.CONNECTING);
+            open(result.getDevice(), searched);
+        }
+
+        @Override
+        public void onScanFailed(int errorCode) {
+            scanner = null;
+            handler.removeCallbacks(searchedLongEnough);
+            if (asked)
+                midiBluetoothState(Bluetooth.NOT_FOUND, -1);
+        }
+    };
+
+    // Opened, it's in MidiManager's list, which the game is told of; the
+    // game is given it at once, as midiOpen would. Searched for, the game
+    // is also told its id, to choose it.
+    private static void open(final BluetoothDevice device, final boolean searched) {
+        connecting = true;
+        midi.openBluetoothDevice(device, opened -> {
+            connecting = false;
+            if (opened == null) {
+                if (searched)
+                    midiBluetoothState(Bluetooth.NOT_FOUND, -1);
+                return;
+            }
+            final int id = opened.getInfo().getId();
+            if (LinthesiaActivity.opened.containsKey(id)) {
+                closeQuietly(opened);
+            } else {
+                LinthesiaActivity.opened.put(id, opened);
+                midiOpened(id, opened);
+            }
+            remember(device.getAddress());
+            midiChanged();
+            midiBluetoothState(Bluetooth.IDLE, searched ? id : -1);
+        }, handler);
+    }
+
+    private static void remember(String address) {
+        final Set<String> known = new HashSet<>(preferences().getStringSet(Known, new HashSet<>()));
+        if (known.add(address))
+            preferences().edit().putStringSet(Known, known).apply();
     }
 }

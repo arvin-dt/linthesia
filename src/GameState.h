@@ -165,6 +165,10 @@ protected:
   // Should it go on while the window is hidden?
   virtual bool RunsHidden() const { return false; }
 
+  // The app went to the background (the screen locked, the cover closed):
+  // what plays should pause, and wait to be resumed
+  virtual void Interrupt() {}
+
   // Whether - and + on the computer's keyboard are notes, or change the volume
   virtual bool TypesNotes() const { return true; }
 
@@ -267,6 +271,7 @@ public:
   bool IsMouseTouch() const { return m_mouse_touch; }
 
   bool RunsHidden() const { return m_current_state && m_current_state->RunsHidden(); }
+  void Interrupt() { if (m_current_state) m_current_state->Interrupt(); }
   bool TypesNotes() const { return !m_current_state || m_current_state->TypesNotes(); }
 
   void Update(bool skip_this_update);

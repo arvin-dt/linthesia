@@ -38,6 +38,7 @@ protected:
   void Resize() override;
   void Draw(Renderer &renderer) const override;
   void Finish() override;
+  void Interrupt() override;
   bool RunsHidden() const override { return true; }
   bool TypesNotes() const override { return m_state.midi_in && m_state.midi_in->IsComputerKeyboard(); }
 

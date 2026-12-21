@@ -34,6 +34,20 @@ void midiStop();
 // Emulate MIDI keyboard using PC keyboard
 void sendNote(const unsigned char note, bool on);
 
+#ifdef __ANDROID__
+// Android lists a Bluetooth piano only once it's opened: it's searched for
+// first (MidiCommAndroid.cpp, LinthesiaActivity.java)
+enum MidiBluetoothState {
+  MidiBluetoothIdle, MidiBluetoothAsking, MidiBluetoothSearching, MidiBluetoothConnecting,
+  MidiBluetoothNotFound, MidiBluetoothDenied, MidiBluetoothOff, MidiBluetoothNoLocation,
+  MidiBluetoothUnavailable
+};
+void midiBluetoothSearch(bool search);
+MidiBluetoothState midiBluetoothState();
+// The client of the piano that was searched for and opened, once; else -1
+int midiBluetoothFound();
+#endif
+
 // Once you create a MidiCommIn object.  Use the Read() function
 // to grab one event at a time from the buffer.
 class MidiCommIn {

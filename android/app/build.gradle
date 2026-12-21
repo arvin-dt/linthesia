@@ -33,6 +33,11 @@ android {
         assets.srcDirs = ["$built/assets"]
     }
 
+    // The soundfont is read as it is, and would shrink by less than a tenth
+    androidResources {
+        noCompress 'sf2'
+    }
+
     buildTypes {
         release {
             minifyEnabled false

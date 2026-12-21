@@ -69,6 +69,11 @@ private:
   KeyboardSize m_size;
 
   std::vector<ButtonState> m_output_choices, m_input_choices, m_size_choices;
+#ifdef __ANDROID__
+  // After the inputs: looks for a Bluetooth piano, chosen once it's found
+  ButtonState m_bluetooth_button;
+  int m_bluetooth_found = -1;
+#endif
   ButtonState m_sample_button, m_test_button;
   bool m_sample = false, m_testing = false, m_started = false;
   microseconds_t m_sample_left = 0;

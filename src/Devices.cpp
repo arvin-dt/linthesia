@@ -124,8 +124,15 @@ void DeviceStrip::PlaceChoices() {
   // The devices, and Off
   m_output_choices = m_outputs.empty() ? vector<ButtonState>()
                    : Layout::ChoiceRow(m_outputs.size() + 1, choices_left, choices_right, y0, RowHeight, 170);
+#ifdef __ANDROID__
+  // The devices, Off, and Bluetooth
+  m_input_choices = Layout::ChoiceRow(m_inputs.size() + 2, choices_left, choices_right, y1, RowHeight, 170);
+  m_bluetooth_button = m_input_choices.back();
+  m_input_choices.pop_back();
+#else
   m_input_choices = m_inputs.empty() ? vector<ButtonState>()
                   : Layout::ChoiceRow(m_inputs.size() + 1, choices_left, choices_right, y1, RowHeight, 170);
+#endif
   m_size_choices = Layout::ChoiceRow(m_size.Choices().size(), choices_left, choices_right, y2, RowHeight, WidestKeys);
   m_sample_button = ButtonState(m_right - PreviewWidth, y0, PreviewWidth, RowHeight);
   m_test_button = ButtonState(m_right - PreviewWidth, y1, PreviewWidth, RowHeight);
@@ -166,7 +173,11 @@ static string ChoiceText(const MidiCommDescriptionList &list, size_t i, bool out
     return output ? "Midi Through passes the notes on to other programs. It makes no sound itself."
                   : "Midi Through: notes other programs send. It isn't a piano, so songs are played for you.";
   if (name == "Built-in synth")
+#ifdef __APPLE__
     return "Built-in synth: piano and other instruments made by macOS, on this computer's speakers.";
+#else
+    return "Built-in synth: piano and other instruments, on this device's speakers or headphones.";
+#endif
   if (Starts(name, "FluidSynth"))
     return "FluidSynth: piano sound made by this computer.";
   if (Starts(name, "TiMidity") || Starts(name, "Timidity"))
@@ -175,6 +186,44 @@ static string ChoiceText(const MidiCommDescriptionList &list, size_t i, bool out
     return name + ": PipeWire's MIDI bridge, which passes notes on to other programs.";
   return output ? "Sound on " + name + "." : name + ": play on it, and Test keys shows the notes.";
 }
+
+#ifdef __ANDROID__
+static string BluetoothLabel(MidiBluetoothState state) {
+  switch (state) {
+  case MidiBluetoothSearching: return "Searching...";
+  case MidiBluetoothConnecting: return "Connecting...";
+  case MidiBluetoothNotFound: return "None found";
+  case MidiBluetoothDenied: return "Not allowed";
+  case MidiBluetoothOff: return "Bluetooth off";
+  case MidiBluetoothNoLocation: return "Location off";
+  case MidiBluetoothUnavailable: return "No Bluetooth";
+  default: return "Bluetooth";
+  }
+}
+
+static string BluetoothText(MidiBluetoothState state) {
+  switch (state) {
+  case MidiBluetoothAsking:
+    return "Allow Linthesia to find nearby devices, so it finds your piano.";
+  case MidiBluetoothSearching:
+    return "Looking for a Bluetooth MIDI piano nearby. Tap to stop.";
+  case MidiBluetoothConnecting:
+    return "Connecting to the piano that was found.";
+  case MidiBluetoothNotFound:
+    return "No Bluetooth MIDI piano answered. Turn on its Bluetooth, keep it close, then tap to look again.";
+  case MidiBluetoothDenied:
+    return "Linthesia isn't allowed to find nearby devices. Allow it in Settings, Apps, Linthesia, Permissions, then tap again.";
+  case MidiBluetoothOff:
+    return "Bluetooth is off. Turn it on, then tap to look for your piano.";
+  case MidiBluetoothNoLocation:
+    return "On this Android, Bluetooth devices are found only with Location on. Turn it on, then tap again.";
+  case MidiBluetoothUnavailable:
+    return "This device has no Bluetooth Low Energy, which Bluetooth MIDI needs.";
+  default:
+    return "Find a piano with Bluetooth MIDI: turn its Bluetooth on, then tap here. It's added to the inputs, and chosen.";
+  }
+}
+#endif
 
 void DeviceStrip::Update(const MouseInfo &mouse, SharedState &state, microseconds_t delta) {
   m_started = false;
@@ -213,6 +262,24 @@ void DeviceStrip::Update(const MouseInfo &mouse, SharedState &state, microsecond
       input_chosen = true;
     }
   }
+#ifdef __ANDROID__
+  m_bluetooth_button.Update(mouse);
+  const MidiBluetoothState bluetooth = midiBluetoothState();
+  if (m_bluetooth_button.hovering)
+    m_tooltip = BluetoothText(bluetooth);
+  if (m_bluetooth_button.hit && bluetooth != MidiBluetoothUnavailable)
+    midiBluetoothSearch(bluetooth != MidiBluetoothSearching);
+  // The piano that was found, once it's listed
+  const int found = midiBluetoothFound();
+  if (found >= 0)
+    m_bluetooth_found = found;
+  for (size_t i = 0; m_bluetooth_found >= 0 && i < m_inputs.size(); ++i)
+    if (m_inputs[i].client == m_bluetooth_found) {
+      input = static_cast<int>(i);
+      input_chosen = true;
+      m_bluetooth_found = -1;
+    }
+#endif
   for (size_t i = 0; i < m_size_choices.size(); ++i) {
     m_size_choices[i].Update(mouse);
     if (m_size_choices[i].hovering)
@@ -339,6 +406,12 @@ void DeviceStrip::Draw(Renderer &renderer) const {
   for (size_t i = 0; i < m_input_choices.size(); ++i)
     Layout::DrawChoice(renderer, m_input_choices[i], Label(m_inputs, i),
                        i < m_inputs.size() ? m_input == static_cast<int>(i) : m_input < 0);
+#ifdef __ANDROID__
+  const MidiBluetoothState bluetooth = midiBluetoothState();
+  Layout::DrawChoice(renderer, m_bluetooth_button, BluetoothLabel(bluetooth),
+                     bluetooth == MidiBluetoothAsking || bluetooth == MidiBluetoothSearching ||
+                     bluetooth == MidiBluetoothConnecting);
+#endif
 
   const vector<string> sizes = m_size.Choices();
   for (size_t i = 0; i < m_size_choices.size() && i < sizes.size(); ++i)

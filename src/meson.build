@@ -23,8 +23,11 @@ elif host_machine.system() == 'android'
     cpp.find_library('android'),
     # AMidi, Android 10's MIDI in C
     cpp.find_library('amidi'),
+    # AAudio, for the built-in synth's low latency
+    cpp.find_library('aaudio'),
   ]
-  platform_sources = files('MidiCommAndroid.cpp', 'AndroidFiles.cpp')
+  # BuiltInSynth: TinySoundFont's tsf.h, fetched into the cross file's prefix
+  platform_sources = files('MidiCommAndroid.cpp', 'AndroidFiles.cpp', 'BuiltInSynth.cpp')
 else
   platform_dependencies = [dependency('alsa')]
   platform_sources = files('MidiComm.cpp')

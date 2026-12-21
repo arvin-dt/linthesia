@@ -20,6 +20,7 @@ import android.location.LocationManager;
 import android.media.midi.MidiDevice;
 import android.media.midi.MidiDeviceInfo;
 import android.media.midi.MidiManager;
+import android.net.wifi.WifiManager;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
@@ -60,6 +61,25 @@ public class LinthesiaActivity extends SDLActivity {
     protected void onDestroy() {
         super.onDestroy();
         android.os.Process.killProcess(android.os.Process.myPid());
+    }
+
+    // Held while the game looks for others on the network (Network.cpp):
+    // without it, many devices drop broadcasts from the Wi-Fi
+    private static WifiManager.MulticastLock netLock;
+
+    public static void netLock(boolean on) {
+        if (on && netLock == null) {
+            WifiManager wifi = (WifiManager) SDL.getContext().getApplicationContext()
+                .getSystemService(Context.WIFI_SERVICE);
+            if (wifi == null)
+                return;
+            netLock = wifi.createMulticastLock("linthesia");
+            netLock.setReferenceCounted(false);
+            netLock.acquire();
+        } else if (!on && netLock != null) {
+            netLock.release();
+            netLock = null;
+        }
     }
 
     // In libmain.so (MidiCommAndroid.cpp)

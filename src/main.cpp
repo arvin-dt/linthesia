@@ -36,6 +36,7 @@
 #include "MyMusic.h"
 #include "ProfilePanel.h"
 #include "Progress.h"
+#include "Network.h"
 #ifdef __ANDROID__
 #include "AndroidFiles.h"
 #endif
@@ -931,10 +932,22 @@ int main(int argc, char *argv[]) {
       UserSetting::Set(MAX_KEY_KEY, max_key);
     }
 
+    // Other Linthesias on the network: only when asked for, in
+    // settings.ini for now (network=on), since it tells the device's name
+    Net::Discovery discovery;
+    if (UserSetting::Get(NETWORK_KEY, "off") == "on")
+      discovery.Start();
+
     DrawingArea da(sdl_window);
     da.on_configure_event();
     while (main_loop_running)
     {
+      if (discovery.Update()) {
+        cout << "Network: " << discovery.Peers().size() << " other Linthesia" << endl;
+        for (const Net::Peer &peer : discovery.Peers())
+          cout << "  " << peer.name << " (" << peer.platform << ") at " << peer.address << endl;
+      }
+
       SDL_Event Event;
       while (SDL_PollEvent(&Event))
       {
@@ -951,6 +964,7 @@ int main(int argc, char *argv[]) {
     // Closing the window in the middle of a song still saves it
     PlayingState::SaveActive();
     Progress::Close();
+    discovery.Stop();
 
     midiStop();
     window_state.Deactivate();

@@ -23,6 +23,9 @@
 #define REFRESH_RATE_KEY "refresh-rate"
 #define SONG_LIB_DIR_SETTINGS_KEY "song-lib-last-dir"
 #define SONG_LIB_PATH_KEY "song-lib-path"
+// Net: this device's id, and whether it looks for others on the network
+#define DEVICE_ID_KEY "device-id"
+#define NETWORK_KEY "network"
 
 namespace UserSetting {
 

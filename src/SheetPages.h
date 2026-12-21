@@ -9,6 +9,7 @@
 
 #include <atomic>
 #include <map>
+#include <map>
 #include <memory>
 #include <string>
 #include <vector>
@@ -60,6 +61,15 @@ public:
 
   // Whether they came with the game
   static bool IsBundled(const Notation::Score &score);
+
+  // Whether they were made here before, or came from another device
+  static bool IsKept(const Notation::Score &score);
+
+  // The files of those kept, by name, and to keep those of another device:
+  // only if they're what such files are. Whether they're there now.
+  typedef std::map<std::string, std::string> FileData;
+  static FileData Kept(const std::string &key);
+  static bool Keep(const std::string &key, const FileData &files);
 
   // Made at once into a folder of their own in another, unless they're
   // there already: for those that come with the game. Whether they are now.

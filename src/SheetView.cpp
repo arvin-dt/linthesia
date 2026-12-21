@@ -111,6 +111,11 @@ bool SheetView::IsBundled(const Midi &midi, const vector<Track::Properties> &tra
   return SheetJob::IsBundled(ScoreOf(midi, tracks));
 }
 
+bool SheetView::IsThere(const Midi &midi, const vector<Track::Properties> &tracks) {
+  const Notation::Score score = ScoreOf(midi, tracks);
+  return SheetJob::IsBundled(score) || SheetJob::IsKept(score);
+}
+
 void SheetView::Open(const Midi &midi, const vector<Track::Properties> &tracks) {
   if (!IsOn() || m_job)
     return;

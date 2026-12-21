@@ -6,6 +6,9 @@
 #include "PlayingState.h"
 #include "Session.h"
 #include "SongLibState.h"
+#include "SheetPages.h"
+#include "SheetView.h"
+#include "MyMusic.h"
 #include "TrackSelectionState.h"
 
 #include <glib.h>
@@ -77,6 +80,8 @@ static Fields Players(const string &part, const string &tracks, bool anyone, boo
            { "id2", Net::DeviceId() }, { "name2", "me" }, { "part2", "" }, { "of2", "0" }, { "color2", "1" } };
 }
 
+static string SongLibName(const string &path) { return path.substr(path.find_last_of('/') + 1); }
+
 static void Choose(Track::Mode first, Track::Mode second) {
   TrackSelectionState *song = Is<TrackSelectionState>();
   REQUIRE(song && song->m_track_tiles.size() == 2);
@@ -143,6 +148,36 @@ static void TestGuest() {
   const vector<Ensemble::Player> left = Ensemble::PlayersOf(song->m_track_tiles[0].GetTrackId(), song->m_state.midi->Tracks().size());
   CHECK(left.size() == 1 && left[0].name == "You" && left[0].color == 1);
   Screenshot("together-guest-song");
+
+  // Its sheet music comes along, only as what it is
+  const string key = SheetJob::Key(SheetView::ScoreOf(*song->m_state.midi, song->m_state.track_properties));
+  const string sheets = string(g_get_user_cache_dir()) + "/linthesia/sheets";
+  CHECK(!song->m_sheet_bundled);
+  Fields sheet = { { "key", "../../" + key }, { "files", "2" }, { "name0", "measures.mpos" }, { "data0", "PHNjb3JlLz4=" },
+                   { "name1", "page-1.png" }, { "data1", "UE5H" } };
+  host.TellAll("sheet", sheet);
+  sheet["key"] = key;
+  sheet["name1"] = "../page-1.png";
+  host.TellAll("sheet", sheet);
+  For(host, 0.2);
+  CHECK(!g_file_test(sheets.c_str(), G_FILE_TEST_EXISTS));
+  CHECK(!song->m_sheet_bundled);
+  sheet["name1"] = "page-1.png";
+  host.TellAll("sheet", sheet);
+  For(host, 0.2);
+  CHECK(song->m_sheet_bundled);
+  CHECK_SAME(Contents(sheets + "/" + key + "/page-1.png"), "PNG");
+  Choose(Track::ModeYouPlay, Track::ModePlayedAutomatically);
+
+  // And the song can be kept
+  REQUIRE(song->m_keep_button.w > 0);
+  CHECK(!song->m_song_kept);
+  Click(song->m_keep_button);
+  CHECK(song->m_song_kept);
+  CHECK_SAME(song->m_tooltip, "Kept in My Music.");
+  CHECK(Contents(MyMusic::Where() + "/" + SongLibName(path)) == Contents(Song(Clementi)));
+  LeaveMouse();
+  Screenshot("together-kept");
 
   Choose(Track::ModeYouPlay, Track::ModeYouPlay);
   For(host, 0.1);
@@ -283,6 +318,13 @@ static void TestGuest() {
   For(host, 0.2);
   CHECK(Is<TrackSelectionState>());
 
+  // One that comes with the game needn't be kept
+  host.TellAll("song", SongOf(Song(Clementi), "Clementi_Opus_36_no_1_First_Movement.mid"));
+  CHECK(Until(host, [&] { return Is<TrackSelectionState>() && Is<TrackSelectionState>()->m_state.song_path != path; }));
+  For(host, 0.1);
+  CHECK(Ensemble::IsSongOfGame());
+  CHECK(Is<TrackSelectionState>()->m_keep_button.w == 0);
+
   // Once more, and the session ends in the middle: it goes on alone
   host.TellAll("clock", ClockAt(host.HostNow(), base, 8));
   CHECK(Until(host, [] { return Is<PlayingState>(); }));
@@ -300,6 +342,11 @@ static void TestHost() {
   SongLibState::UseSong(state, new Midi(Midi::ReadFromFile(Song(Clementi))), Song(Clementi));
   Start(new TrackSelectionState(state));
 
+  // The guest test left the pages of this song in the cache
+  const string key = SheetJob::Key(SheetView::ScoreOf(*Is<TrackSelectionState>()->m_state.midi,
+                                                      Is<TrackSelectionState>()->m_state.track_properties));
+  REQUIRE(SheetJob::Kept(key).size() == 2);
+
   Net::Session guest;
   Net::Peer peer;
   peer.id = "game";
@@ -315,6 +362,12 @@ static void TestHost() {
   Net::Local().id = "";
   CHECK(Told("song") == SongOf(Song(Clementi), "Clementi_Opus_36_no_1_First_Movement.mid"));
   CHECK(Until(guest, [&] { return guest.ClockKnown(); }));
+
+  // And its sheet music
+  CHECK(Until(guest, [] { return !Told("sheet").empty(); }));
+  CHECK_SAME(Told("sheet")["key"], key);
+  CHECK_SAME(Told("sheet")["name1"], "page-1.png");
+  CHECK_SAME(Told("sheet")["data1"], "UE5H");
   LeaveMouse();
   Screenshot("together-host-song");
 

@@ -719,6 +719,12 @@ static void TestMissing() {
   remove(s_muse.c_str());
   Look();
   CHECK(!SheetMusic::Available() && SheetMusic::Status() == "MuseScore 4 wasn't found.");
+
+  // What was made before, or came from another device, is still shown
+  OpenPlaying(Clementi);
+  CHECK(s_play->m_sheet_bundled);
+  const string sheets = string(g_get_user_cache_dir()) + "/linthesia/sheets";
+  CHECK(system(("rm -rf '" + sheets + "'").c_str()) == 0);
   OpenPlaying(Clementi);
   state_manager->MouseMove(300, 300); Step();
   state_manager->MouseMove(310, 300); Step();

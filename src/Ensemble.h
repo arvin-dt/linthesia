@@ -38,6 +38,20 @@ namespace Ensemble {
   // another than before, or again (it may have changed).
   void Share(const std::string &path, bool again = false);
 
+  // Host: the sheet music of that song too, which the others may not be
+  // able to make. By its key, see SheetJob.
+  void ShareSheet(const std::string &key);
+
+  // Guest: it came. True once.
+  bool TakeSheet();
+
+  // Guest: the song, into My Music. What was done, to show.
+  std::string KeepSong();
+  bool IsSongKept();
+
+  // Guest: whether it's one that comes with the game, so it's there anyway
+  bool IsSongOfGame();
+
   // Host: it goes on from that position, after a while for all to be told
   void Go(int64_t position, int speed, int64_t delay);
 

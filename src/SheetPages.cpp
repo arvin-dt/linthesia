@@ -357,6 +357,65 @@ bool SheetJob::IsBundled(const Notation::Score &score) {
   return !bundled.empty() && g_file_test((bundled + "/measures.mpos").c_str(), G_FILE_TEST_EXISTS);
 }
 
+static string KeptFolder() { return string(g_get_user_cache_dir()) + "/linthesia/sheets"; }
+
+bool SheetJob::IsKept(const Notation::Score &score) {
+  return !score.Empty() && !score.free &&
+         g_file_test((KeptFolder() + "/" + Key(score) + "/measures.mpos").c_str(), G_FILE_TEST_EXISTS);
+}
+
+// A page, or its measures: what Make keeps
+static bool IsSheetFile(const string &name) {
+  if (name == "measures.mpos")
+    return true;
+  if (name.size() < 10 || name.size() > 13 || name.compare(0, 5, "page-") != 0 || name.compare(name.size() - 4, 4, ".png") != 0)
+    return false;
+  return name.find_first_not_of("0123456789", 5) == name.size() - 4;
+}
+
+static bool IsKey(const string &key) {
+  return key.size() == 64 && key.find_first_not_of("0123456789abcdef") == string::npos;
+}
+
+SheetJob::FileData SheetJob::Kept(const string &key) {
+  FileData kept;
+  if (!IsKey(key))
+    return kept;
+  const string folder = KeptFolder() + "/" + key;
+  for (const string &f : Files(folder)) {
+    gchar *data = 0;
+    gsize size = 0;
+    if (IsSheetFile(f) && g_file_get_contents((folder + "/" + f).c_str(), &data, &size, 0))
+      kept[f] = string(data, size);
+    g_free(data);
+  }
+  return kept;
+}
+
+bool SheetJob::Keep(const string &key, const FileData &files) {
+  if (!IsKey(key) || !files.count("measures.mpos") || files.size() < 2)
+    return false;
+  for (const auto &file : files)
+    if (!IsSheetFile(file.first))
+      return false;
+
+  const string folder = KeptFolder() + "/" + key;
+  if (g_file_test((folder + "/measures.mpos").c_str(), G_FILE_TEST_EXISTS))
+    return true;
+
+  // As a whole, or not at all
+  const string part = STRING(folder << ".part" << getpid());
+  bool ok = g_mkdir_with_parents(part.c_str(), 0700) == 0;
+  for (const auto &file : files)
+    ok = ok && Write(part + "/" + file.first, file.second);
+  if (!ok || rename(part.c_str(), folder.c_str()) != 0) {
+    RemoveFolder(part);
+    return false;
+  }
+  RemoveOldest(KeptFolder());
+  return true;
+}
+
 bool SheetJob::Bundle(const Notation::Score &original, const string &folder) {
   const Notation::Score score = Written(original);
   if (score.Empty() || score.free)
@@ -377,9 +436,9 @@ shared_ptr<SheetJob> SheetJob::Start(Notation::Score original) {
 
   // Those that came with the game need nothing else
   const string program = SheetMusic::Program(), folder = SheetMusic::Folder();
-  const string base = string(g_get_user_cache_dir()) + "/linthesia/sheets";
-  const bool bundled = IsBundled(score);
-  if (score.Empty() || score.free || (!bundled && (program.empty() || folder.empty()))) {
+  const string base = KeptFolder();
+  const bool bundled = IsBundled(score), kept = IsKept(score);
+  if (score.Empty() || score.free || (!bundled && !kept && (program.empty() || folder.empty()))) {
     job->m_done = true;
     return job;
   }
@@ -393,12 +452,16 @@ shared_ptr<SheetJob> SheetJob::Start(Notation::Score original) {
       return;
     }
     pages = SheetPages();
+    const string cache = base + "/" + Key(score);
+    // Those kept need nothing else either
     if (program.empty() || folder.empty()) {
+      if (kept && !Load(cache, score.bpm, pages))
+        pages = SheetPages();
+      job->m_pages = std::move(pages);
       job->m_done = true;
       return;
     }
 
-    const string cache = base + "/" + Key(score);
     if (!Load(cache, score.bpm, pages)) {
       RemoveFolder(cache);
       pages = SheetPages();

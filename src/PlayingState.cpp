@@ -758,7 +758,7 @@ void PlayingState::Init() {
   m_show_duration = DefaultShowDurationMicroseconds;
 
   m_sheet.Load(*m_state.midi);
-  m_sheet_bundled = SheetView::IsBundled(*m_state.midi, m_state.track_properties);
+  m_sheet_bundled = SheetView::IsThere(*m_state.midi, m_state.track_properties);
   loadCollapsed();
   Resize();
 

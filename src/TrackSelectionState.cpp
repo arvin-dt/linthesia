@@ -37,7 +37,7 @@ const static int DevicesY = Layout::ScreenMarginY + 10;
 const static int DevicesRuleY = DevicesY + DeviceStrip::Height + 10;
 const static int ApplyAllY = DevicesRuleY + 10;
 const static int ApplyAllHeight = 46;
-const static int TogetherHeight = 38, AnyoneWidth = 256;
+const static int TogetherHeight = 38, AnyoneWidth = 256, KeepWidth = 170;
 const static int SheetRowY = ApplyAllY + ApplyAllHeight + 8, SheetRowHeight = 30;
 const static int SheetButtonWidth = 150;
 const static int CombosButtonWidth = 150;
@@ -148,7 +148,8 @@ void TrackSelectionState::Init() {
   m_network.Resize(GetStateWidth(), GetStateHeight());
 
   // How sheet music is shown, and of what, at the end of the row
-  m_sheet_bundled = SheetView::IsBundled(m, m_state.track_properties);
+  m_sheet_bundled = SheetView::IsThere(m, m_state.track_properties);
+  m_sheet_sent = false;
 #ifdef __ANDROID__
   m_sheet_row = m_sheet_bundled;
 #else
@@ -171,6 +172,11 @@ void TrackSelectionState::Init() {
   m_together_row = Ensemble::Hosting() || Ensemble::Following();
   m_anyone_button = Ensemble::Hosting() ? ButtonState(GetStateWidth() - Layout::ScreenMarginX - AnyoneWidth,
                                                       TogetherY() + 4, AnyoneWidth, 30) : ButtonState();
+
+  const bool keeps = Ensemble::Following() && Ensemble::IsShared(m_state.song_path) && !Ensemble::IsSongOfGame();
+  m_keep_button = keeps ? ButtonState(GetStateWidth() - Layout::ScreenMarginX - KeepWidth, TogetherY() + 4,
+                                      KeepWidth, 30) : ButtonState();
+  m_song_kept = keeps && Ensemble::IsSongKept();
 
   // Beside Back
   m_combos_button = Layout::BottomLeft(1, GetStateHeight());
@@ -373,6 +379,10 @@ void TrackSelectionState::Update() {
       (m_anyone_button.w > 0) != Ensemble::Hosting())
     Resize();
 
+  ShareSheet();
+  if (Ensemble::TakeSheet())
+    Resize();
+
   // By the host, or anyone it lets
   const bool started = Ensemble::TakeStart(m_state.song_path) || Ensemble::TakeCue();
 
@@ -392,6 +402,12 @@ void TrackSelectionState::Update() {
   m_anyone_button.Update(MouseInfo(Mouse()));
   if (m_anyone_button.hit)
     Ensemble::SetAnyoneStarts(!Ensemble::AnyoneStarts());
+
+  m_keep_button.Update(MouseInfo(Mouse()));
+  if (m_keep_button.hit && !m_song_kept) {
+    m_kept_message = Ensemble::KeepSong();
+    m_song_kept = Ensemble::IsSongKept();
+  }
 
   m_continue_button.Update(MouseInfo(Mouse()));
   m_back_button.Update(MouseInfo(Mouse()));
@@ -590,6 +606,10 @@ void TrackSelectionState::Update() {
                 Ensemble::IsPlaying(m_state.song_path) ? "Join in where the others are." :
                 Ensemble::Following() ? "Play it alone, until the host starts it." :
                 "Click to begin playing with these settings.";
+
+  if (m_keep_button.hovering)
+    m_tooltip = !m_kept_message.empty() ? m_kept_message : m_song_kept ? "It's in My Music." :
+                "Saves the song in My Music, to play it any time.";
 
   if (m_anyone_button.hovering)
     m_tooltip = "Whether those that joined may start and pause the song for all too.";
@@ -901,6 +921,28 @@ void TrackSelectionState::Draw(Renderer &renderer) const {
   m_network.DrawPanel(renderer);
 }
 
+// The others may have no MuseScore, as on Android. What comes with the game
+// they have themselves.
+void TrackSelectionState::ShareSheet() {
+  if (m_sheet_sent || !Ensemble::Hosting() || !Ensemble::IsShared(m_state.song_path))
+    return;
+  if (m_sheet_job && !m_sheet_job->IsDone())
+    return;
+  const Notation::Score score = SheetView::ScoreOf(*m_state.midi, m_state.track_properties);
+  if (!SheetJob::IsBundled(score)) {
+    if (SheetJob::IsKept(score))
+      Ensemble::ShareSheet(SheetJob::Key(score));
+    else if (!m_sheet_job && SheetMusic::Available()) {
+      m_sheet_job = SheetJob::Start(score);
+      return;
+    }
+    // Maybe it's found later on
+    else if (SheetMusic::IsSearching())
+      return;
+  }
+  m_sheet_sent = true;
+}
+
 // What's played by hand here
 set<size_t> TrackSelectionState::OwnPart() const {
   set<size_t> tracks;
@@ -976,7 +1018,7 @@ void TrackSelectionState::DrawTogether(Renderer &renderer) const {
   if (!m_together_row)
     return;
   const int y = TogetherY(), x = Layout::ScreenMarginX + DeviceStrip::LabelWidth;
-  const int right = m_anyone_button.w > 0 ? m_anyone_button.x - 12 : GetStateWidth() - Layout::ScreenMarginX;
+  const int right = m_anyone_button.w > 0 ? m_anyone_button.x - 12 : m_keep_button.w > 0 ? m_keep_button.x - 12 : GetStateWidth() - Layout::ScreenMarginX;
 
   TextWriter label(Layout::ScreenMarginX, y + TogetherHeight / 2 - 11, renderer, false, 15);
   label << Text("Together", Gray);
@@ -989,6 +1031,8 @@ void TrackSelectionState::DrawTogether(Renderer &renderer) const {
   line(TogetherWho(), y, 14, White);
   line(TogetherParts(), y + 20, 13, Gray);
 
+  if (m_keep_button.w > 0)
+    Layout::DrawTextButton(renderer, m_keep_button, m_song_kept ? "In My Music" : "Keep the song", false, !m_song_kept);
   if (m_anyone_button.w > 0)
     Layout::DrawTextButton(renderer, m_anyone_button, Ensemble::AnyoneStarts() ? "Anyone can start and pause: on" : "Anyone can start and pause: off",
                            Ensemble::AnyoneStarts());

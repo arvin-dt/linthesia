@@ -121,6 +121,16 @@ private:
   std::set<size_t> OwnPart() const;
   bool m_together_row = false;
   ButtonState m_anyone_button;
+
+  // Host: its sheet music goes along, made first if need be
+  void ShareSheet();
+  bool m_sheet_sent = false;
+  std::shared_ptr<SheetJob> m_sheet_job;
+
+  // Guest: the song into My Music, unless it came with the game
+  ButtonState m_keep_button;
+  bool m_song_kept = false;
+  std::string m_kept_message;
   HomeButton m_home_button;
   VolumeSlider m_volume;
 };

@@ -54,6 +54,9 @@ public:
   // Whether it came with the game for those tracks, so it needs no MuseScore
   static bool IsBundled(const Midi &midi, const std::vector<Track::Properties> &tracks);
 
+  // Or there from before, so it can be shown without MuseScore
+  static bool IsThere(const Midi &midi, const std::vector<Track::Properties> &tracks);
+
   // If it's on and wasn't made yet
   void Open(const Midi &midi, const std::vector<Track::Properties> &tracks);
 

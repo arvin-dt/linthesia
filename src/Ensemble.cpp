@@ -8,6 +8,9 @@
 #include "Session.h"
 #include "UserSettings.h"
 #include "Progress.h"
+#include "MyMusic.h"
+#include "DataPaths.h"
+#include "SheetPages.h"
 #include "libmidi/Midi.h"
 
 #include <algorithm>
@@ -46,7 +49,8 @@ namespace Ensemble {
   // The song shared: here, and as it's sent
   static string s_path, s_name, s_data, s_checksum;
 
-  static bool s_song_pending = false;
+  static bool s_song_pending = false, s_sheet_pending = false;
+  static Fields s_sheet;           // Host: as it's sent
   static int s_started = 0;        // The run that was taken
 
   static Player s_own;               // What's played here
@@ -66,7 +70,8 @@ namespace Ensemble {
   void Reset() {
     s_clock = Clock();
     s_path = s_name = s_data = s_checksum = s_part_told = "";
-    s_song_pending = false;
+    s_song_pending = s_sheet_pending = false;
+    s_sheet.clear();
     s_started = 0;
     s_parts.clear();
     s_players.clear();
@@ -329,7 +334,98 @@ namespace Ensemble {
     if (checksum == s_checksum)
       return;
     s_checksum = checksum;
+    s_sheet.clear();
     Session().TellAll("song", SongFields());
+  }
+
+  // Less than what a message may be, in base64
+  static const size_t LargestSheet = 5 * 1024 * 1024;
+
+  void ShareSheet(const string &key) {
+    if (!Hosting() || Value(s_sheet, "key") == key)
+      return;
+    const SheetJob::FileData files = SheetJob::Kept(key);
+    Fields fields = { { "key", key }, { "files", to_string(files.size()) } };
+    size_t size = 0, i = 0;
+    for (const auto &file : files) {
+      gchar *text = g_base64_encode(reinterpret_cast<const guchar *>(file.second.data()), file.second.size());
+      fields["name" + to_string(i)] = file.first;
+      fields["data" + to_string(i)] = text;
+      g_free(text);
+      size += file.second.size();
+      ++i;
+    }
+    if (files.empty() || size > LargestSheet)
+      return;
+    s_sheet = fields;
+    Session().TellAll("sheet", s_sheet);
+  }
+
+  static void ReceiveSheet(const Fields &fields) {
+    SheetJob::FileData files;
+    const int64_t count = min<int64_t>(1000, Number(fields, "files"));
+    for (int64_t i = 0; i < count; ++i) {
+      gsize length = 0;
+      guchar *bytes = g_base64_decode(Value(fields, ("data" + to_string(i)).c_str()).c_str(), &length);
+      files[Value(fields, ("name" + to_string(i)).c_str())] = string(reinterpret_cast<const char *>(bytes), length);
+      g_free(bytes);
+    }
+    if (SheetJob::Keep(Value(fields, "key"), files))
+      s_sheet_pending = true;
+    else
+      cout << "WARNING :: the sheet music from " << HostName() << " can't be kept" << endl;
+  }
+
+  bool TakeSheet() {
+    const bool came = s_sheet_pending;
+    s_sheet_pending = false;
+    return came;
+  }
+
+  bool IsSongKept() {
+    string there, shared;
+    return !s_name.empty() && MyMusic::ReadMidi(MyMusic::Where() + "/" + s_name, there) &&
+           MyMusic::ReadMidi(s_path, shared) && there == shared;
+  }
+
+  static bool IsIn(const string &folder, const string &name, const string &data, int depth) {
+    GDir *dir = depth > 0 ? g_dir_open(folder.c_str(), 0, nullptr) : nullptr;
+    if (!dir)
+      return false;
+    bool found = false;
+    while (const gchar *entry = found ? nullptr : g_dir_read_name(dir)) {
+      const string path = folder + "/" + entry;
+      string there;
+      if (name == entry)
+        found = MyMusic::ReadMidi(path, there) && there == data;
+      else if (!strchr(entry, '.') || g_file_test(path.c_str(), G_FILE_TEST_IS_DIR))
+        found = IsIn(path, name, data, depth - 1);
+    }
+    g_dir_close(dir);
+    return found;
+  }
+
+  bool IsSongOfGame() {
+    // Looked for once
+    static string checked;
+    static bool result = false;
+    if (s_checksum != checked) {
+      string data;
+      checked = s_checksum;
+      result = MyMusic::ReadMidi(s_path, data) && IsIn(DataPaths::Music(), s_name, data, 5);
+    }
+    return result;
+  }
+
+  string KeepSong() {
+    string data;
+    if (s_path.empty() || !MyMusic::ReadMidi(s_path, data))
+      return "The song can't be read.";
+    MyMusic::Result result;
+    const string path = MyMusic::Add(data, s_name, MyMusic::Where(), result);
+    if (path.empty())
+      return "The song couldn't be kept.";
+    return result.added ? "Kept in My Music." : "It's in My Music already.";
   }
 
   void Go(int64_t position, int speed, int64_t delay) {
@@ -482,6 +578,8 @@ namespace Ensemble {
           s_players_told.clear();
           if (!s_checksum.empty())
             Session().TellMember(message.from, "song", SongFields());
+          if (!s_sheet.empty())
+            Session().TellMember(message.from, "sheet", s_sheet);
           if (s_clock.playing)
             Session().TellMember(message.from, "clock", ClockFields());
         } else if (message.verb == "part") {
@@ -503,6 +601,8 @@ namespace Ensemble {
       } else if (role == Net::Session::Joined) {
         if (message.verb == "song")
           Receive(fields);
+        else if (message.verb == "sheet")
+          ReceiveSheet(fields);
         else if (message.verb == "players")
           ReadPlayers(fields);
         else if (message.verb == "clock") {

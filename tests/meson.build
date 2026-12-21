@@ -55,7 +55,7 @@ foreach name : names
   # These use real MIDI connections and real time, so nothing else should run
   if name.startswith('alsa')
     test(name, run, args: ['alsa', program], suite: 'alsa', is_parallel: false, timeout: 120)
-  elif name == 'tape' or name == 'versions' or name == 'network'
+  elif name == 'tape' or name == 'versions'
     test(name, run, args: ['none', program], suite: 'game')
   else
     foreach size : [['800', '600'], ['1280', '720']]
@@ -63,7 +63,8 @@ foreach name : names
       # each read what the other copied
       test('@0@ @1@x@2@'.format(name, size[0], size[1]), run,
            args: ['none', program, size], suite: 'game', timeout: 240,
-           is_parallel: name != 'sheet' or host_machine.system() != 'darwin')
+           # network: both sizes would listen on the same ports of the loopback
+           is_parallel: name != 'network' and (name != 'sheet' or host_machine.system() != 'darwin'))
     endforeach
   endif
 endforeach

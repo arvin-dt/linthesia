@@ -137,6 +137,7 @@ void TrackSelectionState::Init() {
   m_continue_button = Layout::BottomRight(0, GetStateWidth(), GetStateHeight());
   m_learn_button = Layout::BottomRight(1, GetStateWidth(), GetStateHeight());
   m_exit_button = FullscreenButton::ExitInHeader(GetStateWidth());
+  m_network.Resize(GetStateWidth(), GetStateHeight());
 
   // How sheet music is shown, and of what, at the end of the row
   m_sheet_bundled = SheetView::IsBundled(m, m_state.track_properties);
@@ -337,6 +338,16 @@ void TrackSelectionState::Update() {
     return;
   }
 
+  // Open, it takes every click: one outside closes it
+  const bool network_was_open = m_network.IsOpen();
+  m_network.Update(MouseInfo(Mouse()));
+  if (network_was_open || m_network.IsOpen()) {
+    if (IsKeyPressed(KeyEscape))
+      m_network.Close();
+    m_tooltip = m_network.Tooltip();
+    return;
+  }
+
   for (int i = 0; i < Track::ModeCount; ++i)
     m_apply_all[i].Update(MouseInfo(Mouse()));
 
@@ -504,6 +515,9 @@ void TrackSelectionState::Update() {
 
   if (m_exit_button.hovering)
     m_tooltip = "Exit Linthesia.";
+
+  if (!m_network.Tooltip().empty())
+    m_tooltip = m_network.Tooltip();
 
   if (m_learn_button.hovering)
     m_tooltip = "The hardest parts, and those that come back.";
@@ -722,6 +736,7 @@ void TrackSelectionState::Draw(Renderer &renderer) const {
   m_home_button.Draw(renderer);
   m_fullscreen.Draw(renderer);
   Layout::DrawIconButton(renderer, m_exit_button, Layout::IconExit, "");
+  m_network.Draw(renderer);
 
   m_volume.Draw(renderer, m_state.base_volume);
 
@@ -736,7 +751,7 @@ void TrackSelectionState::Draw(Renderer &renderer) const {
   // And how long it lasts, at the speed it's played at
   const int speed = max(10, m_state.song_speed);
   const string length = STRING("  " << FormatDuration(m_state.midi->GetSongLengthInMicroseconds() / speed * 100));
-  const int title_width = m_exit_button.x - 12 - Layout::ScreenMarginX - TextWriter::Width(length, 14);
+  const int title_width = m_network.Left() - 12 - Layout::ScreenMarginX - TextWriter::Width(length, 14);
   int song_size = Layout::TitleFontSize;
   const string song = Layout::Fit(m_state.song_title, title_width, song_size, 14);
   TextWriter song_title(Layout::ScreenMarginX, Layout::ScreenMarginY - song_size - 10, renderer, false, song_size);
@@ -823,6 +838,8 @@ void TrackSelectionState::Draw(Renderer &renderer) const {
   for (size_t i = start; i < end; ++i) {
     m_track_tiles[i].Draw(renderer, m_state.midi, buttons, box);
   }
+
+  m_network.DrawPanel(renderer);
 }
 
 // Three columns of them, below the title

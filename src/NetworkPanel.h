@@ -1,0 +1,55 @@
+// -*- mode: c++; coding: utf-8 -*-
+
+// Linthesia
+
+// See COPYING for license information
+
+#ifndef __NETWORK_PANEL_H
+#define __NETWORK_PANEL_H
+
+#include <string>
+#include <vector>
+
+#include "GameState.h"
+#include "MenuLayout.h"
+
+class Renderer;
+
+// A small button in the header, left of Exit, and the panel it opens: the
+// network switched on or off, and the other Linthesias it finds (Net::Local)
+class NetworkPanel {
+public:
+  void Resize(int width, int height);
+  void Update(const MouseInfo &mouse);
+
+  // Only the button. The panel goes on top of everything else.
+  void Draw(Renderer &renderer) const;
+  void DrawPanel(Renderer &renderer) const;
+
+  // While it's open, nothing else should react to input
+  bool IsOpen() const { return m_open; }
+  void Close() { m_open = false; m_pressed_outside = false; }
+
+  const std::string &Tooltip() const { return m_tooltip; }
+
+  // Where the button starts: what's beside it in the header ends before
+  int Left() const { return m_button.x; }
+
+  // Rows of the list: more are counted, not shown
+  const static int MaxRows = 6;
+
+private:
+  int PanelHeight() const;
+
+  ButtonState m_button;
+  ButtonState m_panel;
+  ButtonState m_off;
+  ButtonState m_on;
+
+  bool m_open = false;
+  bool m_pressed_outside = false;
+  int m_width = 0;
+  std::string m_tooltip;
+};
+
+#endif // __NETWORK_PANEL_H

@@ -11,6 +11,7 @@
 #include "SongTile.h"
 #include "AppearancePanel.h"
 #include "ProfilePanel.h"
+#include "NetworkPanel.h"
 #include "HomeButton.h"
 #include "FullscreenButton.h"
 #include "CompatibleSystem.h"
@@ -195,6 +196,7 @@ private:
 
     AppearancePanel m_appearance;
     ProfilePanel m_profile;
+    NetworkPanel m_network;
 };
 
 #endif // __SONGLIB_STATE_H

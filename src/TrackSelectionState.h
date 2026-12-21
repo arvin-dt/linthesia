@@ -14,6 +14,7 @@
 #include "SheetView.h"
 #include "HomeButton.h"
 #include "FullscreenButton.h"
+#include "NetworkPanel.h"
 #include "VolumeSlider.h"
 #include "TrackTile.h"
 #include "libmidi/MidiTypes.h"
@@ -108,6 +109,7 @@ private:
 
   SharedState m_state;
   FullscreenButton m_fullscreen;
+  NetworkPanel m_network;
   HomeButton m_home_button;
   VolumeSlider m_volume;
 };

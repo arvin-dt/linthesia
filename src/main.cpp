@@ -932,10 +932,10 @@ int main(int argc, char *argv[]) {
       UserSetting::Set(MAX_KEY_KEY, max_key);
     }
 
-    // Other Linthesias on the network: only when asked for, in
-    // settings.ini for now (network=on), since it tells the device's name
-    Net::Discovery discovery;
-    if (UserSetting::Get(NETWORK_KEY, "off") == "on")
+    // Other Linthesias on the network: only when turned on (the Network
+    // button in the header), since it tells the device's name
+    Net::Discovery &discovery = Net::Local();
+    if (Net::Enabled())
       discovery.Start();
 
     DrawingArea da(sdl_window);

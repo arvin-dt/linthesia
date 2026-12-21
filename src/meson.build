@@ -77,6 +77,7 @@ game_sources = files(
   'SongInstrument.cpp',
   'Devices.cpp',
   'Network.cpp',
+  'NetworkPanel.cpp',
   'Learn.cpp',
   'LearnState.cpp',
   'AudioScan.cpp',

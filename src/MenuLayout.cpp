@@ -264,6 +264,17 @@ namespace Layout {
       renderer.DrawQuad(int(cx) + 4, int(cy) - 6, 2, 11);
       renderer.DrawPolygon({ { cx + 6, cy - 6 }, { cx + 9, cy - 4 }, { cx + 9, cy - 2 }, { cx + 6, cy - 4 } });
       break;
+    case IconNetwork: {
+      // Waves going out from a dot, as of Wi-Fi
+      renderer.DrawPolygon(Arc(cx, cy + 5, 1.8f, 1.8f));
+      for (int i = 1; i <= 3; ++i) {
+        const float outer = 2.2f + i * 3.4f, inner = outer - 2;
+        const Points a = Arc(cx, cy + 5, outer, outer, 45, 135), b = Arc(cx, cy + 5, inner, inner, 45, 135);
+        for (size_t j = 0; j + 1 < a.size(); ++j)
+          renderer.DrawPolygon({ a[j], a[j + 1], b[j + 1], b[j] });
+      }
+      break;
+    }
     case NoIcon:
       break;
     }

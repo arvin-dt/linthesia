@@ -63,6 +63,23 @@ namespace Net {
     return id;
   }
 
+  Discovery &Local() {
+    static Discovery local;
+    return local;
+  }
+
+  bool Enabled() {
+    return UserSetting::Get(NETWORK_KEY, "off") == "on";
+  }
+
+  void SetEnabled(bool on) {
+    UserSetting::Set(NETWORK_KEY, on ? "on" : "off");
+    if (on && !Local().Running())
+      Local().Start();
+    else if (!on)
+      Local().Stop();
+  }
+
   string DeviceName() {
 #ifdef __ANDROID__
     // "Amazon KFSNWI": Android's own name for the device needs a permission

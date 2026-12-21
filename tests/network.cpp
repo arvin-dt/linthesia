@@ -1,8 +1,10 @@
-// Other Linthesias on the network: what they announce, and who's listed.
-// Two in this process, over the loopback instead of broadcasts. Needs no window.
+// Other Linthesias on the network: what they announce, who's listed, and
+// the Network panel of the header. Over the loopback instead of broadcasts.
 
 #include "harness.h"
 #include "Network.h"
+#include "SongLibState.h"
+#include "TrackSelectionState.h"
 
 #include <glib.h>
 
@@ -109,12 +111,93 @@ static void TestSelf() {
   CHECK(a.Peers().empty());
 }
 
-int main() {
-  TestDir();
-  UserSetting::Initialize();
+static Net::Peer Fake(const string &id, const string &name, const string &platform, const string &address) {
+  Net::Peer peer;
+  peer.id = id;
+  peer.name = name;
+  peer.platform = platform;
+  peer.address = address;
+  peer.heard = g_get_monotonic_time();
+  return peer;
+}
+
+static void TestPanel() {
+  // Never the real network: other computers would be listed
+  Net::Discovery &local = Net::Local();
+  local.name = "This computer";
+  local.listen_port = 47834;
+  local.targets = { "127.0.0.1:47835" };
+
+  Start(new SongLibState(NewState()));
+  SongLibState *library = static_cast<SongLibState *>(state_manager->m_current_state);
+  NetworkPanel &panel = library->m_network;
+
+  // Off until it's turned on
+  CHECK(!Net::Enabled());
+  CHECK(!local.Running());
+  Click(panel.m_button);
+  REQUIRE(panel.IsOpen());
+  LeaveMouse();
+  Screenshot("network-off");
+
+  Click(panel.m_on);
+  CHECK(Net::Enabled());
+  CHECK(local.Running());
+  CHECK(panel.IsOpen());
+  LeaveMouse();
+  Screenshot("network-empty");
+
+  local.peers = { Fake("1", "Amazon KFSNWI", "android", "192.168.1.117"),
+                  Fake("2", "studio-mac", "macos", "192.168.1.20"),
+                  Fake("3", "A computer whose name is much too long to fit in the row", "linux", "10.0.0.3") };
+  Frame();
+  Screenshot("network-on");
+
+  // Kept, for the next start
+  CHECK_SAME(UserSetting::Get(NETWORK_KEY, ""), "on");
+
+  // A click outside closes it, and does nothing else
+  Click(20, library->GetStateHeight() / 2);
+  CHECK(!panel.IsOpen());
+
+  Click(panel.m_button);
+  REQUIRE(panel.IsOpen());
+  Click(panel.m_off);
+  CHECK(!Net::Enabled());
+  CHECK(!local.Running());
+  CHECK(local.Peers().empty());
+
+  // Escape closes it too
+  Press(KeyEscape);
+  CHECK(!panel.IsOpen());
+
+  // The song screen has it too, and Escape closes it there without leaving
+  const string path = Song("Classical/Clementi_Opus_36_no_1_First_Movement.mid");
+  SharedState state = NewState();
+  SongLibState::UseSong(state, new Midi(Midi::ReadFromFile(path)), path);
+  Start(new TrackSelectionState(state));
+  TrackSelectionState *tracks = dynamic_cast<TrackSelectionState *>(state_manager->m_current_state);
+  REQUIRE(tracks);
+  NetworkPanel &song = tracks->m_network;
+  Click(song.m_button);
+  REQUIRE(song.IsOpen());
+  Click(song.m_on);
+  CHECK(Net::Enabled());
+  local.peers = { Fake("1", "Amazon KFSNWI", "android", "192.168.1.117") };
+  LeaveMouse();
+  Screenshot("network-song");
+  Press(KeyEscape);
+  CHECK(!song.IsOpen());
+  CHECK(state_manager->m_current_state == tracks);
+  Net::SetEnabled(false);
+}
+
+int main(int argc, char **argv) {
+  StartGame(argc, argv);
   TestPackets();
   TestTwo();
   TestSelf();
+  TestPanel();
 
   // A device keeps its id
   const string id = Net::DeviceId();

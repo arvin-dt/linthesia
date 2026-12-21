@@ -507,7 +507,8 @@ void SongLibState::ListButton(size_t i) {
 }
 
 void SongLibState::SyncTyping() {
-    const bool wanted = m_searching && !AnyPanelOpen() && !m_profile.IsOpen() && !m_appearance.IsOpen();
+    const bool wanted = m_searching && !AnyPanelOpen() && !m_profile.IsOpen() && !m_appearance.IsOpen() &&
+                        !m_network.IsOpen();
     if (wanted && !m_typing) {
         TextInput::Begin(m_query, 60);
         TextInput::PassNavigation();
@@ -591,6 +592,7 @@ void SongLibState::PlaceControls() {
 
     m_appearance.Resize(GetStateWidth(), GetStateHeight());
     m_profile.Resize(GetStateWidth(), GetStateHeight());
+    m_network.Resize(GetStateWidth(), GetStateHeight());
 }
 
 void SongLibState::UpdateSongTilesPage() {
@@ -719,6 +721,7 @@ void SongLibState::Update() {
     if (MyMusic::HasDrops() && !m_record.IsOpen() && !m_link.IsOpen()) {
         m_profile.Close();
         m_appearance.Close();
+        m_network.Close();
         ImportDrops();
         return;
     }
@@ -759,13 +762,25 @@ void SongLibState::Update() {
         m_state.base_volume = VolumeSlider::Load();
 
     m_fullscreen.PlaceInHeader(GetStateWidth());
-    if (!m_profile.IsOpen() && !m_appearance.IsOpen())
+    if (!m_profile.IsOpen() && !m_appearance.IsOpen() && !m_network.IsOpen())
         m_fullscreen.Update(mouse);
     m_home_button.Update(mouse);
     if (IsKeyPressed(KeyHome) || m_home_button.Hit()) {
         m_profile.Close();
         m_appearance.Close();
+        m_network.Close();
         GoHome();
+        return;
+    }
+
+    // Open, it takes every click: one outside closes it
+    const bool network_was_open = m_network.IsOpen();
+    if (!m_profile.IsOpen() && !m_appearance.IsOpen())
+        m_network.Update(mouse);
+    if (network_was_open || m_network.IsOpen()) {
+        StopSample();
+        if (IsKeyPressed(KeyEscape))
+            m_network.Close();
         return;
     }
 
@@ -1620,6 +1635,7 @@ void SongLibState::Draw(Renderer &renderer) const {
     m_appearance.Draw(renderer);
     m_profile.Draw(renderer);
     m_fullscreen.Draw(renderer);
+    m_network.Draw(renderer);
     m_home_button.Draw(renderer);
 
     Layout::DrawIconButton(renderer, m_path_up_button, Layout::IconBack, "Back", false, !PathTitle().empty());
@@ -1710,6 +1726,7 @@ void SongLibState::Draw(Renderer &renderer) const {
     }
 
     m_appearance.DrawPanel(renderer);
+    m_network.DrawPanel(renderer);
 
     //TextWriter dbg(Layout::ScreenMarginX, GetStateHeight() - Layout::ScreenMarginY * 2, renderer, false, 14);
     //dbg << m_current_page;

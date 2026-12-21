@@ -79,6 +79,15 @@ namespace Net {
     std::vector<Peer> peers;
   };
 
+  // The game's own, updated by main(). Started when it's on.
+  Discovery &Local();
+
+  // Whether this device looks for others and shows itself to them: off
+  // until the user turns it on, since it tells the device's name. Kept in
+  // the settings; turning it on or off starts or stops Local().
+  bool Enabled();
+  void SetEnabled(bool on);
+
   // This device's id: random, made the first time, kept in the settings
   std::string DeviceId();
 

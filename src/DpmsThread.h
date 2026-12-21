@@ -21,9 +21,14 @@ public:
    */ 
   void pauseScreensaver(bool paused);
 
+  // Kept awake while devices do something together (Net::Session),
+  // whatever the game does meanwhile
+  void keepAwake(bool awake);
+
 private:
   bool                    m_is_keyboard_active = false;
   bool                    m_pause_saver = false;
+  bool                    m_keep_awake = false;
   bool                    m_should_exit = false;
   std::condition_variable m_should_exit_cv;
   std::mutex              m_should_exit_cv_m;

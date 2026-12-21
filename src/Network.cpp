@@ -6,6 +6,7 @@
 
 #include "Network.h"
 #include "UserSettings.h"
+#include "Session.h"
 
 #include <algorithm>
 #include <cstring>
@@ -74,10 +75,20 @@ namespace Net {
 
   void SetEnabled(bool on) {
     UserSetting::Set(NETWORK_KEY, on ? "on" : "off");
-    if (on && !Local().Running())
-      Local().Start();
-    else if (!on)
+    if (on)
+      StartLocal();
+    else {
+      LocalSession().Close();
       Local().Stop();
+    }
+  }
+
+  void StartLocal() {
+    if (Local().Running())
+      return;
+    // Its port is announced, for the others to join
+    LocalSession().Listen();
+    Local().Start(LocalSession().Port());
   }
 
   string DeviceName() {

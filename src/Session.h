@@ -1,0 +1,135 @@
+// -*- mode: c++; coding: utf-8 -*-
+
+// Linthesia
+
+// See COPYING for license information
+
+#ifndef __SESSION_H
+#define __SESSION_H
+
+#include <cstdint>
+#include <map>
+#include <string>
+#include <vector>
+
+#include "Network.h"
+
+typedef struct _GSocket GSocket;
+
+// Devices doing something together: one hosts, the others join it. Over
+// TCP, to the port each one announces (Net::Discovery). The host's clock
+// is the session's: those that joined learn how far theirs is from it, so
+// that a song can start at the same moment everywhere.
+//
+// While in one the device stays awake (main.cpp), and a dropped
+// connection isn't the end: the one that joined tries again for a while,
+// and the host keeps its place.
+namespace Net {
+
+  // A connection, and what's known of the device at the other end
+  struct Link {
+    GSocket *socket = nullptr;
+    bool connecting = false;   // TCP not up yet
+    std::string id, name, address;
+    std::string in, out;       // Lines not read yet, and not sent yet
+    int64_t heard = 0;         // Last time anything came
+    bool ended = false;        // Said bye (or busy): not coming back
+  };
+
+  class Session {
+  public:
+    enum Role { Alone, Hosting, Joined };
+
+    ~Session() { Close(); }
+
+    // Takes joins on a port of its own (0: any free one). False if it can't.
+    bool Listen(int port = 0);
+    int Port() const { return port; }
+
+    // Joins that one, which hosts. Not while hosting others.
+    bool Join(const Peer &host);
+
+    // Leaves the host, or lets go of all that joined
+    void Leave();
+
+    // Stops listening too
+    void Close();
+
+    // Often (each frame): takes joins, reads, keeps the clock. True when
+    // who's in the session, or how it's going, changed.
+    bool Update();
+
+    Role GetRole() const;
+    bool Active() const { return GetRole() != Alone; }
+
+    // Joined: the host, connected or being connected again
+    const std::string &HostId() const { return target.id; }
+    const std::string &HostName() const { return target.name; }
+    bool Connected() const;
+
+    // Hosting: who joined. Away ones dropped off and may come back.
+    struct Member {
+      std::string id, name, address;
+      bool away = false;
+    };
+    std::vector<Member> Members() const;
+
+    // The session's time, in microseconds of the host's
+    // g_get_monotonic_time. On the host it's its own.
+    int64_t HostNow() const;
+
+    // Joined: whether the clock is known yet, and how far off it may be
+    bool Synced() const;
+    int64_t Uncertainty() const;
+
+    // How long a dropped one is waited for
+    static const int64_t Patience;
+
+  private:
+    struct Sample { int64_t round_trip, offset; };
+
+    void Accept();
+    bool Read(Link &link);
+    void Flush(Link &link);
+    void Send(Link &link, const std::string &line);
+    bool Handle(Link &link, const std::string &line);
+    void Drop(Link &link);
+    void Retire(Link &link);
+    void Drain(bool all);
+    void Connect();
+    void Hello(Link &link);
+
+    GSocket *listener = nullptr;
+    int port = 0;
+
+    // Said their last: read until the other end closes too. Closed at
+    // once, with what it sent still unread, the system would reset the
+    // connection, and the last words could be lost on the way.
+    std::vector<Link> closing;
+
+    // Hosting
+    std::vector<Link> members;
+    std::map<std::string, Member> away;     // by id
+    std::map<std::string, int64_t> left_at; // when each went away
+
+    // Joined
+    Peer target;            // where the host is
+    Link host;
+    bool joined = false;    // wants to be in the host's session
+    int64_t dropped = 0;    // when the connection went, 0 while up
+    int64_t retry = 0;      // next attempt at connecting again
+    int64_t pinged = 0;
+    int pings = 0;
+    std::vector<Sample> samples;
+    int64_t offset = 0;     // host's time minus ours
+  };
+
+  // The game's own, beside Local(): listens while the network is on
+  Session &LocalSession();
+
+  // Lines of the session: a verb, then key=value, separated by tabs
+  std::string Line(const std::string &verb, const std::map<std::string, std::string> &fields);
+  bool ParseLine(const std::string &line, std::string &verb, std::map<std::string, std::string> &fields);
+}
+
+#endif // __SESSION_H

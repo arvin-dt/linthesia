@@ -5,7 +5,7 @@
 
 bool DpmsThread::expectedState() const
 {
-  return !(m_pause_saver || m_is_keyboard_active);
+  return !(m_pause_saver || m_is_keyboard_active || m_keep_awake);
 }
 
 void DpmsThread::run()
@@ -63,6 +63,17 @@ void DpmsThread::handleKeyPress()
   {
     std::unique_lock<std::mutex> cv_lock(m_should_exit_cv_m);
     m_is_keyboard_active = true;
+  }
+  m_should_exit_cv.notify_all();
+}
+
+void DpmsThread::keepAwake(bool awake)
+{
+  {
+    std::unique_lock<std::mutex> cv_lock(m_should_exit_cv_m);
+    if (m_keep_awake == awake)
+      return;
+    m_keep_awake = awake;
   }
   m_should_exit_cv.notify_all();
 }

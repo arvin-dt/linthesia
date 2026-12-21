@@ -88,6 +88,9 @@ namespace Net {
   bool Enabled();
   void SetEnabled(bool on);
 
+  // Local() and LocalSession() going, as when it's turned on
+  void StartLocal();
+
   // This device's id: random, made the first time, kept in the settings
   std::string DeviceId();
 

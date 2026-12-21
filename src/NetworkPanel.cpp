@@ -8,6 +8,7 @@
 #include "Appearance.h"
 #include "FullscreenButton.h"
 #include "Network.h"
+#include "Session.h"
 #include "Renderer.h"
 #include "TextWriter.h"
 
@@ -52,11 +53,57 @@ static const char *PlatformName(const string &platform) {
   return "";
 }
 
+// Joined, or hosting: a line on how it goes
+static bool HasStatus() {
+  return Net::Enabled() && Net::LocalSession().Active();
+}
+
+// Those found, and the host joined even while it isn't heard: its Leave
+// stays there
+static vector<Net::Peer> Rows() {
+  vector<Net::Peer> rows = Net::Local().Peers();
+  const Net::Session &session = Net::LocalSession();
+  if (session.GetRole() == Net::Session::Joined &&
+      none_of(rows.begin(), rows.end(), [&](const Net::Peer &p) { return p.id == session.HostId(); })) {
+    Net::Peer host;
+    host.id = session.HostId();
+    host.name = session.HostName();
+    rows.insert(rows.begin(), host);
+  }
+  return rows;
+}
+
+int NetworkPanel::RowsTop() const {
+  return m_panel.y + PanelPadding + TopHeight + (HasStatus() ? LineHeight + 4 : 0);
+}
+
 int NetworkPanel::PanelHeight() const {
-  const size_t peers = Net::Local().Peers().size();
+  const size_t peers = Rows().size();
   const int rows = !Net::Enabled() ? 0 :
     max(1, static_cast<int>(min<size_t>(peers, MaxRows)) + (peers > MaxRows ? 1 : 0));
-  return TopHeight + rows * RowHeight + PanelPadding;
+  return RowsTop() - m_panel.y + rows * RowHeight + PanelPadding - 4;
+}
+
+// What a device's row offers: joining it, leaving it, or only what it is
+NetworkPanel::Action NetworkPanel::ActionFor(const Net::Peer &peer, string &label) {
+  const Net::Session &session = Net::LocalSession();
+  label.clear();
+  switch (session.GetRole()) {
+  case Net::Session::Alone:
+    return peer.port > 0 ? Join : None;
+  case Net::Session::Joined:
+    return peer.id == session.HostId() ? Leave : None;
+  case Net::Session::Hosting:
+    for (const Net::Session::Member &member : session.Members())
+      if (member.id == peer.id)
+        label = member.away ? "Away" : "Joined";
+    return None;
+  }
+  return None;
+}
+
+static ButtonState ActionButton(int x, int width, int y) {
+  return ButtonState(x + width - 10 - 70, y + (RowHeight - 4 - 26) / 2, 70, 26);
 }
 
 void NetworkPanel::Resize(int width, int) {
@@ -115,6 +162,29 @@ void NetworkPanel::Update(const MouseInfo &mouse) {
     Net::SetEnabled(true);
   if (m_off.hit && Net::Enabled())
     Net::SetEnabled(false);
+
+  // Join or Leave, on the rows
+  m_actions.clear();
+  if (!Net::Enabled())
+    return;
+  const vector<Net::Peer> peers = Rows();
+  const int x = m_panel.x + PanelPadding, width = m_panel.w - 2*PanelPadding;
+  int y = RowsTop();
+  for (size_t i = 0; i < peers.size() && i < MaxRows; ++i, y += RowHeight) {
+    string label;
+    const Action action = ActionFor(peers[i], label);
+    m_actions.push_back(ActionButton(x, width, y));
+    ButtonState &button = m_actions.back();
+    if (action == None)
+      continue;
+    button.Update(mouse);
+    if (button.hovering)
+      m_tooltip = action == Join ? "Join it: play together, with its clock." : "Leave it.";
+    if (button.hit && action == Join)
+      Net::LocalSession().Join(peers[i]);
+    if (button.hit && action == Leave)
+      Net::LocalSession().Leave();
+  }
 }
 
 void NetworkPanel::Draw(Renderer &renderer) const {
@@ -164,6 +234,29 @@ void NetworkPanel::DrawPanel(Renderer &renderer) const {
   if (!on)
     return;
 
+  // How the session goes
+  const Net::Session &session = Net::LocalSession();
+  if (HasStatus()) {
+    y += 4;
+    string status;
+    if (session.GetRole() == Net::Session::Hosting) {
+      size_t here = 0, away = 0;
+      for (const Net::Session::Member &member : session.Members())
+        ++(member.away ? away : here);
+      status = to_string(here) + (here == 1 ? " device" : " devices") + " joined this one";
+      if (away)
+        status += ", " + to_string(away) + " away";
+      status += ".";
+    } else if (!session.Connected())
+      status = "Connecting to " + session.HostName() + "...";
+    else if (!session.Synced())
+      status = "Joined " + session.HostName() + ", setting the clocks...";
+    else
+      status = "Joined " + session.HostName() + ": clocks agree within " +
+               to_string(max<int64_t>(1, (session.Uncertainty() + 999) / 1000)) + " ms.";
+    line(status, White, 14);
+  }
+
   y += 12;
   {
     TextWriter heading(x, y, renderer, false, 14);
@@ -171,7 +264,7 @@ void NetworkPanel::DrawPanel(Renderer &renderer) const {
   }
   y += LineHeight + 6;
 
-  const vector<Net::Peer> &peers = local.Peers();
+  const vector<Net::Peer> peers = Rows();
   if (peers.empty()) {
     TextWriter writer(x, y + 8, renderer, false, 13);
     writer << Text("Nothing yet: open Linthesia on another device.", dim);
@@ -185,14 +278,25 @@ void NetworkPanel::DrawPanel(Renderer &renderer) const {
 
     // Its name, and below it what it is and where
     const string platform = PlatformName(peer.platform);
-    const string details = platform.empty() ? peer.address : platform + " \u00B7 " + peer.address;
+    const string details = peer.address.empty() ? "Not heard on the network now" :
+                           platform.empty() ? peer.address : platform + " \u00B7 " + peer.address;
     {
       TextWriter name(x + 10, y + 4, renderer, false, 14);
-      name << Shorten(peer.name, width - 20, 14);
+      name << Shorten(peer.name, width - 20 - 80, 14);
     }
     {
       TextWriter what(x + 10, y + 23, renderer, false, 12);
-      what << Text(Shorten(details, width - 20, 12), dim);
+      what << Text(Shorten(details, width - 20 - 80, 12), dim);
+    }
+
+    string label;
+    const Action action = ActionFor(peer, label);
+    const ButtonState button = i < m_actions.size() ? m_actions[i] : ActionButton(x, width, y);
+    if (action != None)
+      Layout::DrawTextButton(renderer, button, action == Join ? "Join" : "Leave");
+    else if (!label.empty()) {
+      TextWriter tag(button.x + button.w - TextWriter::Width(label, 13), button.y + 5, renderer, false, 13);
+      tag << Text(label, dim);
     }
   }
   if (peers.size() > MaxRows) {

@@ -37,6 +37,7 @@
 #include "ProfilePanel.h"
 #include "Progress.h"
 #include "Network.h"
+#include "Session.h"
 #ifdef __ANDROID__
 #include "AndroidFiles.h"
 #endif
@@ -935,8 +936,9 @@ int main(int argc, char *argv[]) {
     // Other Linthesias on the network: only when turned on (the Network
     // button in the header), since it tells the device's name
     Net::Discovery &discovery = Net::Local();
+    Net::Session &session = Net::LocalSession();
     if (Net::Enabled())
-      discovery.Start();
+      Net::StartLocal();
 
     DrawingArea da(sdl_window);
     da.on_configure_event();
@@ -947,6 +949,15 @@ int main(int argc, char *argv[]) {
         for (const Net::Peer &peer : discovery.Peers())
           cout << "  " << peer.name << " (" << peer.platform << ") at " << peer.address << endl;
       }
+      if (session.Update()) {
+        if (session.GetRole() == Net::Session::Joined)
+          cout << "Session: joined " << session.HostName() << (session.Connected() ? "" : " (connecting)")
+               << (session.Synced() ? ", clock within " + to_string(session.Uncertainty() / 1000) + " ms" : "") << endl;
+        else
+          cout << "Session: " << session.Members().size() << " joined this one" << endl;
+      }
+      // Asleep, it would leave the others
+      dpms_thread->keepAwake(session.Active());
 
       SDL_Event Event;
       while (SDL_PollEvent(&Event))
@@ -964,6 +975,7 @@ int main(int argc, char *argv[]) {
     // Closing the window in the middle of a song still saves it
     PlayingState::SaveActive();
     Progress::Close();
+    session.Close();
     discovery.Stop();
 
     midiStop();

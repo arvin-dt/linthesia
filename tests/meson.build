@@ -39,7 +39,7 @@ executable('linthesia-sheets', 'make-sheets.cpp', config,
 test_flags = test_args + ['-fno-access-control', '-Wno-unused-function', '-Wno-unused-variable']
 
 # The ALSA ones only where there's ALSA
-names = ['tape', 'versions', 'network', 'sections', 'library', 'freeplay', 'split', 'streak', 'help', 'sheet']
+names = ['tape', 'versions', 'network', 'session', 'sections', 'library', 'freeplay', 'split', 'streak', 'help', 'sheet']
 if host_machine.system() == 'linux'
   names += ['alsa_metronome', 'alsa_input']
 endif
@@ -55,7 +55,7 @@ foreach name : names
   # These use real MIDI connections and real time, so nothing else should run
   if name.startswith('alsa')
     test(name, run, args: ['alsa', program], suite: 'alsa', is_parallel: false, timeout: 120)
-  elif name == 'tape' or name == 'versions'
+  elif name == 'tape' or name == 'versions' or name == 'session'
     test(name, run, args: ['none', program], suite: 'game')
   else
     foreach size : [['800', '600'], ['1280', '720']]

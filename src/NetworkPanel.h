@@ -12,6 +12,7 @@
 
 #include "GameState.h"
 #include "MenuLayout.h"
+#include "Network.h"
 
 class Renderer;
 
@@ -39,7 +40,14 @@ public:
   const static int MaxRows = 6;
 
 private:
+  enum Action { None, Join, Leave };
+  static Action ActionFor(const Net::Peer &peer, std::string &label);
+
+  int RowsTop() const;
   int PanelHeight() const;
+
+  // Of the rows shown, in order
+  std::vector<ButtonState> m_actions;
 
   ButtonState m_button;
   ButtonState m_panel;

@@ -3,6 +3,7 @@
 
 #include "harness.h"
 #include "Network.h"
+#include "Session.h"
 #include "SongLibState.h"
 #include "TrackSelectionState.h"
 
@@ -155,6 +156,41 @@ static void TestPanel() {
 
   // Kept, for the next start
   CHECK_SAME(UserSetting::Get(NETWORK_KEY, ""), "on");
+
+  // Joining one: a host in this process, listed like the others
+  Net::Session host;
+  REQUIRE(host.Listen());
+  CHECK(Net::LocalSession().Port() > 0);
+  Net::Peer studio = Fake("2", "studio-mac", "macos", "127.0.0.1");
+  studio.port = host.Port();
+  local.peers[1] = studio;
+  Frame();
+  REQUIRE(panel.m_actions.size() == 3);
+  Click(panel.m_actions[1]);
+  Net::Session &session = Net::LocalSession();
+  CHECK(session.GetRole() == Net::Session::Joined);
+  for (int i = 0; i < 400 && !(session.Connected() && session.Synced()); ++i) {
+    host.Update();
+    session.Update();
+    g_usleep(5000);
+  }
+  CHECK(session.Connected() && session.Synced());
+  CHECK(host.Members().size() == 1);
+  for (Net::Peer &peer : local.peers)
+    peer.heard = g_get_monotonic_time();
+  LeaveMouse();
+  Screenshot("network-joined");
+
+  // Joined, the others can't be joined; Leave is on the host's row
+  Click(panel.m_actions[0]);
+  CHECK(session.HostId() == "2");
+  Click(panel.m_actions[1]);
+  CHECK(!session.Active());
+  for (int i = 0; i < 100 && !host.Members().empty(); ++i) {
+    host.Update();
+    g_usleep(5000);
+  }
+  CHECK(host.Members().empty());
 
   // A click outside closes it, and does nothing else
   Click(20, library->GetStateHeight() / 2);

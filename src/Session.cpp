@@ -1,0 +1,551 @@
+// -*- mode: c++; coding: utf-8 -*-
+
+// Linthesia
+
+// See COPYING for license information
+
+#include "Session.h"
+
+#include <algorithm>
+#include <iostream>
+
+#include <gio/gio.h>
+
+using namespace std;
+
+namespace Net {
+
+  const int64_t Session::Patience = 60 * G_USEC_PER_SEC;
+
+  // Silent this long, a connection is taken as gone (the other device
+  // slept, or left the network without a word). Pings keep it busy.
+  static const int64_t Quiet = 6 * G_USEC_PER_SEC;
+
+  // Pings: often at first, to know the clock soon, then now and then
+  static const int FastPings = 10;
+  static const int64_t FastEvery = G_USEC_PER_SEC / 10;
+  static const int64_t SlowEvery = 2 * G_USEC_PER_SEC;
+
+  // The clock goes by the quickest round trips of the last ones: those
+  // waited least in queues on the way, so they're the most even
+  static const size_t KeptSamples = 16;
+  static const size_t NeededSamples = 4;
+
+  static const int64_t RetryEvery = 2 * G_USEC_PER_SEC;
+
+  // More than any line should be: someone sending junk
+  static const size_t MaxLine = 64 * 1024;
+
+  Session &LocalSession() {
+    static Session session;
+    return session;
+  }
+
+  // Tabs and line breaks separate: values can't hold them
+  static string Clean(string s) {
+    replace(s.begin(), s.end(), '\t', ' ');
+    replace(s.begin(), s.end(), '\n', ' ');
+    replace(s.begin(), s.end(), '\r', ' ');
+    return s;
+  }
+
+  string Line(const string &verb, const map<string, string> &fields) {
+    string line = verb;
+    for (const auto &field : fields)
+      line += "\t" + Clean(field.first) + "=" + Clean(field.second);
+    return line + "\n";
+  }
+
+  bool ParseLine(const string &line, string &verb, map<string, string> &fields) {
+    fields.clear();
+    size_t start = 0;
+    size_t tab = line.find('\t');
+    verb = line.substr(0, tab);
+    while (tab != string::npos) {
+      start = tab + 1;
+      tab = line.find('\t', start);
+      const string field = line.substr(start, tab == string::npos ? string::npos : tab - start);
+      const size_t equal = field.find('=');
+      if (equal != string::npos)
+        fields[field.substr(0, equal)] = field.substr(equal + 1);
+    }
+    return !verb.empty();
+  }
+
+  static int64_t Number(const map<string, string> &fields, const string &key) {
+    auto i = fields.find(key);
+    return i == fields.end() ? 0 : g_ascii_strtoll(i->second.c_str(), nullptr, 10);
+  }
+
+  static string Field(const map<string, string> &fields, const string &key) {
+    auto i = fields.find(key);
+    return i == fields.end() ? "" : i->second;
+  }
+
+  static void Warn(const char *what, GError *error) {
+    cout << "WARNING :: " << what << ": " << (error ? error->message : "?") << endl;
+    if (error)
+      g_error_free(error);
+  }
+
+  bool Session::Listen(int wanted) {
+    if (listener)
+      return true;
+    GError *error = nullptr;
+    listener = g_socket_new(G_SOCKET_FAMILY_IPV4, G_SOCKET_TYPE_STREAM, G_SOCKET_PROTOCOL_TCP, &error);
+    if (!listener) {
+      Warn("can't take joins", error);
+      return false;
+    }
+    g_socket_set_blocking(listener, FALSE);
+
+    GInetAddress *any = g_inet_address_new_any(G_SOCKET_FAMILY_IPV4);
+    GSocketAddress *here = g_inet_socket_address_new(any, wanted);
+    const bool bound = g_socket_bind(listener, here, TRUE, &error) && g_socket_listen(listener, &error);
+    g_object_unref(here);
+    g_object_unref(any);
+    if (!bound) {
+      Warn("can't take joins", error);
+      g_object_unref(listener);
+      listener = nullptr;
+      return false;
+    }
+
+    GSocketAddress *local = g_socket_get_local_address(listener, nullptr);
+    port = local ? g_inet_socket_address_get_port(G_INET_SOCKET_ADDRESS(local)) : 0;
+    if (local)
+      g_object_unref(local);
+    return true;
+  }
+
+  void Session::Close() {
+    Leave();
+    // Quitting: a moment for the byes to go
+    const int64_t end = g_get_monotonic_time() + G_USEC_PER_SEC / 4;
+    while (!closing.empty() && g_get_monotonic_time() < end) {
+      Drain(false);
+      g_usleep(5000);
+    }
+    Drain(true);
+    if (listener) {
+      g_socket_close(listener, nullptr);
+      g_object_unref(listener);
+      listener = nullptr;
+    }
+    port = 0;
+  }
+
+  void Session::Drop(Link &link) {
+    if (link.socket) {
+      g_socket_close(link.socket, nullptr);
+      g_object_unref(link.socket);
+      link.socket = nullptr;
+    }
+    link.connecting = false;
+    link.in.clear();
+    link.out.clear();
+  }
+
+  void Session::Retire(Link &link) {
+    if (!link.socket)
+      return;
+    if (link.connecting) {
+      Drop(link);
+      return;
+    }
+    Flush(link);
+    g_socket_shutdown(link.socket, FALSE, TRUE, nullptr);
+    Link last;
+    last.socket = link.socket;
+    last.heard = g_get_monotonic_time();
+    closing.push_back(last);
+    link.socket = nullptr;
+    Drop(link);
+  }
+
+  void Session::Drain(bool all) {
+    const int64_t now = g_get_monotonic_time();
+    for (size_t i = 0; i < closing.size();) {
+      Link &link = closing[i];
+      char buffer[1024];
+      bool done = all || now - link.heard > Quiet / 3;
+      while (!done) {
+        GError *error = nullptr;
+        const gssize size = g_socket_receive(link.socket, buffer, sizeof buffer, nullptr, &error);
+        if (size < 0) {
+          done = !g_error_matches(error, G_IO_ERROR, G_IO_ERROR_WOULD_BLOCK);
+          g_error_free(error);
+          break;
+        }
+        done = size == 0;
+      }
+      if (done) {
+        Drop(link);
+        closing.erase(closing.begin() + i);
+      } else
+        ++i;
+    }
+  }
+
+  void Session::Leave() {
+    if (joined && host.socket && !host.connecting)
+      Send(host, Line("bye", {}));
+    Retire(host);
+    host = Link();
+    target = Peer();
+    joined = false;
+    dropped = 0;
+    samples.clear();
+    pings = 0;
+    offset = 0;
+
+    for (Link &member : members) {
+      Send(member, Line("bye", {}));
+      Retire(member);
+    }
+    members.clear();
+    away.clear();
+    left_at.clear();
+  }
+
+  Session::Role Session::GetRole() const {
+    if (joined)
+      return Joined;
+    return members.empty() && away.empty() ? Alone : Hosting;
+  }
+
+  bool Session::Connected() const {
+    return joined && host.socket && !host.connecting && !host.id.empty();
+  }
+
+  vector<Session::Member> Session::Members() const {
+    vector<Member> list;
+    for (const Link &link : members)
+      if (!link.id.empty())
+        list.push_back({ link.id, link.name, link.address, false });
+    for (const auto &gone : away)
+      list.push_back(gone.second);
+    return list;
+  }
+
+  int64_t Session::HostNow() const {
+    return g_get_monotonic_time() + (joined ? offset : 0);
+  }
+
+  bool Session::Synced() const {
+    return !joined || samples.size() >= NeededSamples;
+  }
+
+  int64_t Session::Uncertainty() const {
+    if (!joined)
+      return 0;
+    int64_t best = INT64_MAX;
+    for (const Sample &s : samples)
+      best = min(best, s.round_trip);
+    return samples.empty() ? INT64_MAX : best / 2;
+  }
+
+  void Session::Send(Link &link, const string &line) {
+    link.out += line;
+  }
+
+  void Session::Flush(Link &link) {
+    while (link.socket && !link.connecting && !link.out.empty()) {
+      GError *error = nullptr;
+      const gssize sent = g_socket_send(link.socket, link.out.data(), link.out.size(), nullptr, &error);
+      if (sent < 0) {
+        const bool later = g_error_matches(error, G_IO_ERROR, G_IO_ERROR_WOULD_BLOCK);
+        g_error_free(error);
+        if (!later)
+          Drop(link);
+        return;
+      }
+      link.out.erase(0, sent);
+    }
+  }
+
+  // False when the connection ended
+  bool Session::Read(Link &link) {
+    char buffer[4096];
+    bool open = true;
+    for (;;) {
+      GError *error = nullptr;
+      const gssize size = g_socket_receive(link.socket, buffer, sizeof buffer, nullptr, &error);
+      if (size < 0) {
+        open = g_error_matches(error, G_IO_ERROR, G_IO_ERROR_WOULD_BLOCK);
+        g_error_free(error);
+        break;
+      }
+      // Ended, though what came before is still to be read: a bye
+      if (size == 0) {
+        open = false;
+        break;
+      }
+      link.in.append(buffer, size);
+      link.heard = g_get_monotonic_time();
+      if (link.in.size() > MaxLine && link.in.find('\n') == string::npos)
+        return false;
+    }
+
+    size_t end;
+    while (link.socket && (end = link.in.find('\n')) != string::npos) {
+      const string line = link.in.substr(0, end);
+      link.in.erase(0, end + 1);
+      if (!Handle(link, line))
+        return false;
+    }
+    return open;
+  }
+
+  void Session::Hello(Link &link) {
+    Discovery &local = Local();
+    Send(link, Line("hello", { { "id", local.Id().empty() ? DeviceId() : local.Id() },
+                               { "name", local.Name().empty() ? DeviceName() : local.Name() } }));
+  }
+
+  // False to end the connection
+  bool Session::Handle(Link &link, const string &line) {
+    string verb;
+    map<string, string> fields;
+    if (!ParseLine(line, verb, fields))
+      return true;
+
+    if (verb == "hello") {
+      link.id = Field(fields, "id");
+      link.name = Field(fields, "name");
+      return !link.id.empty();
+    }
+    if (verb == "bye") {
+      link.ended = true;
+      return false;
+    }
+
+    // The host answers pings with its time
+    if (verb == "ping") {
+      Send(link, Line("pong", { { "t", Field(fields, "t") },
+                                { "h", to_string(g_get_monotonic_time()) } }));
+      return true;
+    }
+
+    // Its time was taken halfway through, as far as we can tell
+    if (verb == "pong" && &link == &host) {
+      const int64_t now = g_get_monotonic_time(), sent = Number(fields, "t");
+      if (sent <= 0 || sent > now)
+        return true;
+      const int64_t round_trip = now - sent;
+      samples.push_back({ round_trip, Number(fields, "h") - (sent + now) / 2 });
+      if (samples.size() > KeptSamples)
+        samples.erase(samples.begin());
+      const Sample &best = *min_element(samples.begin(), samples.end(),
+                                        [](const Sample &a, const Sample &b) { return a.round_trip < b.round_trip; });
+      offset = best.offset;
+      return true;
+    }
+
+    // Hosting someone else, or not taking joins
+    if (verb == "busy") {
+      link.ended = true;
+      return false;
+    }
+
+    // Unknown: from a later version
+    return true;
+  }
+
+  void Session::Accept() {
+    for (;;) {
+      GError *error = nullptr;
+      GSocket *socket = g_socket_accept(listener, nullptr, &error);
+      if (!socket) {
+        g_error_free(error);
+        return;
+      }
+      g_socket_set_blocking(socket, FALSE);
+      Link link;
+      link.socket = socket;
+      link.heard = g_get_monotonic_time();
+      GSocketAddress *remote = g_socket_get_remote_address(socket, nullptr);
+      if (remote && G_IS_INET_SOCKET_ADDRESS(remote)) {
+        gchar *text = g_inet_address_to_string(g_inet_socket_address_get_address(G_INET_SOCKET_ADDRESS(remote)));
+        link.address = text;
+        g_free(text);
+      }
+      if (remote)
+        g_object_unref(remote);
+
+      // One session at a time: joined to another, it can't host
+      if (joined) {
+        Send(link, Line("busy", {}));
+        Retire(link);
+        continue;
+      }
+      Hello(link);
+      members.push_back(link);
+    }
+  }
+
+  bool Session::Join(const Peer &peer) {
+    if (GetRole() == Hosting || peer.port <= 0 || peer.address.empty())
+      return false;
+    Leave();
+    target = peer;
+    joined = true;
+    host.id = peer.id;
+    host.name = peer.name;
+    host.address = peer.address;
+    Connect();
+    return true;
+  }
+
+  void Session::Connect() {
+    Drop(host);
+    samples.clear();
+    pings = 0;
+    retry = g_get_monotonic_time() + RetryEvery;
+
+    GError *error = nullptr;
+    host.socket = g_socket_new(G_SOCKET_FAMILY_IPV4, G_SOCKET_TYPE_STREAM, G_SOCKET_PROTOCOL_TCP, &error);
+    if (!host.socket) {
+      Warn("can't join", error);
+      return;
+    }
+    g_socket_set_blocking(host.socket, FALSE);
+    GSocketAddress *address = g_inet_socket_address_new_from_string(target.address.c_str(), target.port);
+    const bool now = address && g_socket_connect(host.socket, address, nullptr, &error);
+    if (address)
+      g_object_unref(address);
+    if (now)
+      host.connecting = false;
+    else if (error && g_error_matches(error, G_IO_ERROR, G_IO_ERROR_PENDING)) {
+      host.connecting = true;
+      g_error_free(error);
+    } else {
+      if (error)
+        g_error_free(error);
+      Drop(host);
+      return;
+    }
+    host.heard = g_get_monotonic_time();
+    host.id.clear();   // known again from its hello
+    host.ended = false;
+    Hello(host);
+  }
+
+  bool Session::Update() {
+    bool changed = false;
+    const int64_t now = g_get_monotonic_time();
+    Drain(false);
+
+    if (listener) {
+      const size_t before = members.size();
+      Accept();
+      changed |= members.size() != before;
+    }
+
+    // Hosting
+    for (size_t i = 0; i < members.size();) {
+      Link &link = members[i];
+      const string known = link.id;
+      bool alive = Read(link) && link.socket;
+      Flush(link);
+      alive = alive && link.socket && now - link.heard < Quiet;
+      if (!link.id.empty() && known.empty()) {
+        // Back in time: its place is its own again
+        away.erase(link.id);
+        left_at.erase(link.id);
+        // Joined twice (it came back before the old connection was
+        // known to be gone): the new one counts
+        for (size_t j = 0; j < members.size(); ++j)
+          if (j != i && members[j].id == link.id) {
+            Drop(members[j]);
+            members[j].id.clear();
+          }
+        changed = true;
+      }
+      if (alive) {
+        ++i;
+        continue;
+      }
+      // Gone without a bye: kept for a while, in case it comes back
+      if (!link.id.empty() && !link.ended) {
+        away[link.id] = { link.id, link.name, link.address, true };
+        left_at[link.id] = now;
+      }
+      changed |= !link.id.empty();
+      Drop(link);
+      members.erase(members.begin() + i);
+    }
+    for (auto i = left_at.begin(); i != left_at.end();) {
+      if (now - i->second > Patience) {
+        away.erase(i->first);
+        i = left_at.erase(i);
+        changed = true;
+      } else
+        ++i;
+    }
+
+    // Joined
+    if (!joined)
+      return changed;
+
+    if (host.socket && host.connecting) {
+      if (g_socket_condition_check(host.socket, G_IO_OUT)) {
+        GError *error = nullptr;
+        if (g_socket_check_connect_result(host.socket, &error)) {
+          host.connecting = false;
+        } else {
+          g_error_free(error);
+          Drop(host);
+        }
+      } else if (now - host.heard > Quiet)
+        Drop(host);
+    }
+
+    if (host.socket && !host.connecting) {
+      const bool had_id = !host.id.empty(), was_synced = Synced();
+      bool alive = Read(host);
+      if (alive && host.socket && now - pinged >= (pings < FastPings ? FastEvery : SlowEvery)) {
+        Send(host, Line("ping", { { "t", to_string(now) } }));
+        pinged = now;
+        ++pings;
+      }
+      Flush(host);
+      alive = alive && host.socket && now - host.heard < Quiet;
+      changed |= had_id != !host.id.empty() || was_synced != Synced();
+      if (!alive && host.ended) {
+        // A bye, or a busy host: that's the end of it
+        Leave();
+        return true;
+      }
+      if (!alive) {
+        Drop(host);
+        changed = true;
+      } else if (dropped) {
+        dropped = 0;
+        changed = true;
+      }
+    }
+
+    if (!host.socket) {
+      if (!dropped) {
+        dropped = now;
+        changed = true;
+      }
+      if (now - dropped > Patience) {
+        Leave();
+        return true;
+      }
+      if (now >= retry) {
+        // Started again, the host listens on another port, or got another
+        // address: as it announces now
+        for (const Peer &peer : Local().Peers())
+          if (peer.id == target.id && peer.port > 0) {
+            target.address = peer.address;
+            target.port = peer.port;
+          }
+        Connect();
+      }
+    }
+    return changed;
+  }
+}

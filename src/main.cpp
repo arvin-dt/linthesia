@@ -453,6 +453,10 @@ bool DrawingArea::on_key_press(SDL_KeyboardEvent& event) {
       state_manager->KeyPress(KeyHands);
     break;
   case SDLK_F6:       state_manager->KeyPress(KeyF6);      break;
+  case SDLK_F10:
+    if (!event.repeat)
+      state_manager->KeyPress(KeyControls);
+    break;
 
   // These letters don't play notes. With Ctrl and such they're something else.
   case SDLK_a: case SDLK_k: case SDLK_l: case SDLK_z: case SDLK_x: case SDLK_c: case SDLK_m:

@@ -22,12 +22,30 @@ class SheetView {
 public:
   ~SheetView();
 
-  // What the current profile last chose
-  void Load();
-  bool IsOn() const { return m_mode != Off; }
-  bool IsFull() const { return m_mode == Full; }
+  // Off, above the falling notes, instead of them, or instead of them and
+  // the keys
+  enum Mode { Off, Above, Full, Only, ModeCount };
 
-  // Off, above the falling notes, instead of them, and off again
+  // What the current profile last chose, for any song
+  void Load();
+  // For this song, or if it's never been chosen for it, for any
+  void Load(const Midi &midi) { m_mode = Chosen(midi); }
+  static Mode Chosen(const Midi &midi);
+  // For this song, and the next one that has none
+  static void Choose(const Midi &midi, Mode mode);
+
+  Mode GetMode() const { return m_mode; }
+  bool IsOn() const { return m_mode != Off; }
+  // Instead of the falling notes, or also of the keys
+  bool IsFull() const { return m_mode == Full || m_mode == Only; }
+  // Without the keys, for who reads music
+  bool IsOnly() const { return m_mode == Only; }
+
+  // What the button that changes it says
+  std::string ModeName() const;
+
+  // Off, above the falling notes, instead of them, instead of them and the
+  // keys, and off again
   void Toggle(const Midi &midi, const std::vector<Track::Properties> &tracks);
 
   // What's written of a song, with the tracks chosen for it
@@ -88,7 +106,6 @@ public:
   void Draw(Renderer &renderer, int x, int y);
 
 private:
-  enum Mode { Off, Above, Full };
 
   // How large the lines are, how many there are and how far apart
   struct Layout { double scale; int rows, row; };
@@ -97,7 +114,6 @@ private:
 
   void DrawLine(Renderer &renderer, size_t line, int x, double y, double scale, int top, int bottom);
   SDL_Texture *Texture(int page);
-  void Save() const;
 
   Mode m_mode = Off;
   bool m_ready = false, m_free = false, m_scrolled = false;

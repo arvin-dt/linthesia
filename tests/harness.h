@@ -213,7 +213,8 @@ static void Screenshot(const string &name) {
 
   // It normally presents, after which nothing can be read
   Renderer renderer(sdl_window);
-  Renderer::Clear(Renderer::ToColor(64, 64, 64));
+  // As the game does, in the light look too
+  Renderer::Clear(Appearance::Map(Renderer::ToColor(64, 64, 64)));
   state_manager->m_current_state->Draw(renderer);
 
   const char *folder = getenv("LINTHESIA_TEST_SHOTS");

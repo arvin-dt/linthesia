@@ -8,6 +8,7 @@
 
 #include "KeyboardDisplay.h"
 #include "TrackProperties.h"
+#include "TrackStore.h"
 #include "LinthesiaError.h"
 #include "StringUtil.h"
 
@@ -568,8 +569,12 @@ void KeyboardDisplay::DrawNotePass(Renderer &renderer, const Tga *tex_white, con
 
   const KeySizes sizes = GetKeySizes();
 
-  bool drawing_black = false;
-  for (int toggle = 0; toggle < 2; ++toggle) {
+  // White keys' notes, then black keys', which are narrower and go over
+  // them. Each the computer's first, then the user's: on the same key, the
+  // later or longer note covers the other, and the one to play mustn't be
+  // hidden under one that plays itself.
+  for (int pass = 0; pass < 4; ++pass) {
+    const bool drawing_black = pass >= 2, user = pass % 2 == 1;
 
     for (TranslatedNoteSet::const_iterator i = notes.begin(); i != notes.end(); ++i) {
       // This list is sorted by note start time.  The moment we encounter
@@ -578,7 +583,7 @@ void KeyboardDisplay::DrawNotePass(Renderer &renderer, const Tga *tex_white, con
         break;
 
       const Track::Mode mode = track_properties[i->track_id].mode;
-      if (mode == Track::ModeNotPlayed || mode == Track::ModePlayedButHidden)
+      if (mode == Track::ModeNotPlayed || mode == Track::ModePlayedButHidden || TrackStore::IsPlayedByUser(mode) != user)
         continue;
 
       NoteBox box;
@@ -595,8 +600,6 @@ void KeyboardDisplay::DrawNotePass(Renderer &renderer, const Tga *tex_white, con
       //TextWriter note_text(left + 3, y + height - 20, renderer, false, 11);
       //note_text << Text(STRING(i->note_id), text_color);
     }
-
-    drawing_black = !drawing_black;
   }
 }
 

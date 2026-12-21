@@ -162,8 +162,13 @@ void TrackTile::Draw(Renderer &renderer, const Midi *midi, Tga *buttons, Tga *bo
   const std::string instrument_name = Layout::Fit(track.InstrumentName(), button_instrument.w - 12, instrument_size, 10);
   if (m_instrument_changeable)
     Layout::DrawButtonBox(renderer, button_instrument);
+  // On its box, as a button's words are, in either look; or else on the
+  // track's color, which is the same in both, in white
   TextWriter instrument(95, 14 + (14 - instrument_size) / 2, renderer, false, instrument_size);
-  instrument.keep_colors() << instrument_name;
+  if (m_instrument_changeable)
+    instrument << instrument_name;
+  else
+    instrument.keep_colors() << instrument_name;
   TextWriter note_count(95, 35, renderer, false, 14);
   note_count.keep_colors() << static_cast<unsigned int>(track.Notes().size());
 
@@ -212,13 +217,13 @@ void TrackTile::Draw(Renderer &renderer, const Midi *midi, Tga *buttons, Tga *bo
     Layout::DrawArrowButton(renderer, button_split_lower, false);
     Layout::DrawArrowButton(renderer, button_split_higher, true);
     Layout::DrawFitted(renderer, MidiEvent::NoteName(midi->SplitNote()), button_split_lower.x + button_split_lower.w,
-                       button_split_higher.x, button_split_lower.y + button_split_lower.h / 2, 13);
+                       button_split_higher.x, button_split_lower.y + button_split_lower.h / 2, 13, true);
   }
 
   // What the mode chosen is, below them
   const int modes_left = button_modes[0].x;
   const int modes_right = button_modes[Track::ModeCount - 1].x + button_modes[Track::ModeCount - 1].w;
-  Layout::DrawFitted(renderer, Track::ModeName(m_mode), modes_left, modes_right, 106, 13);
+  Layout::DrawFitted(renderer, Track::ModeName(m_mode), modes_left, modes_right, 106, 13, true);
 
   renderer.ResetOffset();
 }

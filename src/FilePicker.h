@@ -14,6 +14,9 @@
 // LINTHESIA_PICKER can name another program, which prints their paths.
 namespace FilePicker {
 
+  // Whether there's a program for it
+  bool Available();
+
   // False if there's no program for it. Only one at a time is shown.
   bool Start(const std::string &folder);
   bool IsOpen();

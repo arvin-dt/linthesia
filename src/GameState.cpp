@@ -56,18 +56,17 @@ const static char* TextureResourceNames[_TextureEnumCount] = {
 
   "play_Status", //25
   "play_Status2", //26
-  "play_Keys", //27
 
-  "play_NotesBlackColor", //28
-  "play_NotesBlackShadow", //29
-  "play_NotesWhiteColor", //30
-  "play_NotesWhiteShadow", //31
+  "play_NotesBlackColor", //27
+  "play_NotesBlackShadow", //28
+  "play_NotesWhiteColor", //29
+  "play_NotesWhiteShadow", //30
 
-  "play_KeyRail", //32
-  "play_KeyShadow", //33
-  "play_KeysBlack", //34
+  "play_KeyRail", //31
+  "play_KeyShadow", //32
+  "play_KeysBlack", //33
 
-  "title_Icon" //35
+  "title_Icon" //34
 };
 
 Tga *GameState::GetTexture(Texture tex_name, bool smooth) const {

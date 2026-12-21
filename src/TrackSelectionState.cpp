@@ -35,8 +35,7 @@ const static int DevicesY = Layout::ScreenMarginY + 10;
 const static int DevicesRuleY = DevicesY + DeviceStrip::Height + 10;
 const static int ApplyAllY = DevicesRuleY + 10;
 const static int ApplyAllHeight = 46;
-const static int TracksRuleY = ApplyAllY + ApplyAllHeight + 10;
-const static int TracksY = TracksRuleY + 12;
+const static int SheetRowY = ApplyAllY + ApplyAllHeight + 8, SheetRowHeight = 30;
 const static int SheetButtonWidth = 150;
 const static int CombosButtonWidth = 150;
 
@@ -91,6 +90,11 @@ TrackSelectionState::TrackSelectionState(const SharedState &state) :
   m_state(state) {
 }
 
+// Below the row of sheet music, if there's one
+int TrackSelectionState::TracksRuleY() const {
+  return m_sheet_row ? SheetRowY + SheetRowHeight + 10 : ApplyAllY + ApplyAllHeight + 10;
+}
+
 void TrackSelectionState::Init() {
 
   // Where it goes back to, after the song
@@ -134,14 +138,29 @@ void TrackSelectionState::Init() {
   m_learn_button = Layout::BottomRight(1, GetStateWidth(), GetStateHeight());
   m_exit_button = FullscreenButton::ExitInHeader(GetStateWidth());
 
-  // Beside Back, and as wide as what it says
-  m_sheet_button = Layout::BottomLeft(1, GetStateHeight());
-  m_sheet_button.w = SheetButtonWidth;
+  // How sheet music is shown, and of what, at the end of the row
+  m_sheet_bundled = SheetView::IsBundled(m, m_state.track_properties);
+#ifdef __ANDROID__
+  m_sheet_row = m_sheet_bundled;
+#else
+  m_sheet_row = true;
+#endif
+  const int sheet_right = GetStateWidth() - Layout::ScreenMarginX - DeviceStrip::PreviewWidth - 10;
+  m_sheet_button = ButtonState(sheet_right - SheetButtonWidth, SheetRowY, SheetButtonWidth, SheetRowHeight);
+  const vector<ButtonState> modes = Layout::ChoiceRow(SheetView::ModeCount, Layout::ScreenMarginX + DeviceStrip::LabelWidth,
+                                                      m_sheet_button.x - 16, SheetRowY, SheetRowHeight, DeviceStrip::WidestKeys);
+  for (int i = 0; i < SheetView::ModeCount; ++i)
+    m_sheet_modes[i] = m_sheet_row ? modes[i] : ButtonState();
+  // Beside them, where there's room
+  const ButtonState &last = modes[SheetView::ModeCount - 1];
+  m_sheet_button.x = min(m_sheet_button.x, last.x + last.w + 16);
+  if (!m_sheet_row)
+    m_sheet_button = ButtonState();
   m_sheet_all = SheetTracks::All();
+  m_sheet_mode = SheetView::Chosen(*m_state.midi);
 
-  // After it, where it is when it's shown
-  m_combos_button = m_sheet_button;
-  m_combos_button.x = m_sheet_button.x + SheetButtonWidth + Layout::BottomButtonGap;
+  // Beside Back
+  m_combos_button = Layout::BottomLeft(1, GetStateHeight());
   m_combos_button.w = CombosButtonWidth;
   m_combos_on = TrackStore::PianoCommands(*m_state.midi);
 
@@ -153,7 +172,8 @@ void TrackSelectionState::Init() {
 
   tiles_across = max(tiles_across, 1);
 
-  int tiles_down = (GetStateHeight() - Layout::ScreenMarginY - TracksY + Layout::ScreenMarginX) /
+  const int tracks_y = TracksRuleY() + 12;
+  int tiles_down = (GetStateHeight() - Layout::ScreenMarginY - tracks_y + Layout::ScreenMarginX) /
     (TrackTileHeight + Layout::ScreenMarginX);
 
   tiles_down = max(tiles_down, 1);
@@ -180,7 +200,7 @@ void TrackSelectionState::Init() {
   int all_tile_widths = tiles_across * tile_width + (tiles_across-1) * Layout::ScreenMarginX;
   int global_x_offset = (GetStateWidth() - all_tile_widths) / 2;
 
-  const static int starting_y = TracksY;
+  const int starting_y = tracks_y;
 
   int tiles_on_this_line = 0;
   int tiles_on_this_page = 0;
@@ -249,6 +269,10 @@ void TrackSelectionState::Init() {
       tiles_on_this_line = 0;
     }
   }
+}
+
+bool TrackSelectionState::HasSheets() const {
+  return m_sheet_bundled || SheetMusic::Available();
 }
 
 void TrackSelectionState::SplitHands(size_t track, int note) {
@@ -402,10 +426,15 @@ void TrackSelectionState::Update() {
   if (m_sheet_shown && m_sheet_button.hit && SheetTracks::SetAll(!m_sheet_all))
     m_sheet_all = !m_sheet_all;
 
-  if (!m_sheet_shown)
-    m_combos_button.x = m_sheet_button.x;
-  else
-    m_combos_button.x = m_sheet_button.x + SheetButtonWidth + Layout::BottomButtonGap;
+  // Kept for this song at once, as F7 does while it's played
+  for (int i = 0; i < SheetView::ModeCount; ++i) {
+    m_sheet_modes[i].Update(MouseInfo(Mouse()));
+    if (m_sheet_modes[i].hit && HasSheets() && i != m_sheet_mode) {
+      m_sheet_mode = static_cast<SheetView::Mode>(i);
+      SheetView::Choose(*m_state.midi, m_sheet_mode);
+    }
+  }
+
   m_combos_button.Update(MouseInfo(Mouse()));
   if (m_combos_button.hit) {
     m_combos_on = !m_combos_on;
@@ -481,6 +510,11 @@ void TrackSelectionState::Update() {
 
   if (!m_devices.Tooltip().empty())
     m_tooltip = m_devices.Tooltip();
+
+  for (const ButtonState &b : m_sheet_modes)
+    if (b.hovering)
+      m_tooltip = HasSheets() ? "How sheet music is shown while this song is played. F7 changes it then."
+                                          : "Sheet music needs MuseScore 4: see Help, Sheet.";
 
   if (m_sheet_shown && m_sheet_button.hovering)
     m_tooltip = m_sheet_all ? "Sheet music has all but hidden tracks."
@@ -734,7 +768,18 @@ void TrackSelectionState::Draw(Renderer &renderer) const {
     Layout::DrawFitted(renderer, ModeLabels[i], b.x + 4, b.x + b.w - 4, b.y + b.h - 11, 12);
   }
 
-  Layout::DrawHorizontalRule(renderer, GetStateWidth(), TracksRuleY);
+  if (m_sheet_row) {
+    const static char *Names[SheetView::ModeCount] = { "Off", "Above notes", "Instead of notes", "Sheet only" };
+    TextWriter sheet(Layout::ScreenMarginX, SheetRowY + SheetRowHeight / 2 - 11, renderer, false, 15);
+    sheet << Text("Sheet", Gray);
+    for (int i = 0; i < SheetView::ModeCount; ++i) {
+      if (HasSheets())
+        Layout::DrawChoice(renderer, m_sheet_modes[i], Names[i], i == m_sheet_mode);
+      else
+        Layout::DrawTextButton(renderer, m_sheet_modes[i], Names[i], false, false);
+    }
+  }
+  Layout::DrawHorizontalRule(renderer, GetStateWidth(), TracksRuleY());
   Layout::DrawHorizontalRule(renderer, GetStateWidth(), GetStateHeight() - Layout::ScreenMarginY);
 
   Layout::DrawIconButton(renderer, m_continue_button, Layout::IconPlay, "Play Song");

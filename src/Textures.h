@@ -45,20 +45,19 @@ enum Texture {
 
   PlayStatus, //25
   PlayStatus2, //26
-  PlayKeys, //27
 
-  PlayNotesBlackColor, //28
-  PlayNotesBlackShadow, //29
-  PlayNotesWhiteColor, //30
-  PlayNotesWhiteShadow, //31
+  PlayNotesBlackColor, //27
+  PlayNotesBlackShadow, //28
+  PlayNotesWhiteColor, //29
+  PlayNotesWhiteShadow, //30
 
-  PlayKeyRail, //32
-  PlayKeyShadow, //33
-  PlayKeysBlack, //34
+  PlayKeyRail, //31
+  PlayKeyShadow, //32
+  PlayKeysBlack, //33
 
-  TitleIcon, //35
+  TitleIcon, //34
 
-  _TextureEnumCount //36
+  _TextureEnumCount //35
 };
 
 #endif // __TEXTURES_H

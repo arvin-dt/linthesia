@@ -276,7 +276,7 @@ namespace TileIcons {
     renderer.SetColor(White);
   }
 
-  void DrawName(Renderer &renderer, int x, int middle_y, int width, const string &name) {
+  void DrawName(Renderer &renderer, int x, int middle_y, int width, const string &name, bool dimmed) {
     const int LargestSize = 24, SmallestSize = 16;
 
     int size = LargestSize;
@@ -293,7 +293,10 @@ namespace TileIcons {
     }
 
     TextWriter writer(x, middle_y - size * 2 / 3, renderer, false, size);
-    writer << text;
+    if (dimmed)
+      writer << Text(text, Gray);
+    else
+      writer << text;
   }
 
   void DrawTextRight(Renderer &renderer, int right_x, int middle_y, const string &text) {

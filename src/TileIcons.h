@@ -50,7 +50,8 @@ namespace TileIcons {
   void DrawMode(Renderer &renderer, int x, int y, Track::Mode mode);
 
   // As large as fits in the width, shortened if it still doesn't
-  void DrawName(Renderer &renderer, int x, int middle_y, int width, const std::string &name);
+  // Dimmed, in gray, for what can't be used here
+  void DrawName(Renderer &renderer, int x, int middle_y, int width, const std::string &name, bool dimmed = false);
 
   void DrawTextRight(Renderer &renderer, int right_x, int middle_y, const std::string &text);
 };

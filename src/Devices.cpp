@@ -17,6 +17,9 @@ using namespace std;
 const static string OutputKeySpecialDisabled = "[no output device]";
 const static string InputKeySpecialDisabled = "[no input device]";
 
+// Where it is in the list, or -1
+static int Find(const MidiCommDescriptionList &list, const string &name);
+
 namespace Devices {
 
   // Kept as they were named before, with the spaces some ports pad them with
@@ -61,18 +64,29 @@ namespace Devices {
     return false;
   }
 
+  // The one chosen, when it was missing and another took its place, and
+  // it's plugged in again
+  static bool IsBack(const MidiCommDescription &open, const string &key, const MidiCommDescriptionList &devices) {
+    const string chosen = Trimmed(UserSetting::Get(key, ""));
+    return open.name != chosen && Find(devices, chosen) >= 0;
+  }
+
   void UseLastDevices(SharedState &state) {
     MidiCommOut::UpdateDeviceList();
     MidiCommIn::UpdateDeviceList();
 
-    if (state.midi_out && !IsThere(state.midi_out->GetDeviceDescription(), MidiCommOut::GetDeviceList())) {
+    const MidiCommDescriptionList outputs = MidiCommOut::GetDeviceList(), inputs = MidiCommIn::GetDeviceList();
+    if (state.midi_out && (!IsThere(state.midi_out->GetDeviceDescription(), outputs) ||
+                           IsBack(state.midi_out->GetDeviceDescription(), OUTPUT_DEVICE_KEY, outputs))) {
+      state.midi_out->Reset();
       delete state.midi_out;
       state.midi_out = 0;
     }
     if (!state.midi_out)
       state.midi_out = OpenLastOutput();
 
-    if (state.midi_in && !IsThere(state.midi_in->GetDeviceDescription(), MidiCommIn::GetDeviceList())) {
+    if (state.midi_in && (!IsThere(state.midi_in->GetDeviceDescription(), inputs) ||
+                          IsBack(state.midi_in->GetDeviceDescription(), INPUT_DEVICE_KEY, inputs))) {
       delete state.midi_in;
       state.midi_in = 0;
     }
@@ -83,7 +97,6 @@ namespace Devices {
   }
 };
 
-// Where it is in the list, or -1
 static int Find(const MidiCommDescriptionList &list, const string &name) {
   for (size_t i = 0; i < list.size(); ++i)
     if (list[i].name == name)
@@ -239,6 +252,14 @@ void DeviceStrip::Update(const MouseInfo &mouse, SharedState &state, microsecond
     m_inputs = inputs;
     m_output = output.empty() ? -1 : Find(m_outputs, output);
     m_input = input.empty() ? -1 : Find(m_inputs, input);
+
+    // The one chosen, plugged in again, instead of what took its place
+    const int chosen_output = Find(m_outputs, Devices::Trimmed(UserSetting::Get(OUTPUT_DEVICE_KEY, "")));
+    const int chosen_input = Find(m_inputs, Devices::Trimmed(UserSetting::Get(INPUT_DEVICE_KEY, "")));
+    if (chosen_output >= 0)
+      m_output = chosen_output;
+    if (chosen_input >= 0)
+      m_input = chosen_input;
     PlaceChoices();
   }
 

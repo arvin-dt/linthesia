@@ -38,6 +38,20 @@ static const vector<HelpTopic> &Topics() {
                         "for that song or, if it's new, for each hand the last time." },
       { "Choose devices", "At the top of the song's page: where sound goes (Output), what you play on (Input), and how many Keys "
                           "your piano has. Each is a button, and Off. Play sample and Test keys let you try them." },
+#ifdef __ANDROID__
+      { "Bluetooth", "At the end of Input: finds a piano with Bluetooth MIDI nearby, and chooses it. Turn on the piano's Bluetooth "
+                     "first. Android asks to let the game find nearby devices, and before Android 12 Location has to be on. "
+                     "Next time it's connected again by itself, if it's on." },
+      { "Sound", "Built-in synth, the first output, plays the piano and other instruments on the speakers or headphones. "
+                 "A piano with sounds of its own can be the output instead." },
+      { "Away", "Locking the screen, closing the cover or going to another app pauses the song. It waits for you to go on." },
+#elif defined(__APPLE__)
+      { "Sound", "Built-in synth, an output, plays the piano and other instruments on the computer's speakers. "
+                 "A piano with sounds of its own can be the output instead." },
+#else
+      { "Sound", "FluidSynth, an output, plays the piano and other instruments on the computer's speakers: make service, "
+                 "in the folder of the source, sets it up. A piano with sounds of its own can be the output instead." },
+#endif
       { "No piano?", "Without one, songs play automatically, and what you chose is kept for when it's connected. "
                      "Learn and You Play need a piano: the computer's keyboard, the mouse and touch are for Free Play." },
       { "Choose tracks", "Below them: who plays each track, or hand, by its icons, or All tracks at once. Then press Play Song. "
@@ -50,7 +64,11 @@ static const vector<HelpTopic> &Topics() {
       { "Piano keys", "While playing, hold the piano's lowest key and press the next white key to pause or go on, the second "
                       "to start again, the third to go back. These two keep the time played, but not the score." },
       { "Music from", "The songs of the game come from the Mutopia Project (www.mutopiaproject.org) and "
-                      "G Major Music Theory (www.gmajormusictheory.org)." } } },
+                      "G Major Music Theory (www.gmajormusictheory.org)." },
+#ifdef __ANDROID__
+      { "Sounds from", "The built-in synth's instruments are GeneralUser GS, by S. Christian Collins (www.schristiancollins.com)." },
+#endif
+    } },
 
     { "Tracks", {
       { "You Play", "You play this track, and the song doesn't wait for you." },
@@ -157,13 +175,15 @@ static const vector<HelpTopic> &Topics() {
       { "MuseScore", "" },
       { "Optional", "Sheet music is written by MuseScore 4, a free program of its own. The rest of the game doesn't need it. "
                     "The game's own songs come with their sheet music, for the tracks they start with. For other songs and tracks "
-                    "it's needed." },
+                    "it's needed, and without it their buttons for sheet music are hidden or greyed." },
       { "Install it", "On Ubuntu: make sheet-music, in the folder of the source, or: sudo snap install musescore. Or from musescore.org. Opening this page looks for it again." },
       { "Not with apt", "Ubuntu's own packages are versions 2 and 3, which are too old." },
       { "AppImage", "Start the game with LINTHESIA_MUSESCORE set to the whole path of the file, which has to be executable." },
-      { "Instruments", "Only the piano is written, and no track that's hidden or not played. The Sheet button beside Back, when choosing "
+      { "Instruments", "Only the piano is written, and no track that's hidden or not played. The last button of the Sheet row, when choosing "
                        "tracks, is for all instruments. A song without a piano has them anyway." },
-      { "While playing", "F7, or Sheet at the top, shows it above the falling notes, then instead of them, then not at all. "
+      { "While playing", "F7, or Sheet at the top, shows it above the falling notes, then instead of them, then alone, without the keys too, "
+                         "then not at all. The button says which. On the song's screen, the Sheet row chooses it. Each song "
+                         "keeps its own, and one never played has the last that was chosen. "
                          "The measure being played is marked. The song has to keep the beat." },
       { "Paused", "Scroll the sheet with the wheel, by dragging it up or down, or with Up and Down. Click on a measure to go there: "
                   "its first keys light up, and what is skipped doesn't count as missed." },
@@ -229,7 +249,7 @@ static const vector<HelpTopic> &Topics() {
       { "Overview", "Progress, at the bottom of the library: how long you have practiced, how accurately, and how many days in a row." },
       { "Sessions", "A session starts when you play, and ends with a break of 30 minutes. "
                     "Click on one to see what songs and drills were done." },
-      { "Songs, drills", "Your tries, best result and practice time for each, and Play to play it again at once. "
+      { "Songs, drills", "Your tries, best result and practice time for each. Sample plays its start, Open shows its page, and Play plays it again at once. "
                          "One is learned once it's completed with 90 % good notes." },
       { "Score", "While playing, the points of both hands together, and of each if you play both as tracks of their own." },
       { "Streaks", "Playing 5 notes or chords in a row without a mistake starts fireworks, then 7 more, 9 more and so on. "
@@ -250,21 +270,23 @@ static const vector<HelpTopic> &Topics() {
       { "Left, Right", "Slower or faster, while playing. In Free Play, the metronome. In Help and Progress, the tabs. In lists, they turn the page, "
                          "or once a song or folder is chosen with Up or Down, go to the one beside it." },
       { "Up, Down", "Zoom, also beside the octave while playing: show less or more of the song at once. Paused, they scroll the sheet music if it's shown. A click on Zoom puts it back as it was. "
-                      "In the song library, they choose a song or folder, and Enter opens it." },
+                      "In the song library, they choose a song or folder, and Enter opens it. In Uploads and Progress, a row: then Tab "
+                      "chooses its button, and Enter presses it." },
       { "Page Up, Down", "Go back or forward 5 seconds. In the song library and Progress, turn the page." },
       { "F2, F3", "Start or end a section at the bar being played. In Free Play, move the split a key down or up." },
       { "F4, F5", "Repeat the section or play it once, and go back to the whole song." },
-      { "F7", "Show the sheet music above the falling notes, instead of them, or not at all." },
+      { "F7", "Show the sheet music above the falling notes, instead of them, alone without the keys, or not at all." },
+      { "F10", "Less, at the bottom right, keeps only one row of controls below the keys, for more falling notes. More brings back the rest." },
       { "? or F1", "Shows these keys while playing, and pauses the song. So does Keys, at the bottom left. In the song library, "
                      "this tab of Help." },
       { "L, K, A", "Learn, You Play or Auto, while playing. F8 goes through them." },
       { "Z, X, C", "The left hand, both or the right one is yours, while playing. F9 goes through them." },
       { "M", "Remember the section, or not." },
-      { "Enter", "Start the section again. In Free Play, start or end recording. In the song library, open the song or folder that's chosen." },
+      { "Enter", "Start the section again. In Free Play, start or end recording. In the song library, open the song or folder that's chosen. "
+                 "In Uploads and Progress, press the button chosen with Up, Down and Tab." },
       { ", and .", "Move what you play an octave down or up. A click on Octave, while playing, puts it back." },
       { "- and +", "Quieter or louder. If you play on the computer's keyboard they're notes, so use Ctrl or the keypad." },
-      { "Esc", "Same as Back, but while playing it first goes from a section that isn't remembered to the whole song. "
-               "In Free Play it first stops, then deselects. Only the Exit button leaves the game." },
+      { "Esc", "Back. First a section not remembered goes, and in Free Play it stops. Only Exit leaves the game." },
       { "Home", "Song library." },
       { "F11", "Full screen." },
       { "Ctrl+F, P, R", "In the song library: Search, Progress, and the song that was opened last." },

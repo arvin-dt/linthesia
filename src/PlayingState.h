@@ -169,6 +169,15 @@ private:
   bool m_sheet_bundled = false;
   bool hasSheets() const;
   ButtonState m_sheet_button;
+
+  // Fewer controls below the keys, for more falling notes: only the section
+  // bar, the score and the first row of buttons. Kept for the profile.
+  bool m_collapsed = false;
+  ButtonState m_collapse_button;
+  void loadCollapsed();
+  void saveCollapsed() const;
+  void toggleCollapsed();
+  void placeControls();
   bool m_sheet_drag_moved = false, m_sheet_lit = false;
   bool m_sheet_selecting = false;
   int m_sheet_drag_x = 0, m_sheet_clicked = -1, m_sheet_selected = -1;
@@ -232,6 +241,8 @@ private:
   bool m_hand_editing = false;  // the notes are shown instead of the pause, to be clicked
   ButtonState m_hands_button, m_hands_undo;
   void drawBindings(Renderer &renderer) const;
+  // The keys used most, in two columns as large as fit, centered there
+  void drawKeyLegend(Renderer &renderer, int center_x, int center_y, int width, int height, double alpha) const;
   ButtonState m_bindings_button;
   bool m_bindings_shown = false, m_paused_before = false;
 

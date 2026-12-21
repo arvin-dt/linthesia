@@ -342,7 +342,43 @@ static void TestTracks() {
   CHECK(ReadSetting("sheet.ini").find("full=true") != string::npos);
   SheetView view;
   view.Load();
+  CHECK(view.IsFull() && !view.IsOnly());
+  // The last of the modes, so that it goes off and makes nothing
+  view.m_mode = SheetView::Only;
   view.Toggle(band, state.track_properties);
+  CHECK(!view.IsOn());
+
+  // How it's shown, chosen for each song: the last choice is for songs with none
+  SheetView::Choose(clementi, SheetView::Full);
+  Start(new TrackSelectionState(state));
+  TrackSelectionState *tracks = Is<TrackSelectionState>();
+  REQUIRE(tracks);
+  // Off for this one, by the toggle above, though Full was chosen since
+  CHECK(tracks->m_sheet_row && tracks->m_sheet_mode == SheetView::Off);
+  const ButtonState last = tracks->m_sheet_modes[SheetView::ModeCount - 1];
+  CHECK(tracks->m_sheet_button.x > last.x + last.w && tracks->m_sheet_button.y == last.y);
+  CHECK(tracks->m_track_tiles[0].GetY() > last.y + last.h);
+  Click(tracks->m_sheet_modes[SheetView::Only]);
+  CHECK(tracks->m_sheet_mode == SheetView::Only && SheetView::Chosen(band) == SheetView::Only);
+  LeaveMouse();
+  Screenshot("tracks-sheet-only");
+  Click(tracks->m_sheet_modes[SheetView::Off]);
+  CHECK(SheetView::Chosen(band) == SheetView::Off && SheetView::Chosen(clementi) == SheetView::Full);
+  SheetView::Choose(clementi, SheetView::Above);
+  CHECK(SheetView::Chosen(band) == SheetView::Off && SheetView::Chosen(clementi) == SheetView::Above);
+  // Another song, never chosen for, has the last choice
+  CHECK(SheetView::Chosen(other) == SheetView::Above);
+  view.Load(band);
+  CHECK(!view.IsOn());
+  view.Load(clementi);
+  CHECK(view.GetMode() == SheetView::Above);
+  // F7 while playing is kept for the song too. From the last mode, so that
+  // it goes off and makes nothing.
+  SheetView::Choose(band, SheetView::Above);
+  SheetView::Choose(clementi, SheetView::Only);
+  view.Load(clementi);
+  view.Toggle(clementi, hands);
+  CHECK(SheetView::Chosen(clementi) == SheetView::Off && SheetView::Chosen(band) == SheetView::Above);
   CHECK(SheetTracks::All());
   Start(new TrackSelectionState(state));
   Click(Is<TrackSelectionState>()->m_sheet_button);
@@ -1149,9 +1185,39 @@ static void TestView() {
   state_manager->MouseRelease(MouseLeft); Step();
   CHECK(s_play->m_sheet.IsFull() && ReadSetting("sheet.ini").find("full=true") != string::npos);
   TestFull(total, pages);
+  CHECK(s_play->m_sheet.ModeName() == "Full sheet");
+
+  // Alone, also where the keys were
+  state_manager->KeyPress(KeySheet);
+  Step();
+  CHECK(s_play->m_sheet.IsOnly() && s_play->isSheetFull() && s_play->m_sheet.ModeName() == "Sheet only");
+  CHECK(ReadSetting("sheet.ini").find("only=true") != string::npos);
+  CHECK(s_play->sheetBottom() == s_play->CalcKeyboardHeight() - 4 && s_play->sheetBottom() > s_play->m_keyboard->KeysTop(0));
+  CHECK(50 + s_play->m_sheet.Height() <= s_play->sheetBottom());
+  LeaveMouse();
+  Screenshot("playing-sheet-only");
+
   state_manager->KeyPress(KeySheet);
   Step();
   CHECK(!s_play->m_sheet.IsOn() && s_play->m_notes_top == 0 && s_play->m_keyboard->m_height == total);
+
+  // Fewer controls give the keys more room, by the key or Less, and back
+  const int all_keys_top = s_play->m_keyboard->KeysTop(0);
+  state_manager->KeyPress(KeyControls);
+  Step();
+  CHECK(s_play->m_collapsed && s_play->m_keyboard->m_height > total && s_play->m_keyboard->KeysTop(0) > all_keys_top);
+  CHECK(ReadSetting("controls.ini").find("collapsed=true") != string::npos);
+  CHECK(s_play->m_zoom_out.w == 0 && s_play->m_how_buttons[0].w == 0 && s_play->m_bindings_button.w == 0);
+  CHECK(s_play->m_pause.w > 0 && s_play->m_collapse_button.y == s_play->m_pause.y);
+  CHECK(s_play->m_collapse_button.y + s_play->m_collapse_button.h <= state_manager->GetStateHeight());
+  LeaveMouse();
+  Screenshot("playing-collapsed");
+  state_manager->MouseMove(300, 300); Step();
+  state_manager->MouseMove(310, 300); Step();
+  Click(s_play->m_collapse_button);
+  CHECK(!s_play->m_collapsed && s_play->m_keyboard->m_height == total && s_play->m_keyboard->KeysTop(0) == all_keys_top);
+  CHECK(s_play->m_collapse_button.y > s_play->m_zoom_out.y && s_play->m_collapse_button.x > s_play->m_who_buttons[PlayingState::WhoCount - 1].x);
+  CHECK(ReadSetting("controls.ini").find("collapsed=false") != string::npos);
 
   // Again, from what was kept, and in other sizes
   state_manager->KeyPress(KeySheet);

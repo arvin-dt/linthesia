@@ -11,6 +11,7 @@
 #include "Renderer.h"
 #include "ProfileSettings.h"
 #include "SheetTracks.h"
+#include "Progress.h"
 #include "TextWriter.h"
 
 #include <algorithm>
@@ -37,28 +38,58 @@ SheetView::~SheetView() {
     SDL_DestroyTexture(t.second);
 }
 
+// Each song has a group of its own, by its notes, beside the one for any song
+const static char *ModeNames[SheetView::ModeCount] = { "off", "above", "full", "only" };
+
+static SheetView::Mode AnySong(GKeyFile *file) {
+  if (!g_key_file_get_boolean(file, Group, "on", nullptr))
+    return SheetView::Off;
+  return g_key_file_get_boolean(file, Group, "only", nullptr) ? SheetView::Only :
+         g_key_file_get_boolean(file, Group, "full", nullptr) ? SheetView::Full : SheetView::Above;
+}
+
 void SheetView::Load() {
   GKeyFile *file = g_key_file_new();
-  if (ProfileSettings::ReadOwn(file, FileName) && g_key_file_get_boolean(file, Group, "on", nullptr))
-    m_mode = g_key_file_get_boolean(file, Group, "full", nullptr) ? Full : Above;
+  m_mode = ProfileSettings::ReadOwn(file, FileName) ? AnySong(file) : Off;
   g_key_file_free(file);
 }
 
-void SheetView::Save() const {
+SheetView::Mode SheetView::Chosen(const Midi &midi) {
+  GKeyFile *file = g_key_file_new();
+  Mode mode = Off;
+  if (ProfileSettings::ReadOwn(file, FileName)) {
+    mode = AnySong(file);
+    gchar *name = g_key_file_get_string(file, Progress::SongId(midi.Notes()).c_str(), "mode", nullptr);
+    for (int m = 0; name && m < ModeCount; ++m)
+      if (string(name) == ModeNames[m])
+        mode = static_cast<Mode>(m);
+    g_free(name);
+  }
+  g_key_file_free(file);
+  return mode;
+}
+
+void SheetView::Choose(const Midi &midi, Mode mode) {
   GKeyFile *file = g_key_file_new();
   if (ProfileSettings::ReadOwn(file, FileName)) {
-    g_key_file_set_boolean(file, Group, "on", IsOn());
-    g_key_file_set_boolean(file, Group, "full", IsFull());
+    g_key_file_set_boolean(file, Group, "on", mode != Off);
+    g_key_file_set_boolean(file, Group, "full", mode == Full || mode == Only);
+    g_key_file_set_boolean(file, Group, "only", mode == Only);
+    g_key_file_set_string(file, Progress::SongId(midi.Notes()).c_str(), "mode", ModeNames[mode]);
     ProfileSettings::WriteOwn(file, FileName);
   }
   g_key_file_free(file);
 }
 
 void SheetView::Toggle(const Midi &midi, const vector<Track::Properties> &tracks) {
-  m_mode = (m_mode == Off) ? Above : (m_mode == Above) ? Full : Off;
+  m_mode = static_cast<Mode>((m_mode + 1) % ModeCount);
   m_scrolled = false;
-  Save();
+  Choose(midi, m_mode);
   Open(midi, tracks);
+}
+
+string SheetView::ModeName() const {
+  return m_mode == Full ? "Full sheet" : m_mode == Only ? "Sheet only" : "Sheet";
 }
 
 void SheetView::Forget() {

@@ -1,6 +1,7 @@
 // Going through the library, and playing from it with the last settings
 
 #include "harness.h"
+#include "Appearance.h"
 #include "MyMusic.h"
 #include "Playability.h"
 #include "ProgressState.h"
@@ -260,6 +261,10 @@ static void TestSpeed() {
   Click(Is<TrackSelectionState>()->m_slower);
   CHECK(Is<TrackSelectionState>()->m_state.song_speed == 110);
   Screenshot("tracks-speed");
+  const Appearance::Theme theme = Appearance::GetTheme();
+  Appearance::SetTheme(Appearance::Light);
+  Screenshot("tracks-light");
+  Appearance::SetTheme(theme);
   Press(KeyEnter);
   REQUIRE(Is<PlayingState>());
   CHECK(Is<PlayingState>()->m_state.song_speed == 110);

@@ -2,6 +2,7 @@ subdir('libmidi')
 
 conf_data = configuration_data()
 conf_data.set_quoted('PACKAGE_VERSION', meson.project_version())
+conf_data.set_quoted('DESKTOP_URL', get_option('desktop_url'))
 config = configure_file(output : 'config.h',
                         configuration : conf_data)
 

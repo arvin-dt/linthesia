@@ -2,12 +2,14 @@
 
 // Linthesia
 
+#include "config.h"
 #include "SongLibState.h"
 #include "DataPaths.h"
 #include "TileIcons.h"
 #include "FilePicker.h"
 #include "Playability.h"
 #include "AudioScan.h"
+#include "AudioSources.h"
 #include "Versions.h"
 #include "ScoreImport.h"
 #include "SheetTracks.h"
@@ -155,6 +157,57 @@ struct songtile_less_than_key
 };
 
 // Those that are shown, sorted
+// Whether an action of My Music can't be used, as a program it needs isn't
+// there: what it needs, shown on its tile, and why, when it's opened
+static bool Unavailable(SongTile::Action action, const string &name, string &needs, string &why) {
+#ifdef __ANDROID__
+    // A file picker, recording and yt-dlp are programs of a desktop
+    (void)action;
+    const string url = DESKTOP_URL;
+    needs = "In Linthesia for desktop";
+    why = name + " is in Linthesia for desktop" + (url.empty() ? "." : ": " + url);
+    return true;
+#else
+    (void)name;
+    // A recording, or a link's, is read by linthesia-audio
+    const bool reads_audio = !AudioScan::Program().empty();
+    switch (action) {
+    case SongTile::AddMusic:
+        if (FilePicker::Available())
+            return false;
+        needs = "Needs zenity or kdialog";
+        why = "Drop files onto this window, or install zenity or kdialog to choose them";
+        return true;
+    case SongTile::RecordAudio:
+        if (AudioCapture::Tools(AudioCapture::Microphone).empty() && AudioCapture::Tools(AudioCapture::Playback).empty()) {
+            needs = "Needs a recording program";
+            why = AudioCapture::Missing(AudioCapture::Microphone);
+            return true;
+        }
+        if (reads_audio)
+            return false;
+        needs = "Needs linthesia-audio";
+        why = "Recordings are read by linthesia-audio, which isn't installed. See Audio in Help.";
+        return true;
+    case SongTile::AddLink: {
+        const string missing = AudioLink::Missing();
+        if (!missing.empty()) {
+            needs = "Needs " + missing;
+            why = missing + " is needed. See Audio in Help.";
+            return true;
+        }
+        if (reads_audio)
+            return false;
+        needs = "Needs linthesia-audio";
+        why = "A link's sound is read by linthesia-audio, which isn't installed. See Audio in Help.";
+        return true;
+    }
+    default:
+        return false;
+    }
+#endif
+}
+
 static vector<string> FolderNames(const string &path, const string &my_music) {
     vector<string> names;
     if (DIR *dir = opendir(path.c_str())) {
@@ -270,6 +323,13 @@ void SongLibState::UpdateSongTiles() {
         uploads.SetAction(SongTile::ShowUploads);
         record.SetAction(SongTile::RecordAudio);
         link.SetAction(SongTile::AddLink);
+        // Until what they need is installed (make extras), which is looked
+        // for again each time My Music is opened
+        for (SongTile *tile : { &add, &record, &link }) {
+            string needs, why;
+            if (Unavailable(tile->GetAction(), tile->GetName(), needs, why))
+                tile->SetUnavailable(needs, why);
+        }
         m_song_tiles.insert(m_song_tiles.begin(), { add, uploads, record, link });
     }
 
@@ -1012,6 +1072,26 @@ void SongLibState::Update() {
 }
 
 bool SongLibState::OpenTile(size_t i, bool by_key) {
+    // Looked for again, in case it was installed meanwhile
+    SongTile &tile = m_song_tiles[i];
+    const SongTile::Action action = tile.GetAction();
+    if (action == SongTile::AddMusic || action == SongTile::RecordAudio || action == SongTile::AddLink) {
+        string needs, why;
+        const bool unavailable = Unavailable(action, tile.GetName(), needs, why);
+        tile.SetUnavailable(needs, why);
+#ifndef __ANDROID__
+        // Files can still be dropped, and what else is missing is told
+        if (unavailable && action == SongTile::AddMusic) {
+            AddMusic();
+            return true;
+        }
+#endif
+        if (unavailable) {
+            m_message = why;
+            return true;
+        }
+    }
+
     switch (m_song_tiles[i].GetAction()) {
     case SongTile::AddMusic:
         AddMusic();

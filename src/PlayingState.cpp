@@ -7,6 +7,7 @@
 // See COPYING for license information
 
 #include "PlayingState.h"
+#include "ProfileSettings.h"
 #include "HandEdit.h"
 #include "SongTrim.h"
 #include "LearnState.h"
@@ -516,8 +517,9 @@ void PlayingState::Init() {
 
   m_show_duration = DefaultShowDurationMicroseconds;
 
-  m_sheet.Load();
+  m_sheet.Load(*m_state.midi);
   m_sheet_bundled = SheetView::IsBundled(*m_state.midi, m_state.track_properties);
+  loadCollapsed();
   Resize();
 
   // Hide the mouse cursor while we're playing
@@ -661,11 +663,15 @@ void PlayingState::applyTracks(const vector<Track::Properties> &tracks) {
     TrackStore::Save(*m_state.midi, tracks);
 }
 
+// Less or More, the last of the bottom line or of the controls
+const static int CollapseWidth = 46;
+
 // In the bottom line, at the right
 void PlayingState::updatePlayed() {
   const static int HowWidths[] = { 50, 64, 46 }, WhoWidths[] = { 40, 46, 40 };
   const int y = GetStateHeight() - 20, height = 18;
-  int x = GetStateWidth() - Layout::ScreenMarginX;
+  // Left of Less
+  int x = GetStateWidth() - Layout::ScreenMarginX - CollapseWidth - 10;
   for (int i = WhoCount - 1; i >= 0; --i) {
     x -= WhoWidths[i];
     m_who_buttons[i] = ButtonState(x, y, WhoWidths[i], height);
@@ -674,6 +680,11 @@ void PlayingState::updatePlayed() {
   for (int i = HowCount - 1; i >= 0; --i) {
     x -= HowWidths[i];
     m_how_buttons[i] = ButtonState(x, y, HowWidths[i], height);
+  }
+  // Hidden with the bottom line, though their keys still work
+  if (m_collapsed) {
+    for (ButtonState &b : m_who_buttons) b = ButtonState();
+    for (ButtonState &b : m_how_buttons) b = ButtonState();
   }
 
   const vector<size_t> own = ownTracks();
@@ -731,41 +742,44 @@ void PlayingState::updatePlayed() {
 
 struct Binding {
   const char *key, *text;
+  // Also on the paused screen, which has room for a few
+  bool paused;
 };
 
 static const vector<Binding> &Bindings() {
   static const vector<Binding> bindings = {
-    { "Space", "Pause, or go on" },
-    { "Shift+Space", "Start the section or song again" },
-    { "Left, Right", "Slower, faster" },
-    { "Page Up, Down", "Back or forward 5 seconds" },
-    { "Up, Down", "Zoom in, out (paused, scroll the sheet)" },
-    { ", and .", "Your notes an octave down, up" },
-    { "- and +", "Quieter, louder (Ctrl, if they're notes)" },
-    { "", "" },
-    { "L", "Learn: the song waits for you" },
-    { "K", "You Play: it doesn't wait" },
-    { "A", "Auto: only listen" },
-    { "F8", "The next of these" },
-    { "", "" },
-    { "Z", "Left hand is yours" },
-    { "X", "Both hands" },
-    { "C", "Right hand" },
-    { "F9", "The next of these" },
-    { "F2, F3", "Start or end a section here" },
-    { "F4", "Repeat the section, or once" },
-    { "F5", "The whole song again" },
-    { "Enter", "To the start of the section" },
-    { "M", "Remember the section" },
-    { "", "" },
-    { "F7", "Sheet music: above, full, off" },
-    { "", "" },
-    { "Esc", "Back" },
-    { "Home", "Song library" },
-    { "F11", "Full screen" },
-    { "F6", "Frames per second" },
-    { "? or F1", "These keys" },
-    { "Lowest key +", "White key 1, 2, 3: pause, again, back" }
+    { "Space", "Pause, or go on", true },
+    { "Shift+Space", "Start the section or song again", true },
+    { "Left, Right", "Slower, faster", true },
+    { "Page Up, Down", "Back or forward 5 seconds", true },
+    { "Up, Down", "Zoom in, out (paused, scroll the sheet)", true },
+    { ", and .", "Your notes an octave down, up", true },
+    { "- and +", "Quieter, louder (Ctrl, if they're notes)", true },
+    { "", "", false },
+    { "L", "Learn: the song waits for you", false },
+    { "K", "You Play: it doesn't wait", false },
+    { "A", "Auto: only listen", false },
+    { "F8", "The next of these", false },
+    { "", "", false },
+    { "Z", "Left hand is yours", true },
+    { "X", "Both hands", true },
+    { "C", "Right hand", true },
+    { "F9", "The next of these", false },
+    { "F2, F3", "Start or end a section here", false },
+    { "F4", "Repeat the section, or once", false },
+    { "F5", "The whole song again", false },
+    { "Enter", "To the start of the section", false },
+    { "M", "Remember the section", false },
+    { "", "", false },
+    { "F7", "Sheet music: above, full, alone, off", true },
+    { "", "", false },
+    { "Esc", "Back", true },
+    { "Home", "Song library", false },
+    { "F11", "Full screen", false },
+    { "F6", "Frames per second", false },
+    { "F10", "Fewer controls below the keys, or all", true },
+    { "? or F1", "All the keys", true },
+    { "Lowest key +", "White key 1, 2, 3: pause, again, back", false }
   };
   return bindings;
 }
@@ -884,7 +898,7 @@ void PlayingState::readSongAgain() {
 
 // Whether it's shown, and everything else has to wait
 bool PlayingState::updateBindings() {
-  m_bindings_button = ButtonState(Layout::ScreenMarginX, GetStateHeight() - 20, 56, 18);
+  m_bindings_button = m_collapsed ? ButtonState() : ButtonState(Layout::ScreenMarginX, GetStateHeight() - 20, 56, 18);
   if (m_cursor_visible)
     m_bindings_button.Update(Mouse());
 
@@ -954,6 +968,66 @@ void PlayingState::drawBindings(Renderer &renderer) const {
   close << Text("? or Esc, or a click, goes back to the song", Gray);
 }
 
+// Over the falling notes, which are darkened then, so in the same colors in
+// either look. Drawn, so that it's sharp at any size. ? shows all of them.
+void PlayingState::drawKeyLegend(Renderer &renderer, int center_x, int center_y, int width, int height,
+                                 double alpha) const {
+  // Those of Keys (? or F1) that are marked for it, in its words, down
+  // each column in turn
+  vector<const Binding *> shown;
+  for (const Binding &b : Bindings())
+    if (b.paused)
+      shown.push_back(&b);
+  const int Columns = 3, Rows = (static_cast<int>(shown.size()) + Columns - 1) / Columns;
+  const int TextGap = 12, ColumnGap = 40;
+
+  const int line = min(40, height / Rows);
+  if (line < 14)
+    return;
+  int size = max(9, min(18, line / 2));
+  const int cap_h = line - 8;
+
+  // As wide as the widest key and words, in each column
+  int keys_w[Columns], text_w[Columns], total = 0;
+  for (; size >= 9; --size) {
+    total = (Columns - 1) * ColumnGap;
+    for (int c = 0; c < Columns; ++c) {
+      keys_w[c] = text_w[c] = 0;
+      for (int r = 0; r < Rows && c * Rows + r < static_cast<int>(shown.size()); ++r) {
+        const Binding &b = *shown[c * Rows + r];
+        keys_w[c] = max(keys_w[c], max(cap_h, TextWriter::Width(b.key, size) + 16));
+        text_w[c] = max(text_w[c], TextWriter::Width(b.text, size));
+      }
+      total += keys_w[c] + TextGap + text_w[c];
+    }
+    if (total <= width)
+      break;
+  }
+
+  const int a = static_cast<int>(alpha * 0xFF);
+  const SDL_Color text_color = Renderer::ToColor(0xFF, 0xFF, 0xFF, a);
+  int x = center_x - total / 2;
+  for (int c = 0; c < Columns; ++c) {
+    for (int r = 0; r < Rows && c * Rows + r < static_cast<int>(shown.size()); ++r) {
+      const Binding &b = *shown[c * Rows + r];
+      const int y = center_y - Rows * line / 2 + r * line + (line - cap_h) / 2;
+      renderer.ForceTexture(0);
+      renderer.SetColor(0xB0, 0xB0, 0xB0, a);
+      renderer.DrawQuad(x, y, keys_w[c], cap_h);
+      renderer.SetColor(0x50, 0x50, 0x50, a);
+      renderer.DrawQuad(x + 1, y + 1, keys_w[c] - 2, cap_h - 2);
+      // Text is tinted by the color set
+      renderer.SetColor(White);
+      TextWriter key(x + keys_w[c] / 2, y + cap_h / 2 - size * 2 / 3, renderer, true, size);
+      key.keep_colors() << Text(b.key, text_color);
+      TextWriter what(x + keys_w[c] + TextGap, y + cap_h / 2 - size * 2 / 3, renderer, false, size);
+      what.keep_colors() << Text(b.text, text_color);
+    }
+    x += keys_w[c] + TextGap + text_w[c] + ColumnGap;
+  }
+  renderer.SetColor(White);
+}
+
 void PlayingState::Finish() 
 {
   m_state.dpms_thread->pauseScreensaver(false);
@@ -966,14 +1040,43 @@ PlayingState::~PlayingState() {
   Compatible::ShowMouseCursor();
 }
 
+// Below the keys, when there are fewer controls: the bars and one row
+const static int CollapsedHeight = 78;
+
 int PlayingState::CalcKeyboardHeight() const {
   // Start with the size of the screen
   int height = GetStateHeight();
 
   // Allow a couple lines of text below the keys
-  height -= Layout::ButtonFontSize * 8;
+  height -= m_collapsed ? CollapsedHeight : Layout::ButtonFontSize * 8;
 
   return height;
+}
+
+const static char *ControlsFile = "controls.ini", *ControlsGroup = "controls";
+
+void PlayingState::loadCollapsed() {
+  GKeyFile *file = g_key_file_new();
+  m_collapsed = ProfileSettings::ReadOwn(file, ControlsFile) &&
+                g_key_file_get_boolean(file, ControlsGroup, "collapsed", nullptr);
+  g_key_file_free(file);
+}
+
+void PlayingState::saveCollapsed() const {
+  GKeyFile *file = g_key_file_new();
+  if (ProfileSettings::ReadOwn(file, ControlsFile)) {
+    g_key_file_set_boolean(file, ControlsGroup, "collapsed", m_collapsed);
+    ProfileSettings::WriteOwn(file, ControlsFile);
+  }
+  g_key_file_free(file);
+}
+
+// The keys and the falling notes take the space, or give it back
+void PlayingState::toggleCollapsed() {
+  m_collapsed = !m_collapsed;
+  saveCollapsed();
+  placeSheet();
+  m_keyboard->SetHeight(CalcKeyboardHeight() - m_notes_top);
 }
 
 void PlayingState::Play(microseconds_t delta_microseconds) {
@@ -1357,6 +1460,9 @@ const static int MessageHeight = 30;
 
 // Where the sheet music ends, if it takes all there is
 int PlayingState::sheetBottom() const {
+  // Alone, it also takes the place of the keys
+  if (m_sheet.IsShown() && m_sheet.IsOnly())
+    return CalcKeyboardHeight() - 4;
   return m_keyboard->KeysTop(m_notes_top) - 4;
 }
 
@@ -1373,7 +1479,8 @@ void PlayingState::placeSheet() {
   const int width = GetStateWidth() - Layout::ScreenMarginX*2;
   if (isSheetFull()) {
     const KeyboardDisplay whole(m_state.keyboard, width, CalcKeyboardHeight());
-    m_sheet.SetSpace(width, max(60, whole.KeysTop(0) - 4 - SheetTop - MessageHeight));
+    const int bottom = m_sheet.IsOnly() ? CalcKeyboardHeight() - 4 : whole.KeysTop(0) - 4;
+    m_sheet.SetSpace(width, max(60, bottom - SheetTop - MessageHeight));
   }
   else
     m_sheet.SetSpace(width, CalcKeyboardHeight() - SheetTop);
@@ -1583,7 +1690,7 @@ bool PlayingState::handsShown() const {
 // Over the pause, which hides what's under it
 void PlayingState::drawHands(Renderer &renderer) const {
   if (m_cursor_visible && hasSheets())
-    Layout::DrawTextButton(renderer, m_sheet_button, m_sheet.IsFull() ? "Full sheet" : "Sheet", m_sheet.IsOn());
+    Layout::DrawTextButton(renderer, m_sheet_button, m_sheet.ModeName(), m_sheet.IsOn());
   if (!handsShown() || (!m_cursor_visible && !m_hand_editing))
     return;
   Layout::DrawTextButton(renderer, m_hands_button, "Hands", m_hand_editing);
@@ -1639,7 +1746,7 @@ void PlayingState::updateCursor() {
 // Zoom and Octave themselves put it back as it was at first
 vector<ButtonState *> PlayingState::controls() {
   return { &m_pause, &m_backward, &m_forward, &m_slower, &m_faster, &m_zoom_out, &m_zoom_box, &m_zoom_in,
-           &m_octave_down, &m_octave_box, &m_octave_up, &m_quieter, &m_louder };
+           &m_octave_down, &m_octave_box, &m_octave_up, &m_quieter, &m_louder, &m_collapse_button };
 }
 
 bool PlayingState::isOverControls() {
@@ -1658,8 +1765,8 @@ bool PlayingState::isOverControls() {
   return false;
 }
 
-// Two rows below the progress bar, in the right corner
-void PlayingState::updateControls() {
+// Two rows below the progress bar, in the right corner, or one
+void PlayingState::placeControls() {
   const static int Height = 28, Gap = 4, GroupGap = 12, Arrow = 26;
 
   const int right = GetStateWidth() - Layout::ScreenMarginX;
@@ -1670,6 +1777,12 @@ void PlayingState::updateControls() {
     x -= gap;
   };
 
+  // Less or More: at the end of the bottom line, or of the only row
+  if (m_collapsed)
+    place(m_collapse_button, CollapseWidth, GroupGap);
+  else
+    m_collapse_button = ButtonState(right - CollapseWidth, GetStateHeight() - 20, CollapseWidth, 18);
+
   place(m_faster, Arrow, 0);
   place(m_speed_box, 94, 0);
   place(m_slower, Arrow, GroupGap);
@@ -1677,20 +1790,33 @@ void PlayingState::updateControls() {
   place(m_backward, 50, Gap);
   place(m_pause, 80, Gap);
 
-  x = right;
-  y += Height + Gap;
-  place(m_louder, Arrow, 8);
-  x -= VolumeSlider::Width;
-  m_volume.Place(x, y + Height / 2 - 10);
-  x -= 8;
-  place(m_quieter, Arrow, 0);
-  place(m_volume_box, 48, 6);
-  place(m_octave_up, Arrow, 0);
-  place(m_octave_box, 80, 0);
-  place(m_octave_down, Arrow, GroupGap);
-  place(m_zoom_in, Arrow, 0);
-  place(m_zoom_box, 50, 0);
-  place(m_zoom_out, Arrow, GroupGap);
+  if (m_collapsed) {
+    for (ButtonState *b : { &m_louder, &m_quieter, &m_volume_box, &m_octave_up, &m_octave_box, &m_octave_down,
+                            &m_zoom_in, &m_zoom_box, &m_zoom_out })
+      *b = ButtonState();
+  }
+  else {
+    x = right;
+    y += Height + Gap;
+    place(m_louder, Arrow, 8);
+    x -= VolumeSlider::Width;
+    m_volume.Place(x, y + Height / 2 - 10);
+    x -= 8;
+    place(m_quieter, Arrow, 0);
+    place(m_volume_box, 48, 6);
+    place(m_octave_up, Arrow, 0);
+    place(m_octave_box, 80, 0);
+    place(m_octave_down, Arrow, GroupGap);
+    place(m_zoom_in, Arrow, 0);
+    place(m_zoom_box, 50, 0);
+    place(m_zoom_out, Arrow, GroupGap);
+  }
+}
+
+void PlayingState::updateControls() {
+  if (IsKeyPressed(KeyControls))
+    toggleCollapsed();
+  placeControls();
 
   // Placing them forgot what was hit. Without a cursor, nothing can be.
   if (!m_cursor_visible)
@@ -1702,7 +1828,13 @@ void PlayingState::updateControls() {
     // Dragging over the progress bar may end here
     b->hit = b->hit && !m_section_dragging && !m_volume.Dragging();
   }
-  m_volume.Update(Mouse(), m_state.base_volume);
+  if (!m_collapsed)
+    m_volume.Update(Mouse(), m_state.base_volume);
+  // Where they go now, without what was hit
+  if (m_collapse_button.hit) {
+    toggleCollapsed();
+    placeControls();
+  }
 }
 
 // The whole score, and what each hand added to it
@@ -1824,6 +1956,9 @@ void PlayingState::drawControls(Renderer &renderer) const {
   Layout::DrawArrowButton(renderer, m_slower, false);
   Layout::DrawTextButton(renderer, m_speed_box, STRING(m_state.song_speed << "% Speed"));
   Layout::DrawArrowButton(renderer, m_faster, true);
+  Layout::DrawTextButton(renderer, m_collapse_button, m_collapsed ? "More" : "Less");
+  if (m_collapsed)
+    return;
 
   Layout::DrawArrowButton(renderer, m_zoom_out, false);
   Layout::DrawTextButton(renderer, m_zoom_box, "Zoom");
@@ -2235,11 +2370,13 @@ void PlayingState::Draw(Renderer &renderer) const {
                              GetTexture(PlayNotesBlackColor, true) };
   renderer.ForceTexture(0);
 
-  // Draw a keyboard, fallen keys and background for them
+  // Draw a keyboard, fallen keys and background for them. Not under the
+  // sheet music alone.
   const static TranslatedNoteSet NoNotes;
-  m_keyboard->Draw(renderer, key_tex, note_tex, Layout::ScreenMarginX, m_notes_top, isSheetFull() ? NoNotes : m_notes, m_show_duration,
-                   m_state.midi->GetSongPositionInMicroseconds(), m_state.track_properties,
-                   m_state.midi->GetBarLines());
+  if (!(m_sheet.IsShown() && m_sheet.IsOnly()))
+    m_keyboard->Draw(renderer, key_tex, note_tex, Layout::ScreenMarginX, m_notes_top, isSheetFull() ? NoNotes : m_notes, m_show_duration,
+                     m_state.midi->GetSongPositionInMicroseconds(), m_state.track_properties,
+                     m_state.midi->GetBarLines());
 
   drawSheet(renderer);
 
@@ -2283,13 +2420,11 @@ void PlayingState::Draw(Renderer &renderer) const {
       title.keep_colors() << Text(text, c);
 
       // While we're at it, show the key legend
-      renderer.SetColor(c);
-      const Tga *keys = GetTexture(PlayKeys, true);
-      const int keys_top = middle + band + 4;
+      const int keys_top = middle + band + 4, legend_width = GetStateWidth() - 2 * Layout::ScreenMarginX;
       if (top == 0)
-        renderer.DrawCenteredTga(keys, GetStateWidth() / 2, GetStateHeight() / 2, GetStateWidth() / 2, GetStateHeight() / 3);
+        drawKeyLegend(renderer, GetStateWidth() / 2, GetStateHeight() / 2, legend_width, GetStateHeight() / 3, alpha);
       else if (bottom - keys_top > 40)
-        renderer.DrawCenteredTga(keys, GetStateWidth() / 2, (keys_top + bottom) / 2, GetStateWidth() / 2, bottom - keys_top - 8);
+        drawKeyLegend(renderer, GetStateWidth() / 2, (keys_top + bottom) / 2, legend_width, bottom - keys_top - 8, alpha);
     }
   }
 
@@ -2330,13 +2465,16 @@ void PlayingState::Draw(Renderer &renderer) const {
   while (time_line.size() > 1 && TextWriter::Width(time_line, Layout::TimeFontSize) > time_space)
     time_line.erase(time_line.size() - 1);
 
-  const int time_y = m_zoom_out.y + m_zoom_out.h / 2 - 9;
-  TextWriter time_label(Layout::ScreenMarginX, time_y, renderer, false, Layout::TimeFontSize);
-  time_label << Text("Time", Gray);
-  TextWriter time_text(time_x, time_y, renderer, false, Layout::TimeFontSize);
-  time_text << time_line;
+  // With the second row and the bottom line, only if they're shown
+  if (!m_collapsed) {
+    const int time_y = m_zoom_out.y + m_zoom_out.h / 2 - 9;
+    TextWriter time_label(Layout::ScreenMarginX, time_y, renderer, false, Layout::TimeFontSize);
+    time_label << Text("Time", Gray);
+    TextWriter time_text(time_x, time_y, renderer, false, Layout::TimeFontSize);
+    time_text << time_line;
 
-  drawModes(renderer);
+    drawModes(renderer);
+  }
 
   if (m_no_piano_left > 0 && !isSheetFull())
     drawMessage(renderer, "No piano connected: playing automatically", bottom - 34);
@@ -3067,7 +3205,7 @@ void PlayingState::updateSection()
 
 vector<PlayingState::ModeLabel> PlayingState::modeLabels() const
 {
-  // Of the tracks, what the user plays comes first
+  // Of a hand's tracks, or the others, what the user plays comes first
   const static Track::Mode Order[] = { Track::ModeLearning, Track::ModeLearningSilently, Track::ModeYouPlay,
                                        Track::ModeYouPlaySilently, Track::ModePlayedAutomatically, Track::ModePlayedButHidden };
   vector<ModeLabel> labels;
@@ -3080,12 +3218,13 @@ vector<PlayingState::ModeLabel> PlayingState::modeLabels() const
                         sectionText(m_state.section.first, m_state.section.last)) +
                        (m_state.section.repeat ? ", repeated" : ", once"), false, Track::FlatGray });
 
-  for (Track::Mode mode : Order) {
-    const bool user = TrackStore::IsPlayedByUser(mode);
+  // Left before right, as the hands are on the keyboard, then the other tracks
+  for (TrackHand hand : { HandLeft, HandRight, HandUnknown }) {
+    for (Track::Mode mode : Order) {
+      const bool user = TrackStore::IsPlayedByUser(mode);
 
-    // Retry only does something for the user's tracks
-    for (int retry = user ? 1 : 0; retry >= 0; --retry) {
-      for (TrackHand hand : { HandLeft, HandRight, HandUnknown }) {
+      // Retry only does something for the user's tracks
+      for (int retry = user ? 1 : 0; retry >= 0; --retry) {
         int count = 0;
         Track::TrackColor color = Track::FlatGray;
         for (size_t i = 0; i < m_state.track_properties.size(); ++i) {

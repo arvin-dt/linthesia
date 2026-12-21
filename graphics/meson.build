@@ -14,7 +14,6 @@ install_data(
   ,'play_KeyRail.tga'
   ,'play_KeysBlack.tga'
   ,'play_KeyShadow.tga'
-  ,'play_Keys.tga'
   ,'play_NotesBlackColor.tga'
   ,'play_NotesBlackShadow.tga'
   ,'play_NotesWhiteColor.tga'

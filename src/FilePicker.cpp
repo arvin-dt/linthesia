@@ -57,6 +57,10 @@ namespace FilePicker {
     return vector<string>();
   }
 
+  bool Available() {
+    return !Command("/").empty();
+  }
+
   bool Start(const string &folder) {
     const vector<string> command = Command(folder);
     if (command.empty())

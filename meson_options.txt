@@ -1,3 +1,4 @@
 option('graphdir', type: 'string', value: '', description: 'graph dir path')
 option('musicdir', type: 'string', value: '', description: 'music dir path')
+option('desktop_url', type: 'string', value: '', description: 'where Linthesia for desktop is, told on Android for what only it has')
 option('profile', type: 'combo', choices: ['default', 'development'], value: 'default')

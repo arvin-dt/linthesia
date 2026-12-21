@@ -92,7 +92,10 @@ enum GameKey {
 
   // Only while something is typed, as Tab plays a note otherwise
   KeyTab       = 0x400000000,
-  KeyBackTab   = 0x800000000
+  KeyBackTab   = 0x800000000,
+
+  // Fewer or all controls below the keys, while playing
+  KeyControls  = 0x1000000000
 };
 
 enum MouseButton {

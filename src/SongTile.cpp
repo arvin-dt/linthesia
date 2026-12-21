@@ -58,7 +58,8 @@ void SongTile::Draw(Renderer &renderer, bool sample_playing, bool chosen) const 
 
   const SDL_Color hover = Renderer::ToColor(0xFF,0xFF,0xFF);
   const SDL_Color no_hover = Renderer::ToColor(0xE0,0xE0,0xE0);
-  renderer.SetColor(whole_tile.hovering || chosen ? hover : no_hover);
+  const SDL_Color dimmed = Renderer::ToColor(0x90,0x90,0x90);
+  renderer.SetColor(IsUnavailable() ? dimmed : whole_tile.hovering || chosen ? hover : no_hover);
   renderer.DrawTga(m_frame_graphics, 0, 0);
 
   // Chosen with the keys: a line over the edge of the frame, which is drawn
@@ -89,7 +90,7 @@ void SongTile::Draw(Renderer &renderer, bool sample_playing, bool chosen) const 
   // Folders have no duration nor sample, so their names get all the space
   const int DurationWidth = 60;
   const int right = HasOutside() ? button_outside.x - 12 : m_dir ? SongTileWidth - 20 : (m_sheet ? button_sheet : button_sample).x - 12;
-  TileIcons::DrawName(renderer, 72, 40, right - 72 - (m_dir ? 0 : DurationWidth), m_name);
+  TileIcons::DrawName(renderer, 72, 40, right - 72 - (m_dir ? 0 : DurationWidth), m_name, IsUnavailable());
   TileIcons::DrawTextRight(renderer, right, 40, m_duration);
 
   const string below = m_where.empty() ? m_grade : m_grade.empty() ? m_where : m_where + "  -  " + m_grade;

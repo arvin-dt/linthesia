@@ -11,6 +11,7 @@
 
 #include "SharedState.h"
 #include "GameState.h"
+#include "SheetView.h"
 #include "HomeButton.h"
 #include "FullscreenButton.h"
 #include "VolumeSlider.h"
@@ -79,6 +80,15 @@ private:
   // What sheet music is of. Only if there's something to choose.
   ButtonState m_sheet_button;
   bool m_sheet_shown = false, m_sheet_all = false;
+
+  // How sheet music is shown while this song is played, in a row of its
+  // own, which isn't there where it can't be made at all. Its sheet came
+  // with the game (for the tracks it starts with), or MuseScore makes it.
+  bool m_sheet_row = false, m_sheet_bundled = false;
+  bool HasSheets() const;
+  ButtonState m_sheet_modes[SheetView::ModeCount];
+  SheetView::Mode m_sheet_mode = SheetView::Off;
+  int TracksRuleY() const;
 
   // Whether the piano's key combinations pause, restart and close this song
   ButtonState m_combos_button;

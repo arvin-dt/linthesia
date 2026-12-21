@@ -81,7 +81,10 @@ namespace Layout {
   ButtonState BottomRight(int index, int state_width, int state_height);
 
   // Text drawn as large as fits there, up to a size
-  void DrawFitted(Renderer &renderer, const std::string &text, int left, int right, int middle_y, int size);
+  // on_color: on a track's color, which is the same in either look, so
+  // it's always white
+  void DrawFitted(Renderer &renderer, const std::string &text, int left, int right, int middle_y, int size,
+                  bool on_color = false);
 
   // Text in a box, at the top of where the notes fall. They look
   // the same in every theme, so the box is what makes it readable.

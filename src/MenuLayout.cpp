@@ -66,12 +66,15 @@ namespace Layout {
     return b;
   }
 
-  void DrawFitted(Renderer &renderer, const string &text, int left, int right, int middle_y, int size) {
+  void DrawFitted(Renderer &renderer, const string &text, int left, int right, int middle_y, int size, bool on_color) {
     while (size > 9 && TextWriter::Width(text, size) > right - left)
       --size;
 
     TextWriter writer((left + right) / 2, middle_y - size * 2 / 3, renderer, true, size);
-    writer << text;
+    if (on_color)
+      writer.keep_colors() << Text(text, White);
+    else
+      writer << text;
   }
 
   void DrawLabel(Renderer &renderer, const string &text, int x, int text_y, int size) {

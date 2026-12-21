@@ -51,6 +51,15 @@ public:
   void SetAction(Action action) { m_action = action; }
   Action GetAction() const { return m_action; }
 
+  // An action that needs programs that aren't there: shown dimmed, with what
+  // it needs below its name, and opening it only tells why. Empty: it's there.
+  void SetUnavailable(const string &needs, const string &why) {
+    m_unavailable = why;
+    m_grade = needs;
+  }
+  bool IsUnavailable() const { return !m_unavailable.empty(); }
+  const string &WhyUnavailable() const { return m_unavailable; }
+
   // Asks for another name, for what is the user's
   void SetRename(bool rename) { m_rename = rename; }
   const ButtonState ButtonRename() const { return button_rename; }
@@ -172,6 +181,7 @@ private:
   ButtonState button_sample;
   ButtonState button_sheet;
   bool m_sheet = false;
+  string m_unavailable;
   ButtonState button_play;
   ButtonState button_rename;
   ButtonState button_list;

@@ -31,6 +31,7 @@
 // And what the others play, on the keys here and from the output here
 #define SEE_ENSEMBLE_KEY "see-ensemble"
 #define HEAR_ENSEMBLE_KEY "hear-ensemble"
+#define HEAR_WRONG_KEY "hear-wrong-notes"
 
 namespace UserSetting {
 

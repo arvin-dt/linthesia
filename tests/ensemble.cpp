@@ -196,8 +196,16 @@ static void TestGuest() {
   Click(panel.m_hear_on);
   Click(panel.m_turn_on);
   CHECK(Ensemble::Hears());
+  Click(panel.m_wrong_on);
+  CHECK(Ensemble::HearsWrong());
+  LeaveMouse();
+  Screenshot("together-options-all");
+  Click(panel.m_wrong_off);
+  CHECK(!Ensemble::HearsWrong());
   Click(panel.m_hear_off);
   CHECK(!Ensemble::Hears() && Ensemble::Sees());
+  Click(panel.m_wrong_on);
+  CHECK(!Ensemble::HearsWrong());
   Press(KeyEscape);
   CHECK(!panel.IsOpen());
 
@@ -322,7 +330,7 @@ static void TestGuest() {
   CHECK(playing->m_other_keys.size() == 2);
   CHECK(playing->m_other_keys[make_pair(string("kim"), 60)].hit);
   CHECK(!playing->m_other_keys[make_pair(string("kim"), 64)].hit);
-  CHECK(!playing->m_other_keys[make_pair(string("kim"), 60)].heard);
+  CHECK(playing->m_other_due.empty() && playing->m_other_sounding.empty());
   host.TellAll("pressed", { { "from", "host" }, { "keys", "72 80 0 1" } });
   host.TellAll("scores", { { "scores", "1" }, { "id0", "host" }, { "name0", "studio-mac" }, { "part0", "right hand" },
                            { "color0", "0" }, { "hits0", "23" }, { "played0", "25" }, { "total0", "454" },
@@ -333,12 +341,49 @@ static void TestGuest() {
   For(host, 0.4);
   CHECK(playing->m_other_keys.size() == 1);
 
+  // Heard, if it's wanted: always as long after they played it, where the
+  // song is here then, however late it came
+  Ensemble::SetHears(true);
+  const int64_t now = Where();
+  host.TellAll("pressed", { { "from", "kim" }, { "keys", STRING("62 80 0 1 " << now + 20000 << ";62 0 0 0 " << now + 100000) } });
+  Step(host);
+  CHECK(playing->m_other_sounding.empty() && playing->m_other_due.size() == 2);
+  Until(host, [&] { return !playing->m_other_sounding.empty(); }, 0.5);
+  CHECK(Near(Where(), now + 20000 + PlayingState::HearBehind, 25000));
+  Until(host, [&] { return playing->m_other_sounding.empty(); }, 0.5);
+  CHECK(Near(Where(), now + 100000 + PlayingState::HearBehind, 25000));
+  // A wrong key isn't heard, unless it's wanted, and long overdue ones are left out
+  host.TellAll("pressed", { { "from", "kim" }, { "keys", STRING("63 80 0 0 " << Where() << ";64 80 0 1 " << Where() - 2000000) } });
+  For(host, 0.1);
+  CHECK(playing->m_other_sounding.empty() && playing->m_other_due.empty());
+  Ensemble::SetHearsWrong(true);
+  host.TellAll("pressed", { { "from", "kim" }, { "keys", STRING("63 80 2 0 " << Where()) } });
+  For(host, 0.1);
+  CHECK(playing->m_other_sounding.size() == 1 && playing->m_other_sounding.begin()->second == 2);
+  host.TellAll("pressed", { { "from", "kim" }, { "keys", STRING("63 0 2 0 " << Where()) } });
+  For(host, 0.1);
+  CHECK(playing->m_other_sounding.empty());
+  Ensemble::SetHearsWrong(false);
+  // Nor when it's paused
+  host.TellAll("pressed", { { "from", "kim" }, { "keys", STRING("65 80 0 1 " << Where() + 300000) } });
+  For(host, 0.02);
+  Fields paused_now = ClockAt(0, Where(), 7, true, true);
+  host.TellAll("clock", paused_now);
+  For(host, 0.1);
+  CHECK(playing->m_paused && playing->m_other_due.empty());
+  host.TellAll("clock", ClockAt(host.HostNow(), Where(), 7));
+  For(host, 0.1);
+  Ensemble::SetHears(false);
+
   // Its own are told, those of the song and others
   s_told.clear();
   playing->HandleNote(MidiEvent::Build(MidiEventSimple(0x90, 30, 70)));
   playing->HandleNote(MidiEvent::Build(MidiEventSimple(0x80, 30, 0)));
   For(host, 0.4);
-  CHECK_SAME(Told("press")["keys"], "30 64 0 0;30 0 0 0");
+  const string keys = Told("press")["keys"];
+  // A wrong one on the channel of the part played here, as it would sound
+  const string wrong = STRING("30 64 " << playing->partChannel() << " 0 ");
+  CHECK(keys.compare(0, wrong.size(), wrong) == 0 && keys.find(";30 0 0 0 ") != string::npos);
   CHECK_SAME(Told("score")["wrong"], "1");
   CHECK_SAME(Told("score")["part"], "left hand");
 
@@ -392,6 +437,20 @@ static void TestGuest() {
   For(host, 0.1);
   s_told.clear();
 
+  // The host's section is shown here
+  Fields with_section = ClockAt(host.HostNow(), Where(), 7);
+  with_section["from"] = "30000000";
+  with_section["to"] = "40000000";
+  host.TellAll("clock", with_section);
+  For(host, 0.1);
+  microseconds_t shown_from = 0, shown_to = 0;
+  CHECK(playing->shownSection(shown_from, shown_to) && shown_from == 30000000 && shown_to == 40000000);
+  CHECK(!playing->m_state.section.active);
+  Screenshot("together-guest-section");
+  with_section["from"] = with_section["to"] = "0";
+  host.TellAll("clock", with_section);
+  For(host, 0.1);
+
   // Its own pause leaves it behind, and then it catches up
   host.TellAll("clock", ClockAt(host.HostNow(), 21000000, 7));
   const int64_t on = host.HostNow();
@@ -411,12 +470,26 @@ static void TestGuest() {
   For(host, 0.2);
   CHECK(Is<TrackSelectionState>());
 
+  // A part goes on to the next song: here, only listening to the right hand
+  Choose(Track::ModeYouPlay, Track::ModePlayedAutomatically);
+  Is<TrackSelectionState>()->KeepTracks();
+  const TrackStore::Roles roles = TrackStore::RolesOf(*Is<TrackSelectionState>()->m_state.midi,
+                                                      Is<TrackSelectionState>()->m_state.track_properties);
+  CHECK(roles.at("right") == Track::ModePlayedAutomatically && roles.at("left") == Track::ModeYouPlay);
+
   // One that comes with the game needn't be kept
   host.TellAll("song", SongOf(Song(Clementi), "Clementi_Opus_36_no_1_First_Movement.mid"));
   CHECK(Until(host, [&] { return Is<TrackSelectionState>() && Is<TrackSelectionState>()->m_state.song_path != path; }));
   For(host, 0.1);
   CHECK(Ensemble::IsSongOfGame());
   CHECK(Is<TrackSelectionState>()->m_keep_button.w == 0);
+  // The new song, never chosen for here, has the same part
+  {
+    TrackSelectionState *next = Is<TrackSelectionState>();
+    REQUIRE(next->m_track_tiles.size() == 2);
+    CHECK(next->m_track_tiles[0].GetMode() == Track::ModeYouPlay);
+    CHECK(next->m_track_tiles[1].GetMode() == Track::ModePlayedAutomatically);
+  }
 
   // To its end, which the host may be at a little before. All see how it went.
   Choose(Track::ModeYouPlay, Track::ModePlayedAutomatically);
@@ -576,6 +649,10 @@ static void TestHost() {
   For(guest, 0.1);
   CHECK_SAME(Told("clock")["paused"], "0");
 
+  // A guest shows the host's section, and has none of its own
+  int64_t from = 0, to = 0;
+  CHECK(!Ensemble::Section(from, to));
+
   // The guest's too, as it may here. From inside of the song, it's counted
   // in again. (At its beginning that's done anyway.)
   playing->seekTo(20000000);
@@ -613,6 +690,24 @@ static void TestHost() {
   const int64_t told_at = atoll(Told("clock")["at"].c_str()), told_base = atoll(Told("clock")["base"].c_str());
   For(guest, 0.6);
   CHECK(Near(Where(), told_base + (guest.HostNow() - told_at) * 90 / 100));
+
+  // Its section is everyone's, and each time it's started a bar is counted
+  playing->selectSection(2, 3);
+  For(guest, 0.1);
+  REQUIRE(playing->m_state.section.active);
+  const Fields section = Told("clock");
+  CHECK(atoll(section.at("from").c_str()) == playing->sectionStart() && atoll(section.at("to").c_str()) == playing->sectionEnd());
+  CHECK(atoi(section.at("beats").c_str()) >= 2);
+  CHECK(Near(atoll(section.at("base").c_str()), playing->sectionStart(), 10));
+  CHECK(playing->countInBeat() > 0 || atoll(section.at("at").c_str()) > guest.HostNow());
+  // Once through, it starts again, counted
+  const int64_t counted_at = atoll(section.at("at").c_str());
+  CHECK(Until(guest, [&] { return atoll(Told("clock")["at"].c_str()) > counted_at + 1000000; }, 12));
+  CHECK(Near(atoll(Told("clock")["base"].c_str()), playing->sectionStart(), 10));
+  CHECK(atoi(Told("clock")["beats"].c_str()) >= 2);
+  playing->clearSection();
+  For(guest, 0.1);
+  CHECK_SAME(Told("clock")["to"], "0");
 
   // Only told when something happens
   s_told.clear();

@@ -213,6 +213,32 @@ namespace TrackStore {
     g_key_file_free(file);
   }
 
+  bool HasSong(const Midi &midi) {
+    GKeyFile *file = g_key_file_new();
+    const bool has = ProfileSettings::ReadOwn(file, FileName) &&
+                     g_key_file_has_key(file, Progress::SongId(midi.Notes()).c_str(), "modes", nullptr);
+    g_key_file_free(file);
+    return has;
+  }
+
+  Roles RolesOf(const Midi &midi, const vector<Track::Properties> &tracks) {
+    Roles roles;
+    for (size_t i = 0; i < tracks.size() && i < midi.Tracks().size(); ++i) {
+      const string part = Part(midi, i);
+      if (!part.empty())
+        roles[part] = tracks[i].mode;
+    }
+    return roles;
+  }
+
+  void ApplyRoles(const Midi &midi, const Roles &roles, vector<Track::Properties> &tracks) {
+    for (size_t i = 0; i < tracks.size() && i < midi.Tracks().size(); ++i) {
+      const auto role = roles.find(Part(midi, i));
+      if (role != roles.end())
+        tracks[i].mode = role->second;
+    }
+  }
+
   void Save(const Midi &midi, const vector<Track::Properties> &tracks) {
     GKeyFile *file = g_key_file_new();
 

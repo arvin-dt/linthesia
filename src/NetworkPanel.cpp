@@ -22,7 +22,7 @@ const static int PanelPadding = 14;
 const static int SwitchWidth = 70;
 const static int LineHeight = 20;
 const static int RowHeight = 46;
-const static int OptionHeight = 32, OptionsHeight = 2*OptionHeight + 8;
+const static int OptionHeight = 32, OptionsHeight = 3*OptionHeight + 8;
 
 // Switch, two lines about it, the heading of the list
 const static int TopHeight = 28 + 10 + 2*LineHeight + 12 + LineHeight + 6;
@@ -225,6 +225,13 @@ void NetworkPanel::UpdateOptions(const MouseInfo &mouse) {
   };
   place(m_see_off, m_see_on, y);
   place(m_hear_off, m_hear_on, y + OptionHeight);
+  place(m_wrong_off, m_wrong_on, y + 2*OptionHeight);
+  if (m_wrong_off.hovering || m_wrong_on.hovering)
+    m_tooltip = "Hearing the others, also the keys they press that aren't in the song.";
+  if (m_wrong_off.hit)
+    Ensemble::SetHearsWrong(false);
+  if (m_wrong_on.hit && Ensemble::Hears())
+    Ensemble::SetHearsWrong(true);
   if (m_see_off.hovering || m_see_on.hovering)
     m_tooltip = "The keys the others press, lit above yours in their colors.";
   if (m_hear_off.hovering || m_hear_on.hovering)
@@ -261,6 +268,11 @@ void NetworkPanel::DrawOptions(Renderer &renderer) const {
   text("Hear Ensemble", y + OptionHeight + 4, 14, White);
   Layout::DrawTextButton(renderer, m_hear_off, "Off", !Ensemble::Hears());
   Layout::DrawTextButton(renderer, m_hear_on, "On", Ensemble::Hears());
+  // Only of what's heard
+  const bool hears = Ensemble::Hears();
+  text("   Wrong notes too", y + 2*OptionHeight + 4, 14, hears ? White : Renderer::ToColor(0x88, 0x88, 0x88));
+  Layout::DrawTextButton(renderer, m_wrong_off, "Off", hears && !Ensemble::HearsWrong(), hears);
+  Layout::DrawTextButton(renderer, m_wrong_on, "On", hears && Ensemble::HearsWrong(), hears);
 }
 
 void NetworkPanel::Draw(Renderer &renderer) const {

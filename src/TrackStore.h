@@ -7,6 +7,8 @@
 #ifndef __TRACK_STORE_H
 #define __TRACK_STORE_H
 
+#include <map>
+#include <string>
 #include <vector>
 
 #include "TrackProperties.h"
@@ -23,6 +25,15 @@ namespace TrackStore {
 
   // For the song and, if the user plays something, as the default of each hand
   void Save(const Midi &midi, const std::vector<Track::Properties> &tracks);
+
+  // Whether something was chosen for this song before
+  bool HasSong(const Midi &midi);
+
+  // How each hand is played ("left", "right", "single"), also when the user
+  // only listens. In an ensemble a device keeps its part from song to song.
+  typedef std::map<std::string, Track::Mode> Roles;
+  Roles RolesOf(const Midi &midi, const std::vector<Track::Properties> &tracks);
+  void ApplyRoles(const Midi &midi, const Roles &roles, std::vector<Track::Properties> &tracks);
 
   // Splits the hands as they were the last time, before Load
   void LoadSplit(Midi &midi);

@@ -124,6 +124,16 @@ void TrackSelectionState::Init() {
     if (m_state.track_properties.empty() && !m.IsSplit())
       TrackStore::LoadSplit(m);
     m_state.track_properties = TrackStore::Load(m, TrackStore::HasPiano(m_state.midi_in));
+
+    // In an ensemble, as this device played the last song, unless this one
+    // was chosen for before
+    const map<string, int> roles = Ensemble::Roles();
+    if (!roles.empty() && !TrackStore::HasSong(m)) {
+      TrackStore::Roles modes;
+      for (const auto &role : roles)
+        modes[role.first] = static_cast<Track::Mode>(role.second);
+      TrackStore::ApplyRoles(m, modes, m_state.track_properties);
+    }
   }
 
   // Prepare a very simple count of the playable tracks first
@@ -1221,7 +1231,16 @@ void TrackSelectionState::DistinctColor(size_t tile, bool onwards) {
 }
 
 // For the song, in the profile, however it's left: and so the colors of the hands for the next songs
+// The part of this device in an ensemble, for the next song
+void KeepRoles(const Midi &midi, const vector<Track::Properties> &tracks) {
+  map<string, int> roles;
+  for (const auto &role : TrackStore::RolesOf(midi, tracks))
+    roles[role.first] = role.second;
+  Ensemble::SetRoles(roles);
+}
+
 void TrackSelectionState::KeepTracks() {
   m_state.track_properties = BuildTrackProperties();
   TrackStore::Save(*m_state.midi, m_state.track_properties);
+  KeepRoles(*m_state.midi, m_state.track_properties);
 }

@@ -8,6 +8,7 @@
 #define __ENSEMBLE_H
 
 #include <cstdint>
+#include <map>
 #include <set>
 #include <string>
 #include <vector>
@@ -56,7 +57,12 @@ namespace Ensemble {
   void Go(int64_t position, int speed, int64_t delay);
 
   // Host: the same after a pause, counted in: so many beats, this long each
-  void GoCounted(int64_t position, int speed, int beats, int64_t beat_length);
+  void GoCounted(int64_t position, int speed, int beats, int64_t beat_length, int64_t before = 0);
+
+  // Host: the section it practices, which all play. 0, 0 for none.
+  void SetSection(int64_t from, int64_t to);
+  // Guest: the host's, false if none
+  bool Section(int64_t &from, int64_t &to);
 
   // Host: at another speed, from where it is or, if it's still waiting to
   // go on, then
@@ -150,9 +156,13 @@ namespace Ensemble {
   void SetSees(bool on);
   void SetHears(bool on);
 
+  // Hearing them, also the keys they press that aren't the song's
+  bool HearsWrong();
+  void SetHearsWrong(bool on);
+
   // A key pressed or released here (velocity 0), for the others. Those
   // that hit a note of the song have its channel.
-  void Played(int note, int velocity, int channel, bool hit);
+  void Played(int note, int velocity, int channel, bool hit, int64_t position);
 
   // One that somebody else did. In the order they came.
   struct Press {
@@ -160,6 +170,7 @@ namespace Ensemble {
     int color = 0;
     int note = 0, velocity = 0, channel = 0;
     bool hit = false;
+    int64_t position = 0;   // In the song, when it was played. 0: not known.
   };
   bool TakePress(Press &press);
 
@@ -176,6 +187,11 @@ namespace Ensemble {
 
   // This one's first, as "You". Only those that play.
   std::vector<Score> Scores();
+
+  // The part of this device, by hand, from the last song: the next one that
+  // has nothing chosen yet gets the same. Forgotten with the session.
+  void SetRoles(const std::map<std::string, int> &roles);
+  std::map<std::string, int> Roles();
 
   // Whether a track that's played automatically is heard from this device
   bool IsHeardHere(size_t track, size_t track_count);

@@ -24,6 +24,9 @@
 
 #include <vector>
 
+// In an ensemble, the part of this device goes on to the next song
+void KeepRoles(const Midi &midi, const std::vector<Track::Properties> &tracks);
+
 class TrackSelectionState : public GameState {
 public:
 

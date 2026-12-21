@@ -551,8 +551,8 @@ bool PlayingState::updateTogether() {
     joinTogether();
   }
 
-  // Only the whole song, and nobody waits
-  if (m_state.section.active)
+  // Nobody waits. Sections are the host's.
+  if (m_together == Guest && m_state.section.active)
     clearSection();
   m_required_notes.clear();
 
@@ -573,8 +573,22 @@ bool PlayingState::updateTogether() {
       m_state.dpms_thread->pauseScreensaver(!m_any_learning_track && !m_paused);
     }
 
+    // Its section is played by all
+    microseconds_t from = 0, to = 0;
+    if (m_state.section.active) {
+      from = sectionStart();
+      to = sectionEnd();
+    }
+    Ensemble::SetSection(from, to);
+
     const microseconds_t position = m_state.midi->GetSongPositionInMicroseconds();
     const bool moved = position != m_together_position;
+    if (m_count_section && !m_paused) {
+      countSection();
+      m_together_paused = false;
+      m_together_position = position;
+      return false;
+    }
     if (m_paused) {
       if (!m_together_paused)
         Ensemble::Pause(position, by);
@@ -622,6 +636,23 @@ bool PlayingState::updateTogether() {
   }
   m_state.song_speed = Ensemble::Speed();
   return false;
+}
+
+// Host: the section from its start, a bar counted first, for all
+void PlayingState::countSection() {
+  m_count_section = false;
+  const microseconds_t position = m_state.midi->GetSongPositionInMicroseconds();
+  const static microseconds_t Longest = 4000000;
+  const Midi &midi = *m_state.midi;
+  double beat = 0;
+  while (beat < 100000 && midi.TimeOfBeat(beat + 1) <= position)
+    ++beat;
+  const microseconds_t length = max<microseconds_t>(150000, (midi.TimeOfBeat(beat + 1) - midi.TimeOfBeat(beat)) *
+                                                            100 / max(1, m_state.song_speed));
+  const int beats = max(2, min(max(2, m_count_beats), static_cast<int>(Longest / length)));
+  // At the start of the song, when the others are still opening it
+  Ensemble::GoCounted(position, m_state.song_speed, beats, min(length, Longest / 2),
+                      m_first_update ? 2000000 : 0);
 }
 
 // Host: after a pause, a bar is counted, for all to come in together.
@@ -695,18 +726,35 @@ void PlayingState::countIn() {
 // What the others play: heard here, or lit above the keys, as it's chosen
 void PlayingState::updateOthers(microseconds_t frame_time) {
   const static microseconds_t Shown = 200000;
-  const bool sees = Ensemble::Sees(), hears = Ensemble::Hears();
+  // Behind them: what comes later than this over the network is heard later
+  const static microseconds_t Behind = PlayingState::HearBehind;
+  const bool sees = Ensemble::Sees(), hears = Ensemble::Hears(), wrong_too = Ensemble::HearsWrong();
+  const microseconds_t now = m_state.midi->GetSongPositionInMicroseconds();
   Ensemble::Press press;
   while (Ensemble::TakePress(press)) {
     if (m_together == Solo || m_paused)
       continue;
     const auto key = make_pair(press.player, press.note);
+
+    // A wrong key only if it's wanted. Without the time, at once.
+    if (hears && (press.hit || press.velocity == 0 || wrong_too)) {
+      OtherSound sound;
+      sound.player = press.player;
+      sound.note = press.note;
+      sound.velocity = press.velocity;
+      sound.channel = press.channel;
+      sound.due = press.position ? press.position + Behind * max(1, m_state.song_speed) / 100 : now;
+      // In the order they're due
+      auto at = m_other_due.end();
+      while (at != m_other_due.begin() && prev(at)->due > sound.due)
+        --at;
+      m_other_due.insert(at, sound);
+    }
+
     const auto known = m_other_keys.find(key);
-    if (known != m_other_keys.end() && known->second.heard && m_state.midi_out)
-      m_state.midi_out->Write(MidiEvent::Build(MidiEventSimple(0x80 | known->second.channel, press.note, 0)));
     if (press.velocity == 0) {
       if (known != m_other_keys.end()) {
-        known->second.held = known->second.heard = false;
+        known->second.held = false;
         known->second.left = Shown;
       }
       continue;
@@ -715,35 +763,73 @@ void PlayingState::updateOthers(microseconds_t frame_time) {
     other.color = press.color;
     other.channel = press.channel;
     other.hit = press.hit;
-    // As on their own device, a wrong key is silent
-    other.heard = hears && press.hit && m_state.midi_out;
-    if (other.heard)
-      m_state.midi_out->Write(MidiEvent::Build(MidiEventSimple(0x90 | press.channel, press.note,
-                                                               scaledVelocity(press.velocity))));
     m_other_keys[key] = other;
   }
+  soundOthers();
 
   // Who left doesn't release them any more
   const vector<Ensemble::Player> players = Ensemble::Others();
+  const auto there = [&](const string &who) {
+    return any_of(players.begin(), players.end(), [&](const Ensemble::Player &p) { return p.id == who && !p.away; });
+  };
+  for (auto i = m_other_sounding.begin(); i != m_other_sounding.end();) {
+    if (there(i->first.first)) {
+      ++i;
+      continue;
+    }
+    if (m_state.midi_out)
+      m_state.midi_out->Write(MidiEvent::Build(MidiEventSimple(0x80 | i->second, i->first.second, 0)));
+    i = m_other_sounding.erase(i);
+  }
   for (auto i = m_other_keys.begin(); i != m_other_keys.end();) {
     OtherKey &other = i->second;
-    const string &who = i->first.first;
-    const bool there = any_of(players.begin(), players.end(), [&](const Ensemble::Player &p) { return p.id == who && !p.away; });
-    if (other.held && !there) {
-      if (other.heard && m_state.midi_out)
-        m_state.midi_out->Write(MidiEvent::Build(MidiEventSimple(0x80 | other.channel, i->first.second, 0)));
-      other.held = other.heard = false;
-    }
+    if (other.held && !there(i->first.first))
+      other.held = false;
     if (!other.held)
       other.left -= frame_time;
-    i = (!other.held && other.left <= 0) || (!sees && !other.heard) ? m_other_keys.erase(i) : next(i);
+    i = (!other.held && other.left <= 0) || !sees ? m_other_keys.erase(i) : next(i);
   }
 }
 
+// Of the tracks played here, the first: a wrong key sounds as they do
+int PlayingState::partChannel() const {
+  for (size_t i = 0; i < m_state.track_properties.size(); ++i)
+    if (TrackStore::IsPlayedByUser(m_state.track_properties[i].mode))
+      for (const TranslatedNote &n : m_state.midi->Notes())
+        if (n.track_id == i)
+          return n.channel;
+  return 0;
+}
+
+// Those that are due by now. Long overdue, after a jump, they're left out.
+void PlayingState::soundOthers() {
+  const static microseconds_t TooLate = 300000;
+  const microseconds_t now = m_state.midi->GetSongPositionInMicroseconds();
+  size_t done = 0;
+  for (; done < m_other_due.size() && m_other_due[done].due <= now; ++done) {
+    const OtherSound &s = m_other_due[done];
+    const auto key = make_pair(s.player, s.note);
+    const auto sounding = m_other_sounding.find(key);
+    if (sounding != m_other_sounding.end()) {
+      if (m_state.midi_out)
+        m_state.midi_out->Write(MidiEvent::Build(MidiEventSimple(0x80 | sounding->second, s.note, 0)));
+      m_other_sounding.erase(sounding);
+    }
+    if (s.velocity == 0 || now - s.due > TooLate)
+      continue;
+    if (m_state.midi_out)
+      m_state.midi_out->Write(MidiEvent::Build(MidiEventSimple(0x90 | s.channel, s.note, scaledVelocity(s.velocity))));
+    m_other_sounding[key] = s.channel;
+  }
+  m_other_due.erase(m_other_due.begin(), m_other_due.begin() + done);
+}
+
 void PlayingState::silenceOthers() {
-  for (const auto &other : m_other_keys)
-    if (other.second.heard && m_state.midi_out)
-      m_state.midi_out->Write(MidiEvent::Build(MidiEventSimple(0x80 | other.second.channel, other.first.second, 0)));
+  for (const auto &sounding : m_other_sounding)
+    if (m_state.midi_out)
+      m_state.midi_out->Write(MidiEvent::Build(MidiEventSimple(0x80 | sounding.second, sounding.first.second, 0)));
+  m_other_sounding.clear();
+  m_other_due.clear();
   m_other_keys.clear();
 }
 
@@ -888,15 +974,15 @@ void PlayingState::Init() {
 
   if (Ensemble::Hosting()) {
     Ensemble::Share(m_state.song_path);
-    if (m_state.section.active) {
-      clearSection();
-      ResetSong();
-      m_state.section.active = false;
-    }
     m_together = Host;
     m_together_message_left = TogetherMessageTime;
+    // A section is counted in, as each time it's played again
+    if (m_state.section.active)
+      goToSectionStart();
     m_together_position = m_state.midi->GetSongPositionInMicroseconds();
     Ensemble::Begin(m_together_position, m_state.song_speed);
+    if (m_count_section)
+      countSection();
   }
   else if (Ensemble::IsPlaying(m_state.song_path)) {
     Ensemble::TakeStart(m_state.song_path);
@@ -1005,6 +1091,7 @@ void PlayingState::setPlayed(How how, Who who) {
 // The song goes on from where it is. What was played until now is an attempt
 // of its own, as the next one can't be compared with it.
 void PlayingState::applyTracks(const vector<Track::Properties> &tracks) {
+  KeepRoles(*m_state.midi, tracks);
   const microseconds_t position = m_state.midi->GetSongPositionInMicroseconds();
   SaveAttempt();
 
@@ -1150,11 +1237,11 @@ static const vector<Binding> &Bindings() {
     { "X", "Both hands are yours", true },
     { "C", "Right hand is yours", true },
     { "F9", "The next of these", false },
-    { "F2, F3", "Start or end a section here", false, Alone },
-    { "F4", "Repeat the section, or once", false, Alone },
-    { "F5", "The whole song again", false, Alone },
-    { "Enter", "To the start of the section", false, Alone },
-    { "M", "Remember the section", false, Alone },
+    { "F2, F3", "Start or end a section here", false, ByHost },
+    { "F4", "Repeat the section, or once", false, ByHost },
+    { "F5", "The whole song again", false, ByHost },
+    { "Enter", "To the start of the section", false, ByHost },
+    { "M", "Remember the section", false, ByHost },
     { "", "", false },
     { "F7", "Sheet music: above, full, alone, off", true },
     { "", "", false },
@@ -1737,7 +1824,7 @@ void PlayingState::HandleNote(MidiEvent ev) {
     m_keyboard->SetKeyActive(note_name, false, Track::FlatGray);
     userPressedKey(note_number, false);
     if (m_together != Solo)
-      Ensemble::Played(note_number, 0, 0, false);
+      Ensemble::Played(note_number, 0, 0, false, cur_time);
     if (FILE *log = inputLog())
       fprintf(log, "%10.1f  release %-9s%s\n", cur_time / 1000.0, noteLabel(note_number).c_str(),
               m_required_notes.count(note_number) ? "  waited for again: its chord isn't complete" : "");
@@ -1798,7 +1885,7 @@ void PlayingState::HandleNote(MidiEvent ev) {
     ev.SetChannel(n.channel);
     ev.SetVelocity(scaledVelocity(n.velocity));
     if (m_together != Solo)
-      Ensemble::Played(note_number, max(1, n.velocity), n.channel, true);
+      Ensemble::Played(note_number, max(1, n.velocity), n.channel, true, cur_time);
 
     bool silently =
         m_state.track_properties[closest_match->track_id].mode == Track::ModeYouPlaySilently ||
@@ -1863,7 +1950,7 @@ void PlayingState::HandleNote(MidiEvent ev) {
     else {
       logPress(note_number, nullptr, false);
       if (m_together != Solo)
-        Ensemble::Played(note_number, 64, 0, false);
+        Ensemble::Played(note_number, 64, partChannel(), false, cur_time);
       m_state.stats.stray_notes++;
       slip();
       recordWrong();
@@ -2578,7 +2665,7 @@ void PlayingState::Update() {
     }
   }
 
-  if (m_together == Solo)
+  if (m_together != Guest)
     updateSection();
   // Read again, trimmed, by another
   if (m_trim_reloaded)
@@ -3273,7 +3360,9 @@ void PlayingState::goToSectionStart()
 {
   const microseconds_t start = sectionStart();
 
-  m_state.midi->GoTo(start - sectionLeadIn());
+  // In an ensemble a bar is counted instead, for all to come in together
+  m_count_section = m_together == Host;
+  m_state.midi->GoTo(m_count_section ? start : start - sectionLeadIn());
   if (m_state.midi_out)
     m_state.midi_out->Reset();
   sendProgramsUntil(m_state.midi->GetSongPositionInMicroseconds());
@@ -3802,6 +3891,14 @@ void PlayingState::drawModes(Renderer &renderer) const
 // Including one that's being chosen
 bool PlayingState::shownSection(microseconds_t &from, microseconds_t &to) const
 {
+  // The host's
+  if (m_together == Guest) {
+    int64_t start = 0, end = 0;
+    const bool shown = Ensemble::Section(start, end);
+    from = start;
+    to = end;
+    return shown;
+  }
   if (dragShown()) {
     from = barStart(min(m_drag_from, m_drag_to));
     to = barEnd(max(m_drag_from, m_drag_to));

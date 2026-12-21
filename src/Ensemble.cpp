@@ -40,6 +40,7 @@ namespace Ensemble {
     string by, by_name;  // Who paused it
     int beats = 0;       // Counted before it goes on, up to at
     int64_t beat = 0;
+    int64_t from = 0, to = 0;  // The section, if any
   };
 
   // The screen of the song says so each update, or it isn't open
@@ -54,6 +55,7 @@ namespace Ensemble {
   static Fields s_sheet;           // Host: as it's sent
   static int s_started = 0;        // The run that was taken
 
+  static map<string, int> s_roles;  // This device's part, by hand
   static Player s_own;               // What's played here
   static map<string, Player> s_parts;  // Host: by member
   static string s_presses;           // Not told yet
@@ -82,6 +84,7 @@ namespace Ensemble {
     s_sheet.clear();
     s_started = 0;
     s_parts.clear();
+    s_roles.clear();
     s_presses = "";
     s_pressed.clear();
     s_score = Score();
@@ -130,7 +133,8 @@ namespace Ensemble {
              { "over", s_clock.over ? "1" : "0" }, { "at", to_string(s_clock.at) },
              { "base", to_string(s_clock.base) }, { "speed", to_string(s_clock.speed) },
              { "run", to_string(s_clock.run) }, { "by", s_clock.by }, { "byname", s_clock.by_name },
-             { "beats", to_string(s_clock.beats) }, { "beat", to_string(s_clock.beat) } };
+             { "beats", to_string(s_clock.beats) }, { "beat", to_string(s_clock.beat) },
+             { "from", to_string(s_clock.from) }, { "to", to_string(s_clock.to) } };
   }
 
   static string MyId() {
@@ -274,13 +278,16 @@ namespace Ensemble {
   bool Sees() { return UserSetting::Get(SEE_ENSEMBLE_KEY, "off") == "on"; }
   bool Hears() { return UserSetting::Get(HEAR_ENSEMBLE_KEY, "off") == "on"; }
   void SetSees(bool on) { UserSetting::Set(SEE_ENSEMBLE_KEY, on ? "on" : "off"); }
+  bool HearsWrong() { return UserSetting::Get(HEAR_WRONG_KEY, "off") == "on"; }
+  void SetHearsWrong(bool on) { UserSetting::Set(HEAR_WRONG_KEY, on ? "on" : "off"); }
+
   void SetHears(bool on) { UserSetting::Set(HEAR_ENSEMBLE_KEY, on ? "on" : "off"); }
 
-  void Played(int note, int velocity, int channel, bool hit) {
+  void Played(int note, int velocity, int channel, bool hit, int64_t position) {
     if (!Hosting() && !Following())
       return;
     s_presses += (s_presses.empty() ? "" : ";") + to_string(note) + " " + to_string(velocity) + " " +
-                 to_string(channel) + " " + (hit ? "1" : "0");
+                 to_string(channel) + " " + (hit ? "1" : "0") + " " + to_string(position);
   }
 
   bool TakePress(Press &press) {
@@ -306,6 +313,10 @@ namespace Ensemble {
       if (!(in >> press.note >> press.velocity >> press.channel >> hit) || press.note < 0 || press.note > 127 ||
           press.velocity < 0 || press.velocity > 127 || press.channel < 0 || press.channel > 15)
         continue;
+      // Earlier versions don't tell it
+      long long position = 0;
+      if (in >> position)
+        press.position = position;
       press.player = from;
       press.color = color;
       press.hit = hit != 0;
@@ -593,9 +604,9 @@ namespace Ensemble {
     TellClock();
   }
 
-  void GoCounted(int64_t position, int speed, int beats, int64_t beat_length) {
+  void GoCounted(int64_t position, int speed, int beats, int64_t beat_length, int64_t before) {
     // A little before the first of them, for the others to hear of it
-    const int64_t Before = G_USEC_PER_SEC * 3 / 10;
+    const int64_t Before = max<int64_t>(before, G_USEC_PER_SEC * 3 / 10);
     s_clock.playing = true;
     s_clock.paused = s_clock.over = false;
     s_clock.at = Session().HostNow() + Before + beats * beat_length;
@@ -604,6 +615,20 @@ namespace Ensemble {
     s_clock.beats = beats;
     s_clock.beat = beat_length;
     TellClock();
+  }
+
+  void SetSection(int64_t from, int64_t to) {
+    if (from == s_clock.from && to == s_clock.to)
+      return;
+    s_clock.from = from;
+    s_clock.to = to;
+    TellClock();
+  }
+
+  bool Section(int64_t &from, int64_t &to) {
+    from = s_clock.from;
+    to = s_clock.to;
+    return Following() && s_clock.playing && to > from;
   }
 
   void ChangeSpeed(int64_t position, int speed) {
@@ -802,6 +827,8 @@ namespace Ensemble {
           s_clock.by_name = Value(fields, "byname");
           s_clock.beats = static_cast<int>(max<int64_t>(0, min<int64_t>(16, Number(fields, "beats"))));
           s_clock.beat = max<int64_t>(0, min<int64_t>(10 * G_USEC_PER_SEC, Number(fields, "beat")));
+          s_clock.from = Number(fields, "from");
+          s_clock.to = Number(fields, "to");
         }
       }
     }
@@ -869,6 +896,13 @@ namespace Ensemble {
   }
 
   void ClearPart() { SetPart({}, 0, "", false); }
+
+  void SetRoles(const map<string, int> &roles) {
+    if (Hosting() || Following())
+      s_roles = roles;
+  }
+
+  map<string, int> Roles() { return s_roles; }
 
   bool IsHeardHere(size_t track, size_t track_count) {
     // The host's device plays them for all, unless they're wanted here too

@@ -348,10 +348,29 @@ private:
   // stay a moment to be seen
   struct OtherKey {
     int color = 0, channel = 0;
-    bool hit = false, held = true, heard = false;
+    bool hit = false, held = true;
     microseconds_t left = 0;
   };
   std::map<std::pair<std::string, int>, OtherKey> m_other_keys;
+
+  // How long after the others' notes they're heard here, in real time
+  const static microseconds_t HearBehind = 40000;
+
+  // Heard here: a while after the others played them, where the song is
+  // then, so always as late. Those that sound, to be stopped.
+  struct OtherSound {
+    std::string player;
+    int note = 0, velocity = 0, channel = 0;
+    microseconds_t due = 0;
+  };
+  std::vector<OtherSound> m_other_due;
+  std::map<std::pair<std::string, int>, int> m_other_sounding;   // the channel
+  void soundOthers();
+  int partChannel() const;
+
+  // Host: a section starts with a bar counted for all
+  bool m_count_section = false;
+  void countSection();
   void seekTo(microseconds_t new_time);
   Together m_together = Solo;
   int m_together_run = 0;

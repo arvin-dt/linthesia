@@ -2,7 +2,8 @@
 # Linthesia for Android, with what extra/android.versions says.
 #   android.sh prereqs    the JDK, Gradle, the SDK's tools, platform and NDK
 #   android.sh build OUT  the libraries, the game, and the APK into folder OUT
-#   android.sh install    the APK onto the phone adb sees
+#   android.sh install    the APK onto the phone adb sees (ANDROID_DEVICE,
+#                         ANDROID_SERIAL: which one, see pick_device)
 #   android.sh status     what's there
 #   android.sh uninstall  remove what prereqs put in
 # ANDROID_HOME is the SDK (Android Studio's ~/Android/Sdk if it isn't set).
@@ -336,10 +337,51 @@ build() {
   echo "$out/Linthesia-$version-$ABI.apk"
 }
 
+# The devices adb is connected to, one serial each
+devices() {
+  "$adb" devices | sed -n 's/^\([^ 	]*\)	device$/\1/p'
+}
+
+# One to install on: ANDROID_SERIAL if it's set, or the only one there is.
+# Over Wi-Fi it's connected again first: ANDROID_DEVICE=address:port, or
+# else what announces itself (Wireless debugging, once paired).
+pick_device() {
+  if [ -n "${ANDROID_DEVICE:-}" ]; then
+    "$adb" connect "$ANDROID_DEVICE" >/dev/null || true
+  fi
+  if [ -z "$(devices)" ]; then
+    for found in $("$adb" mdns services 2>/dev/null | awk '/_adb-tls-connect/ { print $3 }'); do
+      echo "Connecting to $found over Wi-Fi"
+      "$adb" connect "$found" >/dev/null || true
+    done
+    sleep 1
+  fi
+  [ -n "${ANDROID_SERIAL:-}" ] && return 0
+  count=$(devices | wc -l)
+  if [ "$count" -eq 0 ]; then
+    echo "No Android device found. Connect it with USB, or over Wi-Fi: turn on" >&2
+    echo "Settings > Developer options > Wireless debugging (it turns off when the" >&2
+    echo "device restarts), or give its address: ANDROID_DEVICE=192.168.1.20:41234" >&2
+    exit 1
+  fi
+  if [ "$count" -gt 1 ]; then
+    echo "More than one device: choose one with ANDROID_SERIAL=..." >&2
+    devices | sed 's/^/  /' >&2
+    echo "(the same device over USB and Wi-Fi counts twice: unplug it, or choose)" >&2
+    exit 1
+  fi
+}
+
 install_apk() {
   out=${1:?"android.sh install OUT"}
+  apk=$out/Linthesia-$version-$ABI.apk
   adb=$ANDROID_HOME/platform-tools/adb
-  "$adb" install -r "$out/Linthesia-$version-$ABI.apk"
+  if [ ! -f "$apk" ]; then
+    echo "There's no $apk yet: make android builds it" >&2
+    exit 1
+  fi
+  pick_device
+  "$adb" install -r "$apk"
   "$adb" shell am start -n com.github.linthesia/.LinthesiaActivity
 }
 

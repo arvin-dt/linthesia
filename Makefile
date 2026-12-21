@@ -74,7 +74,7 @@ DRIVER = $(shell systemctl --user is-active --quiet pipewire.service && \
            fluidsynth -a help 2>&1 | grep -q "'pipewire'" && echo pipewire || echo pulseaudio)
 
 .DEFAULT_GOAL := help
-.PHONY: sheets sheets-publish sheets-fetch sheets-status android android-prereqs android-install android-status android-clean android-uninstall clean uninstall install-user uninstall-user ci ci-status packages deb appimage dmg release release-build app app-uninstall macos-only sheet-music photos audio links audio-uninstall extras extras-status extras-check photos-uninstall help prereqs build test test-alsa install linux-only not-root service service-update \
+.PHONY: sheets sheets-publish sheets-fetch sheets-status android android-prereqs android-install android-deploy android-status android-clean android-uninstall clean uninstall install-user uninstall-user ci ci-status packages deb appimage dmg release release-build app app-uninstall macos-only sheet-music photos audio links audio-uninstall extras extras-status extras-check photos-uninstall help prereqs build test test-alsa install linux-only not-root service service-update \
         service-restart service-status service-uninstall salamander salamander-uninstall
 
 help: ## Show this help
@@ -234,6 +234,9 @@ android: sheets-fetch ## Android: build the APK, into build/packages/ (the libra
 	$(ANDROID) build '$(PACKAGES)'
 
 android-install: android ## Android: build it, install it on the phone that adb sees, and start it
+	$(ANDROID) install '$(PACKAGES)'
+
+android-deploy: ## Android: install the APK that was built last, and start it, without building (ANDROID_DEVICE=address:port over Wi-Fi)
 	$(ANDROID) install '$(PACKAGES)'
 
 android-status: ## Android: show which of the tools are there

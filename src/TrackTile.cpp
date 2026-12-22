@@ -74,6 +74,14 @@ void TrackTile::SetSplit(bool can_split, bool is_split) {
   button_split_higher = ButtonState(m_w - 78, 38, 20, 24);
 }
 
+void TrackTile::SetLink(bool shown, bool linked) {
+  m_link_shown = shown;
+  m_linked = linked;
+  const int width = m_w - 78 - 6 - 89 - (shown ? 30 : 0);
+  button_instrument = ButtonState(89, 8, width, 24);
+  button_link = ButtonState(89 + width + 6, 8, 24, 24);
+}
+
 int TrackTile::SplitStep() const {
   return !m_is_split ? 0 : button_split_lower.hit ? -1 : button_split_higher.hit ? 1 : 0;
 }
@@ -86,6 +94,8 @@ void TrackTile::Update(const MouseInfo &translated_mouse) {
   button_preview.Update(translated_mouse);
   if (m_instrument_changeable)
     button_instrument.Update(translated_mouse);
+  if (m_link_shown)
+    button_link.Update(translated_mouse);
   button_retry.Update(translated_mouse);
   button_color.Update(translated_mouse);
   button_split.Update(translated_mouse);
@@ -170,6 +180,8 @@ void TrackTile::Draw(Renderer &renderer, const Midi *midi, Tga *buttons, Tga *bo
     instrument << instrument_name;
   else
     instrument.keep_colors() << instrument_name;
+  if (m_link_shown)
+    Layout::DrawIconButton(renderer, button_link, m_linked ? Layout::IconLinked : Layout::IconUnlinked, "", m_linked);
   TextWriter note_count(95, 35, renderer, false, 14);
   note_count.keep_colors() << static_cast<unsigned int>(track.Notes().size());
 

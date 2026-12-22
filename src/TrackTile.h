@@ -148,6 +148,11 @@ public:
   // Its instrument is a button, if it can be changed (see SongInstrument)
   void SetInstrumentChangeable(bool changeable) { m_instrument_changeable = changeable; }
   bool HitInstrument() const { return m_instrument_changeable && button_instrument.hit; }
+
+  // A hand's, beside its instrument: whether both hands keep one together
+  void SetLink(bool shown, bool linked);
+  bool HitLink() const { return m_link_shown && button_link.hit; }
+  const ButtonState ButtonLink() const { return button_link; }
   const ButtonState ButtonInstrument() const { return button_instrument; }
 
   // Over its hand, when the file doesn't say which it is
@@ -169,6 +174,8 @@ private:
   bool m_retry_on;
   bool m_can_split = false, m_is_split = false;
   bool m_instrument_changeable = false;
+  bool m_link_shown = false, m_linked = false;
+  ButtonState button_link;
 
   ButtonState whole_tile;
   ButtonState button_preview;

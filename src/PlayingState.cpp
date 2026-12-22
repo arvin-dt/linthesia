@@ -187,6 +187,11 @@ void PlayingState::ResetSong() {
   m_state.midi->Reset(LeadIn, LeadOut);
   sendProgramsUntil(m_state.midi->GetSongPositionInMicroseconds());
 
+  // The piano shows the instrument of your part, if it can
+  if (m_state.midi_in)
+    Synths::SetPanelVoice(m_state.midi_in->GetDeviceDescription().name,
+                          TrackStore::PartProgram(*m_state.midi, m_state.track_properties));
+
   m_notes = m_state.midi->Notes();
   m_notes_history.clear();
   SetupNoteState();
@@ -1711,6 +1716,13 @@ void PlayingState::Listen() {
     }
 
 
+    // Another voice chosen on the piano, and its bank
+    if (ev.Type() == MidiEventType_ProgramChange || ev.Type() == MidiEventType_Controller) {
+      if (Synths::Heard(m_state.midi_in->GetDeviceDescription().name, ev))
+        pianoVoice(ev.ProgramNumber());
+      continue;
+    }
+
     const bool is_note = ev.Type() == MidiEventType_NoteOn || ev.Type() == MidiEventType_NoteOff;
     FILE *log = is_note ? inputLog() : nullptr;
 
@@ -1742,11 +1754,25 @@ void PlayingState::Listen() {
   }
 }
 
-int PlayingState::lowestKey() const {
-  const char note = m_state.keyboard.GetStartingNote();
+int PlayingState::LowestKey(const SharedState &state) {
+  const char note = state.keyboard.GetStartingNote();
   const int semitone = (note == 'C') ? 0 : (note == 'D') ? 2 : (note == 'E') ? 4 : (note == 'F') ? 5 :
                        (note == 'G') ? 7 : (note == 'A') ? 9 : 11;
-  return (m_state.keyboard.GetStartingOctave() + 1) * 12 + semitone;
+  return (state.keyboard.GetStartingOctave() + 1) * 12 + semitone;
+}
+
+int PlayingState::lowestKey() const {
+  return LowestKey(m_state);
+}
+
+int PlayingState::WhiteAbove(int lowest, int note) {
+  const static bool White[12] = { true, false, true, false, true, true, false, true, false, true, false, true };
+  if (note <= lowest || !White[note % 12])
+    return 0;
+  int white = 0;
+  for (int n = lowest + 1; n <= note; ++n)
+    white += White[n % 12];
+  return white <= 3 ? white : 0;
 }
 
 bool PlayingState::pianoCommand(const MidiEvent &ev) {
@@ -1777,15 +1803,9 @@ bool PlayingState::pianoCommand(const MidiEvent &ev) {
     return false;
 
   // Which white key it is, counted from the lowest one
-  const static bool White[12] = { true, false, true, false, true, true, false, true, false, true, false, true };
-  if (!White[note % 12])
-    return false;
-  int white = 0;
-  for (int n = lowest + 1; n <= note; ++n)
-    white += White[n % 12];
-
+  const int white = WhiteAbove(lowest, note);
   static const PianoCommand Commands[] = { PianoNone, PianoPause, PianoRestart, PianoClose };
-  if (white > 3)
+  if (white == 0)
     return false;
 
   m_piano_command = Commands[white];
@@ -3352,6 +3372,26 @@ void PlayingState::sendProgramsUntil(microseconds_t time)
   Synths::SendPrograms(*m_state.midi_out, *m_state.midi, time, [this](size_t t) {
     return t < m_state.track_properties.size() && m_state.track_properties[t].mode != Track::ModeNotPlayed;
   });
+  sendPianoVoice();
+}
+
+void PlayingState::pianoVoice(int program) {
+  if (program < 0 || program > 127)
+    return;
+  m_piano_program = program;
+  sendPianoVoice();
+  if (m_state.midi_out) {
+    m_trim_message = "Your notes: " + InstrumentNames[program] + ", as the piano chose";
+    m_trim_message_left = 3000000;
+  }
+}
+
+void PlayingState::sendPianoVoice() {
+  if (!m_state.midi_out || m_piano_program < 0)
+    return;
+  for (int c : TrackStore::PianoChannels(*m_state.midi, m_state.track_properties))
+    m_state.midi_out->Write(MidiEvent::Build(MidiEventSimple(static_cast<unsigned char>(0xC0 | c),
+                                                             static_cast<unsigned char>(m_piano_program), 0)));
 }
 
 bool PlayingState::soundsWrongKeys() const {

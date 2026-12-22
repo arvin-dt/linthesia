@@ -8,14 +8,18 @@
 #define __SYNTHS_H
 
 #include <string>
+#include <cstddef>
 
 #include "libmidi/MidiTypes.h"
+
+class MidiEvent;
 
 class Midi;
 class MidiCommOut;
 
 // What MIDI devices are known to do with sound: keyboards that make none
-// (controllers), and the instruments a song's channels have.
+// (controllers), and pianos with voices of their own, which General MIDI's
+// instruments are given as the nearest of them.
 namespace Synths {
 
   // A keyboard without sound of its own, such as Arturia's MiniLab: as an
@@ -25,6 +29,35 @@ namespace Synths {
   // Whether a piano that's played makes the sound of its keys itself. If not,
   // the game plays every key, the wrong ones too.
   bool MakesSound(const std::string &input);
+
+  // How a device is asked for an instrument: bank select (MSB and LSB, -1
+  // for none) and a program change. General MIDI's own, unless it has voices
+  // of its own, such as Yamaha's P-155.
+  struct Voice {
+    int msb = -1, lsb = -1;
+    int program = 0;
+  };
+  Voice For(const std::string &device, int channel, int program);
+
+  // A Yamaha P-155: by its name, or because it sent the bank of one of its
+  // own voices once (through a cable that names it USB MIDI). Kept.
+  bool IsP155(const std::string &device);
+
+  // What an input sent besides notes: bank selects and programs. True if
+  // the piano chose another voice on its panel (it says so with them), and
+  // not because the game asked it to.
+  bool Heard(const std::string &input, const MidiEvent &ev);
+  // A system exclusive message, whole (F0 to F7): the panel data a P-155
+  // sends (Function F7.6) is kept, to send it back with another voice
+  void HeardSysEx(const unsigned char *data, size_t size);
+
+  // The voice on a piano's panel, as General MIDI's instrument, as far as
+  // the game knows; -1 if not known. Your notes sound with it.
+  int PanelVoice(const std::string &input);
+
+  // Shows a voice on a P-155's panel, the nearest to an instrument, so the
+  // keys play it. Nothing elsewhere, or if it shows that one already.
+  void SetPanelVoice(const std::string &input, int program);
 
   // The instrument of each channel with notes of a song, at a time of it: its
   // last program change until then, or the piano, General MIDI's first. Only

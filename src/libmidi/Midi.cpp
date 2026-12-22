@@ -226,9 +226,51 @@ void Midi::SetInstrument(int channel, int program) {
   GoTo(m_microsecond_song_position);
 }
 
+int Midi::MoveToFreeChannel(size_t track) {
+  if (track >= m_tracks.size())
+    return -1;
+
+  // The channel of its notes, and those that are taken
+  int from = -1;
+  bool used[16] = {};
+  used[9] = true;   // drums
+  for (size_t t = 0; t < m_tracks.size(); ++t)
+    for (const MidiEvent &ev : m_tracks[t].Events())
+      if (ev.Type() != MidiEventType_Meta && ev.Type() != MidiEventType_SysEx && ev.Type() != MidiEventType_Unknown) {
+        used[ev.Channel() & 0x0F] = true;
+        if (t == track && from < 0 && ev.Type() == MidiEventType_NoteOn)
+          from = ev.Channel();
+      }
+  int to = -1;
+  for (int c = 0; c < 16 && to < 0; ++c)
+    if (!used[c])
+      to = c;
+  if (from < 0 || to < 0)
+    return -1;
+
+  // The instrument it starts with there, wherever it's chosen
+  int program = 0;
+  unsigned long first = ~0UL;
+  for (const MidiTrack &t : m_tracks)
+    for (size_t i = 0; i < t.Events().size(); ++i)
+      if (t.Events()[i].Type() == MidiEventType_ProgramChange && t.Events()[i].Channel() == from && t.EventPulses()[i] < first) {
+        first = t.EventPulses()[i];
+        program = t.Events()[i].ProgramNumber();
+      }
+
+  m_tracks[track].MoveChannel(from, to);
+  m_tracks[track].SetProgram(to, program);
+  m_moved_channel = to;
+  UpdateTracks();
+  GoTo(m_microsecond_song_position);
+  return to;
+}
+
 void Midi::Unsplit() {
   if (!IsSplit())
     return;
+  // The hands are made again from the whole, on its channels
+  m_moved_channel = -1;
 
   m_tracks.erase(m_tracks.begin() + m_split_track + 1);
   m_tracks[m_split_track] = m_unsplit[0];

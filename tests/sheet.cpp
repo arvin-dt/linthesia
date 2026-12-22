@@ -3304,6 +3304,81 @@ static void TestInstrument() {
     delete midi;
   }
 
+  // Hands linked, or each with its own instrument: split on one channel,
+  // untied, the left hand gets one of its own
+  {
+    // The first song of the game with a piano track that can be split
+    string game;
+    Midi *midi = nullptr;
+    size_t split = 0;
+    for (const char *folder : { "Learning/1_-_Very_Easy/", "Learning/2_-_Easy/", "Learning/3_-_Medium/", "Classical/" }) {
+      GDir *dir = g_dir_open(Song(folder).c_str(), 0, nullptr);
+      while (const char *name = dir ? g_dir_read_name(dir) : nullptr) {
+        delete midi;
+        game = Song(string(folder) + name);
+        try {
+          midi = SongLibState::ReadSong(game);
+        }
+        catch (...) {
+          midi = nullptr;
+        }
+        for (split = 0; midi && split < midi->Tracks().size() && !midi->CanSplit(split); ++split) {}
+        if (midi && split < midi->Tracks().size())
+          break;
+      }
+      if (dir)
+        g_dir_close(dir);
+      if (midi && split < midi->Tracks().size())
+        break;
+    }
+    REQUIRE(midi && split < midi->Tracks().size() && midi->Split(split, 60));
+    size_t right = 0, left = 0;
+    REQUIRE(SongInstrument::Hands(*midi, right, left));
+    const auto channel = [&](size_t t) { return midi->Tracks()[t].Notes().begin()->channel; };
+    CHECK(channel(right) == channel(left) && SongInstrument::Linked(*midi));
+
+    // Tied, both change
+    CHECK(SongInstrument::Set(game, *midi, left, 24).empty());
+    CHECK(midi->Tracks()[right].InstrumentId() == 24);
+    CHECK(SongInstrument::RevertAll(game, *midi).empty());
+
+    // Untied: the left hand moves, and keeps its own
+    CHECK(SongInstrument::SetLinked(game, *midi, false).empty() && !SongInstrument::Linked(*midi));
+    SongInstrument::ApplyHands(*midi);
+    CHECK(midi->MovedChannel() >= 0 && channel(left) == midi->MovedChannel() && channel(right) != channel(left));
+    CHECK(midi->Tracks()[left].InstrumentId() == midi->Tracks()[right].InstrumentId());
+    CHECK(SongInstrument::Set(game, *midi, left, 40).empty());
+    CHECK(midi->Tracks()[left].InstrumentId() == 40 && midi->Tracks()[right].InstrumentId() != 40);
+    CHECK(SongInstrument::Changed(game, *midi, left) && !SongInstrument::Changed(game, *midi, right));
+    // A voice from the piano goes only to the hand that's played
+    vector<Track::Properties> tracks(midi->Tracks().size());
+    tracks[right].mode = Track::ModeYouPlay;
+    tracks[left].mode = Track::ModePlayedAutomatically;
+    CHECK(TrackStore::PianoChannels(*midi, tracks) == set<int>{ channel(right) });
+    CHECK(TrackStore::PartProgram(*midi, tracks) == midi->Tracks()[right].InstrumentId());
+
+    // Read again, as it was left
+    delete midi;
+    midi = SongLibState::ReadSong(game);
+    REQUIRE(midi->Split(split, 60));
+    SongInstrument::ApplyHands(*midi);
+    CHECK(SongInstrument::Hands(*midi, right, left) && midi->Tracks()[left].InstrumentId() == 40);
+
+    // Tied again: one channel, one instrument
+    CHECK(SongInstrument::SetLinked(game, *midi, true).empty() && SongInstrument::Linked(*midi));
+    delete midi;
+    midi = SongLibState::ReadSong(game);
+    REQUIRE(midi->Split(split, 60));
+    SongInstrument::ApplyHands(*midi);
+    CHECK(SongInstrument::Hands(*midi, right, left) && channel(right) == channel(left));
+    CHECK(midi->Tracks()[left].InstrumentId() == midi->Tracks()[right].InstrumentId());
+    tracks.assign(midi->Tracks().size(), Track::Properties());
+    tracks[right].mode = Track::ModeYouPlay;
+    CHECK(TrackStore::PianoChannels(*midi, tracks) == set<int>{ channel(right) });
+    CHECK(SongInstrument::RevertAll(game, *midi).empty());
+    delete midi;
+  }
+
   // Every track of a song of the user's back at once, as it was
   {
     Midi mine = Midi::ReadFromFile(path);

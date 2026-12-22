@@ -34,6 +34,10 @@ void midiStop();
 // Emulate MIDI keyboard using PC keyboard
 void sendNote(const unsigned char note, bool on);
 
+// A system exclusive message (F0 to F7) to the device of that name, as an
+// output, whether or not it's the output that's chosen
+void midiSendSysEx(const std::string &device, const std::vector<unsigned char> &data);
+
 #ifdef __ANDROID__
 // Android lists a Bluetooth piano only once it's opened: it's searched for
 // first (MidiCommAndroid.cpp, LinthesiaActivity.java)

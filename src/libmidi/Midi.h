@@ -106,6 +106,13 @@ public:
   void SetInstrument(int channel, int program);
   void Unsplit();
 
+  // A track gets a channel of its own, which no track has, with the
+  // instrument it had: -1 if there's none left. Its channel is moved back
+  // with a split. The file isn't changed.
+  int MoveToFreeChannel(size_t track);
+  // That channel, or -1
+  int MovedChannel() const { return m_moved_channel; }
+
   microseconds_t GetNextBarInMicroseconds(const microseconds_t point) const;
 
 private:
@@ -164,6 +171,7 @@ private:
   MidiTrackList m_unsplit;
   size_t m_split_track = 0;
   int m_split_note = 0;
+  int m_moved_channel = -1;
 };
 
 #endif

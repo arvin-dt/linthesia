@@ -7,6 +7,8 @@
 // See COPYING for license information
 
 #include "StatsState.h"
+#include "MidiComm.h"
+#include "TrackStore.h"
 #include "SongLibState.h"
 #include "TrackSelectionState.h"
 #include "PlayingState.h"
@@ -34,6 +36,25 @@ void StatsState::Resize() {
   const int middle = GetStateWidth() / 2, y = Layout::ScreenMarginY + 12;
   m_everyone_button = both ? ButtonState(middle - 124, y, 120, 28) : ButtonState();
   m_yours_button = both ? ButtonState(middle + 4, y, 120, 28) : ButtonState();
+}
+
+int StatsState::PianoCommand() {
+  if (!m_state.midi_in || !m_state.midi || !TrackStore::PianoCommands(*m_state.midi))
+    return 0;
+  const int lowest = PlayingState::LowestKey(m_state);
+  int command = 0;
+  while (m_state.midi_in->KeepReading()) {
+    const MidiEvent ev = m_state.midi_in->Read();
+    if (ev.Type() != MidiEventType_NoteOn && ev.Type() != MidiEventType_NoteOff)
+      continue;
+    const bool down = ev.Type() == MidiEventType_NoteOn && ev.NoteVelocity() > 0;
+    const int note = static_cast<int>(ev.NoteNumber());
+    if (note == lowest)
+      m_lowest_held = down;
+    else if (down && m_lowest_held && !command)
+      command = PlayingState::WhiteAbove(lowest, note);
+  }
+  return command;
 }
 
 void StatsState::Update() {
@@ -74,7 +95,8 @@ void StatsState::Update() {
     return;
   }
 
-  if (IsKeyPressed(KeyEscape) || m_back_button.hit) {
+  const int piano = PianoCommand();
+  if (IsKeyPressed(KeyEscape) || m_back_button.hit || piano == 3) {
     if (m_state.from_library)
       ChangeState(new SongLibState(m_state));
     else
@@ -85,7 +107,7 @@ void StatsState::Update() {
   // Host: again for all, also when one that's let asks. Guest: so it's asked,
   // if it may; or else it's only practice here.
   Ensemble::SetOpen(m_state.song_path);
-  bool again = IsKeyPressed(KeyEnter) || m_continue_button.hit;
+  bool again = IsKeyPressed(KeyEnter) || m_continue_button.hit || piano == 2;
   if (again && Ensemble::CanCue(m_state.song_path)) {
     Ensemble::Cue();
     again = false;

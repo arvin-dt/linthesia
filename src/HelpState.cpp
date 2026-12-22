@@ -52,8 +52,12 @@ static const vector<HelpTopic> &Topics() {
       { "Sound", "FluidSynth, an output, plays the piano and other instruments on the computer's speakers: make service, "
                  "in the folder of the source, sets it up. A piano with sounds of its own can be the output instead." },
 #endif
-      { "No sound?", "A keyboard without sound, such as a MiniLab, isn't an output: the output plays every key you press "
-                     "on it, wrong ones too." },
+      { "Voices", "A voice chosen on the piano's panel is heard for your notes on the output too. A Yamaha P-155 also shows "
+                  "the instrument of your part on its panel, the nearest of its voices, and as the output plays each track with "
+                  "them; its Function F7.2 (MIDI receive channel) has to be ALL. Its other settings come from the last ones it sent: "
+                  "run its Function F7.6 once, with them as you like. "
+                  "A keyboard without sound, such as a MiniLab, isn't an output: the output plays every key you press on it, "
+                  "wrong ones too." },
       { "No piano?", "Without one, songs play automatically, and what you chose is kept for when it's connected. "
                      "Learn and You Play need a piano: the computer's keyboard, the mouse and touch are for Free Play." },
       { "Choose tracks", "Below them: who plays each track, or hand, by its icons, or All tracks at once. Then press Play Song. "
@@ -64,7 +68,8 @@ static const vector<HelpTopic> &Topics() {
                 "your timing and the wrong notes." },
       { "Bottom line", "While playing, shows how each hand or track is played, next to the color of its notes." },
       { "Piano keys", "While playing, hold the piano's lowest key and press the next white key to pause or go on, the second "
-                      "to start again, the third to go back. These two keep the time played, but not the score." },
+                      "to start again, the third to go back. These two keep the time played, but not the score. On the results, "
+                      "the second plays it again and the third goes back." },
       { "Music from", "The songs of the game come from the Mutopia Project (www.mutopiaproject.org) and "
                       "G Major Music Theory (www.gmajormusictheory.org)." },
 #ifdef __ANDROID__
@@ -76,6 +81,8 @@ static const vector<HelpTopic> &Topics() {
       { "You Play", "You play this track, and the song doesn't wait for you." },
       { "Learning", "The song waits until you press the right keys. It needs a piano." },
       { "Automatic", "The game plays the track and shows its notes. Hidden tracks are heard, but not shown." },
+      { "Linked", "The chain beside a hand's instrument. Linked, both hands play one instrument. Apart, each has its own, "
+                  "and a voice chosen on the piano goes only to the hands you play or learn." },
       { "Silently", "You Play and Learning can leave out the sound of the notes you press." },
       { "At first", "Songs open with the tracks you last chose for them. A new song uses what you last chose for each hand. "
                     "If that leaves you nothing to play, the hands (or the only track) are Learning if there's a "

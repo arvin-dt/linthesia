@@ -34,6 +34,11 @@ protected:
 
 private:
   ButtonState m_continue_button;
+
+  // The piano's keys as during play: holding the lowest one, the second
+  // white key above it plays the song again, the third goes back. 0 if none.
+  int PianoCommand();
+  bool m_lowest_held = false;
   ButtonState m_back_button;
 
   // Played with others: how all of them did, or only this one in detail

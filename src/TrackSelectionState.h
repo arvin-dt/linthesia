@@ -55,6 +55,10 @@ private:
   // Another instrument for a track of a song of the user's, chosen among
   // others over the whole screen. It's written in the song.
   void UpdateInstruments();
+
+  // Voices chosen on the piano, and your part's instrument shown on it
+  void ListenToPiano();
+  int m_part_program = -2;   // not shown yet
   void DrawInstruments(Renderer &renderer) const;
   void ReadSongAgain();
   int m_instrument_track = -1;  // none, while it isn't chosen

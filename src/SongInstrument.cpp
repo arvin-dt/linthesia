@@ -25,6 +25,8 @@ namespace SongInstrument {
   const static char *FileName = "tracks.ini";
   const static char *Key = "instruments";
 
+  static string SetOne(const string &path, Midi &midi, size_t track, int program);
+
   const vector<int> &Choices() {
     static const vector<int> choices = {
       0, 1, 2, 4, 5, 6, 8, 10,       // pianos, harpsichord, celesta, music box
@@ -102,6 +104,100 @@ namespace SongInstrument {
     return ok;
   }
 
+  // A value of the song's, beside its instruments; or gone, with -1
+  static int ReadValue(const string &song_id, const char *key, int none) {
+    GKeyFile *file = g_key_file_new();
+    GError *error = nullptr;
+    int value = none;
+    if (ProfileSettings::ReadOwn(file, FileName)) {
+      const int read = g_key_file_get_integer(file, song_id.c_str(), key, &error);
+      if (!error)
+        value = read;
+      else
+        g_error_free(error);
+    }
+    g_key_file_free(file);
+    return value;
+  }
+
+  static bool WriteValue(const string &song_id, const char *key, int value) {
+    GKeyFile *file = g_key_file_new();
+    bool ok = ProfileSettings::ReadOwn(file, FileName);
+    if (ok) {
+      if (value < 0)
+        g_key_file_remove_key(file, song_id.c_str(), key, nullptr);
+      else
+        g_key_file_set_integer(file, song_id.c_str(), key, value);
+      ok = ProfileSettings::WriteOwn(file, FileName);
+    }
+    g_key_file_free(file);
+    return ok;
+  }
+
+  // The left hand's instrument, on a channel of its own; -1 for none
+  static int RememberedLeft(const string &song_id) { return ReadValue(song_id, "left-instrument", -1); }
+  static bool RememberLeft(const string &song_id, int program) { return WriteValue(song_id, "left-instrument", program); }
+
+  bool Hands(const Midi &midi, size_t &right, size_t &left) {
+    bool has_right = false, has_left = false;
+    for (size_t t = 0; t < midi.Tracks().size(); ++t) {
+      const MidiTrack &track = midi.Tracks()[t];
+      if (!track.hasNotes() || track.IsPercussion())
+        continue;
+      if (track.Hand() == HandRight && !has_right) {
+        right = t;
+        has_right = true;
+      }
+      if (track.Hand() == HandLeft && !has_left) {
+        left = t;
+        has_left = true;
+      }
+    }
+    return has_right && has_left;
+  }
+
+  bool Linked(const Midi &midi) {
+    size_t right, left;
+    if (!Hands(midi, right, left))
+      return false;
+    const int chosen = ReadValue(Progress::SongId(midi.Notes()), "hands-linked", -1);
+    if (chosen >= 0)
+      return chosen == 1;
+    return midi.Tracks()[right].InstrumentId() == midi.Tracks()[left].InstrumentId();
+  }
+
+  string SetLinked(const string &path, Midi &midi, bool linked) {
+    size_t right, left;
+    if (!Hands(midi, right, left))
+      return "The song hasn't both hands.";
+    const string id = Progress::SongId(midi.Notes());
+    if (!WriteValue(id, "hands-linked", linked ? 1 : 0))
+      return "It couldn't be remembered.";
+    if (!linked)
+      return "";
+
+    // The left hand plays the right one's
+    if (!RememberLeft(id, -1))
+      return "It couldn't be remembered.";
+    const int program = midi.Tracks()[right].InstrumentId();
+    if (midi.MovedChannel() < 0 && program >= 0 && program < 128 &&
+        ChannelOf(midi.Tracks()[right]) != ChannelOf(midi.Tracks()[left]) &&
+        midi.Tracks()[left].InstrumentId() != program)
+      return SetOne(path, midi, left, program);
+    return "";
+  }
+
+  void ApplyHands(Midi &midi) {
+    size_t right, left;
+    if (midi.MovedChannel() >= 0 || !Hands(midi, right, left) || Linked(midi) ||
+        ChannelOf(midi.Tracks()[right]) != ChannelOf(midi.Tracks()[left]))
+      return;
+    const int channel = midi.MoveToFreeChannel(left);
+    const int program = RememberedLeft(Progress::SongId(midi.Notes()));
+    if (channel >= 0 && program >= 0)
+      midi.SetInstrument(channel, program);
+  }
+
   void ApplyRemembered(Midi &midi) {
     for (const auto &c : Remembered(Progress::SongId(midi.Notes())))
       midi.SetInstrument(c.first, c.second);
@@ -121,12 +217,35 @@ namespace SongInstrument {
   }
 
   string Set(const string &path, Midi &midi, size_t track, int program) {
+    const string why = SetOne(path, midi, track, program);
+    if (!why.empty())
+      return why;
+
+    // Tied hands, the other one too, unless it's on the same channel
+    size_t right, left;
+    if (Hands(midi, right, left) && (track == right || track == left) && Linked(midi)) {
+      const size_t other = track == right ? left : right;
+      if (ChannelOf(midi.Tracks()[other]) != ChannelOf(midi.Tracks()[track]))
+        return SetOne(path, midi, other, program);
+    }
+    return "";
+  }
+
+  static string SetOne(const string &path, Midi &midi, size_t track, int program) {
     const string why = Why(path, midi, track);
     if (!why.empty())
       return why;
     if (program < 0 || program > 127)
       return "That isn't an instrument.";
     const int channel = ChannelOf(midi.Tracks()[track]);
+
+    // A hand on a channel of its own, which the file hasn't
+    if (channel == midi.MovedChannel()) {
+      if (!RememberLeft(Progress::SongId(midi.Notes()), program))
+        return "It couldn't be remembered.";
+      midi.SetInstrument(channel, program);
+      return "";
+    }
 
     if (!InFile(path)) {
       map<int, int> chosen = Remembered(Progress::SongId(midi.Notes()));
@@ -207,6 +326,8 @@ namespace SongInstrument {
     const int channel = ChannelOf(midi.Tracks()[track]);
     if (channel < 0)
       return false;
+    if (channel == midi.MovedChannel())
+      return RememberedLeft(Progress::SongId(midi.Notes())) >= 0;
     if (!InFile(path))
       return Remembered(Progress::SongId(midi.Notes())).count(channel) > 0;
 
@@ -232,6 +353,10 @@ namespace SongInstrument {
     const int channel = ChannelOf(midi.Tracks()[track]);
     if (channel < 0)
       return "This track has no notes.";
+
+    // Read again, it has the other hand's
+    if (channel == midi.MovedChannel())
+      return RememberLeft(Progress::SongId(midi.Notes()), -1) ? "" : "It couldn't be forgotten.";
 
     if (!InFile(path)) {
       map<int, int> chosen = Remembered(Progress::SongId(midi.Notes()));
@@ -295,6 +420,8 @@ namespace SongInstrument {
     return Replace(path, Write(result)) ? "" : "It couldn't be written.";
   }
   bool AnyChanged(const string &path, const Midi &midi) {
+    if (midi.MovedChannel() >= 0 && RememberedLeft(Progress::SongId(midi.Notes())) >= 0)
+      return true;
     if (!InFile(path))
       return !Remembered(Progress::SongId(midi.Notes())).empty();
     // A copy is only kept while something is changed
@@ -302,6 +429,8 @@ namespace SongInstrument {
   }
 
   string RevertAll(const string &path, const Midi &midi) {
+    if (midi.MovedChannel() >= 0 && !RememberLeft(Progress::SongId(midi.Notes()), -1))
+      return "It couldn't be forgotten.";
     if (!InFile(path))
       return Remember(Progress::SongId(midi.Notes()), {}) ? "" : "It couldn't be forgotten.";
 

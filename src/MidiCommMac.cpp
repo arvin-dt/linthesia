@@ -24,6 +24,7 @@
 #include "libmidi/MidiUtil.h"
 
 #include "MidiComm.h"
+#include "Synths.h"
 
 // MIDIInputPortCreate and MIDIReceived are deprecated since macOS 11, for
 // MIDI 2.0's, but are there and work, also on older ones
@@ -77,7 +78,7 @@ static void Queue(const MidiEventSimple &e) {
   input.push_back(e);
 }
 
-// Only notes and programs, as with ALSA. A packet may hold several messages,
+// Notes, programs and bank selects, as with ALSA. A packet may hold several messages,
 // and running status.
 static void ReadPackets(const MIDIPacketList *list, void *, void *) {
   const MIDIPacket *packet = &list->packet[0];
@@ -90,8 +91,12 @@ static void ReadPackets(const MIDIPacketList *list, void *, void *) {
         continue;
       }
       if (b == 0xF0) {               // system exclusive, to its end
+        const UInt16 start = i;
         while (i < packet->length && packet->data[i] != 0xF7)
           ++i;
+        // A piano's panel data, if it's whole
+        if (i < packet->length)
+          Synths::HeardSysEx(packet->data + start, i - start + 1);
         ++i;
         status = 0;
         continue;
@@ -119,6 +124,9 @@ static void ReadPackets(const MIDIPacketList *list, void *, void *) {
         Queue(MidiEventSimple(status, b1, 0));
       else if (type == 0xC0)
         Queue(MidiEventSimple(status, b1, 0));
+      // Bank selects, for which voice a piano chose with a program
+      else if (type == 0xB0 && (b1 == 0 || b1 == 32))
+        Queue(MidiEventSimple(status, b1, b2));
       if (status >= 0xF0)
         status = 0;
     }
@@ -384,6 +392,25 @@ static void Send(const MidiCommDescription &to, unsigned char status, unsigned c
     MIDISend(out_port, e, list);
 }
 
+void midiSendSysEx(const string &device, const vector<unsigned char> &data) {
+  MidiCommDescriptionList outputs;
+  Endpoints(false, outputs);
+
+  lock_guard<mutex> lock(output_mutex);
+  for (const MidiCommDescription &d : outputs) {
+    const MIDIEndpointRef e = d.name == device ? Endpoint(d.client) : 0;
+    if (!e || !out_port || data.empty() || data.size() > 200)
+      continue;
+    Byte buffer[256];
+    MIDIPacketList *list = reinterpret_cast<MIDIPacketList *>(buffer);
+    MIDIPacket *packet = MIDIPacketListInit(list);
+    packet = MIDIPacketListAdd(list, sizeof(buffer), packet, 0, data.size(), data.data());
+    if (packet)
+      MIDISend(out_port, e, list);
+    return;
+  }
+}
+
 void MidiCommOut::Write(const MidiEvent &out) {
 
   lock_guard<mutex> lock(output_mutex);
@@ -413,9 +440,17 @@ void MidiCommOut::Write(const MidiEvent &out) {
     break;
   }
 
-  case MidiEventType_ProgramChange:
-    Send(m_description, 0xC0 | (out.Channel() & 0x0F), out.ProgramNumber(), 0);
+  case MidiEventType_ProgramChange: {
+    // With the bank of the device's own voice, if it has them
+    const int ch = out.Channel() & 0x0F;
+    const Synths::Voice voice = Synths::For(m_description.name, ch, out.ProgramNumber());
+    if (voice.msb >= 0) {
+      Send(m_description, 0xB0 | ch, 0, voice.msb);
+      Send(m_description, 0xB0 | ch, 32, voice.lsb);
+    }
+    Send(m_description, 0xC0 | ch, voice.program, 0);
     break;
+  }
 
   // Unknown type, do nothing
   default:

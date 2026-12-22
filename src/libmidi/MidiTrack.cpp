@@ -185,6 +185,15 @@ void MidiTrack::SetProgram(int channel, int program) {
   DiscoverInstrument();
 }
 
+void MidiTrack::MoveChannel(int from, int to) {
+  for (MidiEvent &ev : m_events)
+    if (ev.Type() != MidiEventType_Meta && ev.Type() != MidiEventType_SysEx && ev.Type() != MidiEventType_Unknown &&
+        ev.Channel() == from)
+      ev.SetChannel(static_cast<unsigned char>(to));
+  BuildNoteSet();
+  DiscoverInstrument();
+}
+
 void MidiTrack::DiscoverInstrument() {
   // Default to Program 0 per the MIDI Standard
   m_instrument_id = 0;

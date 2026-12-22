@@ -5,6 +5,7 @@
 // See COPYING for license information
 
 #include "FreePlayState.h"
+#include "Synths.h"
 #include "Appearance.h"
 #include "MyMusic.h"
 #include "ProfilePanel.h"
@@ -74,8 +75,10 @@ void FreePlayState::Init() {
   if (m_state.midi_out) {
     m_state.midi_out->Reset();
 
-    // Songs may have left another instrument
-    m_state.midi_out->Write(MidiEvent::Build(MidiEventSimple(0xC0, 0, 0)));
+    // Songs may have left another instrument: the piano, or the voice the
+    // piano chose
+    const int chosen = m_state.midi_in ? Synths::PanelVoice(m_state.midi_in->GetDeviceDescription().name) : -1;
+    m_state.midi_out->Write(MidiEvent::Build(MidiEventSimple(0xC0, static_cast<unsigned char>(max(0, chosen)), 0)));
   }
   if (m_state.midi_in)
     m_state.midi_in->Reset();
@@ -389,6 +392,13 @@ void FreePlayState::Listen() {
       m_state.midi_in->Reconnect();
       if (m_state.midi_out)
         m_state.midi_out->Reconnect();
+      continue;
+    }
+
+    // Another voice chosen on the piano, heard on the output too
+    if (ev.Type() == MidiEventType_ProgramChange || ev.Type() == MidiEventType_Controller) {
+      if (Synths::Heard(m_state.midi_in->GetDeviceDescription().name, ev))
+        Write(0xC0, ev.ProgramNumber(), 0);
       continue;
     }
 

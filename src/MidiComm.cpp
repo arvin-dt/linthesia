@@ -18,6 +18,7 @@
 #include "UserSettings.h"
 #include "CompatibleSystem.h"
 #include "StringUtil.h"
+#include "Synths.h"
 
 using namespace std;
 
@@ -126,8 +127,33 @@ void sendNote(const unsigned char note, bool on) {
   }
 }
 
+static void doRetrieveDevices(unsigned int perms, MidiCommDescriptionList& devices);
+
+void midiSendSysEx(const string &device, const vector<unsigned char> &data) {
+  MidiCommDescriptionList outputs;
+  doRetrieveDevices(SND_SEQ_PORT_CAP_WRITE, outputs);
+
+  lock_guard<mutex> lock(output_mutex);
+  if (alsa_seq == NULL || data.empty())
+    return;
+  for (const MidiCommDescription &d : outputs) {
+    if (d.name != device)
+      continue;
+    // Straight to it, not to those the output is connected to
+    snd_seq_event_t ev;
+    snd_seq_ev_clear(&ev);
+    snd_seq_ev_set_source(&ev, local_out);
+    snd_seq_ev_set_dest(&ev, d.client, d.port);
+    snd_seq_ev_set_direct(&ev);
+    snd_seq_ev_set_sysex(&ev, data.size(), const_cast<unsigned char *>(data.data()));
+    snd_seq_event_output(alsa_seq, &ev);
+    snd_seq_drain_output(alsa_seq);
+    return;
+  }
+}
+
 // private use
-void doRetrieveDevices(unsigned int perms, MidiCommDescriptionList& devices) {
+static void doRetrieveDevices(unsigned int perms, MidiCommDescriptionList& devices) {
 
   midiInit();
   if (alsa_seq == NULL)
@@ -257,6 +283,20 @@ MidiEvent MidiCommIn::Read() {
     simple.byte1 = ev->data.note.note;                     // Note number
     simple.byte2 = 0;                                      // Velocity
     break;
+
+  // Bank selects, for which voice a piano chose with a program
+  case SND_SEQ_EVENT_CONTROLLER:
+    if (ev->data.control.param != 0 && ev->data.control.param != 32)
+      return MidiEvent::NullEvent();
+    simple.status = 0xB0 | (ev->data.control.channel & 0x0F);
+    simple.byte1 = static_cast<unsigned char>(ev->data.control.param);
+    simple.byte2 = static_cast<unsigned char>(ev->data.control.value);
+    break;
+
+  // A piano's panel data
+  case SND_SEQ_EVENT_SYSEX:
+    Synths::HeardSysEx(static_cast<const unsigned char *>(ev->data.ext.ptr), ev->data.ext.len);
+    return MidiEvent::NullEvent();
 
   case SND_SEQ_EVENT_PGMCHANGE:
     simple.status = 0xC0 | (ev->data.note.channel & 0x0F); // Type and Channel
@@ -414,9 +454,18 @@ void MidiCommOut::Write(const MidiEvent &out) {
     break;
   }
 
-  case MidiEventType_ProgramChange:
-    snd_seq_ev_set_pgmchange(&ev, out.Channel(), out.ProgramNumber());
+  case MidiEventType_ProgramChange: {
+    // With the bank of the device's own voice, if it has them
+    const Synths::Voice voice = Synths::For(m_description.name, out.Channel(), out.ProgramNumber());
+    if (voice.msb >= 0) {
+      snd_seq_ev_set_controller(&ev, out.Channel(), 0, voice.msb);
+      snd_seq_event_output(alsa_seq, &ev);
+      snd_seq_ev_set_controller(&ev, out.Channel(), 32, voice.lsb);
+      snd_seq_event_output(alsa_seq, &ev);
+    }
+    snd_seq_ev_set_pgmchange(&ev, out.Channel(), voice.program);
     break;
+  }
 
   // Unknown type, do nothing
   default:

@@ -36,6 +36,7 @@
 
 #include "BuiltInSynth.h"
 #include "MidiComm.h"
+#include "Synths.h"
 
 using namespace std;
 
@@ -86,6 +87,8 @@ static map<int, AMidiDevice *> devices;   // opened, by id
 static map<int, bool> requested;          // asked of Java, not opened yet
 static vector<InPort> in_ports;
 static vector<OutPort> out_ports;
+// System exclusive messages for a port that's being opened, by device and port
+static map<pair<int, int>, vector<uint8_t> > waiting;
 
 static thread reader;
 static atomic<bool> reading(false);
@@ -130,6 +133,12 @@ static void OpenPorts() {
     if (AMidiInputPort_open(devices[p.device], p.port, &p.amidi) != AMEDIA_OK) {
       p.amidi = 0;
       cout << "[WARNING] Output, cannot open port " << p.port << " of device " << p.device << endl;
+      continue;
+    }
+    const auto w = waiting.find(make_pair(p.device, p.port));
+    if (w != waiting.end()) {
+      AMidiInputPort_send(p.amidi, w->second.data(), w->second.size());
+      waiting.erase(w);
     }
   }
 }
@@ -196,8 +205,12 @@ static void Parse(const unsigned char *data, size_t size, unsigned char &status)
       continue;
     }
     if (b == 0xF0) {               // system exclusive, to its end
+      const size_t start = i;
       while (i < size && data[i] != 0xF7)
         ++i;
+      // A piano's panel data, if it's whole
+      if (i < size)
+        Synths::HeardSysEx(data + start, i - start + 1);
       ++i;
       status = 0;
       continue;
@@ -225,6 +238,9 @@ static void Parse(const unsigned char *data, size_t size, unsigned char &status)
       Queue(MidiEventSimple(status, b1, 0));
     else if (type == 0xC0)
       Queue(MidiEventSimple(status, b1, 0));
+    // Bank selects, for which voice a piano chose with a program
+    else if (type == 0xB0 && (b1 == 0 || b1 == 32))
+      Queue(MidiEventSimple(status, b1, b2));
     if (status >= 0xF0)
       status = 0;
   }
@@ -604,6 +620,29 @@ static void Send(const MidiCommDescription &to, unsigned char status, unsigned c
     }
 }
 
+void midiSendSysEx(const string &device, const vector<unsigned char> &data) {
+  for (const MidiCommDescription &d : MidiCommOut::GetDeviceList()) {
+    if (d.name != device || d.client == SynthClient || data.empty())
+      continue;
+    lock_guard<mutex> lock(ports_mutex);
+    for (OutPort &p : out_ports)
+      if (p.device == d.client && p.port == d.port && p.amidi) {
+        AMidiInputPort_send(p.amidi, data.data(), data.size());
+        return;
+      }
+    // Opened for it, and kept open: sent once it is
+    bool listed = false;
+    for (OutPort &p : out_ports)
+      listed |= p.device == d.client && p.port == d.port;
+    if (!listed)
+      out_ports.push_back({ d.client, d.port, 1, 0 });
+    waiting[make_pair(d.client, d.port)] = data;
+    OpenPorts();
+    Request(d.client);
+    return;
+  }
+}
+
 void MidiCommOut::Write(const MidiEvent &out) {
 
   switch (out.Type()) {
@@ -631,9 +670,17 @@ void MidiCommOut::Write(const MidiEvent &out) {
     break;
   }
 
-  case MidiEventType_ProgramChange:
-    Send(m_description, 0xC0 | (out.Channel() & 0x0F), out.ProgramNumber(), 0);
+  case MidiEventType_ProgramChange: {
+    // With the bank of the device's own voice, if it has them
+    const int ch = out.Channel() & 0x0F;
+    const Synths::Voice voice = Synths::For(m_description.name, ch, out.ProgramNumber());
+    if (voice.msb >= 0) {
+      Send(m_description, 0xB0 | ch, 0, voice.msb);
+      Send(m_description, 0xB0 | ch, 32, voice.lsb);
+    }
+    Send(m_description, 0xC0 | ch, voice.program, 0);
     break;
+  }
 
   // Unknown type, do nothing
   default:

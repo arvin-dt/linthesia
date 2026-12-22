@@ -269,6 +269,11 @@ void TrackSelectionState::Init() {
       iter_swap(right, left);
   }
 
+  // The hands' instruments, tied or not
+  size_t right_hand = 0, left_hand = 0;
+  const bool has_hands = SongInstrument::Hands(m, right_hand, left_hand);
+  const bool linked = SongInstrument::Linked(m);
+
   for (size_t n = 0; n < order.size(); ++n) {
 
     const size_t i = order[n];
@@ -281,6 +286,7 @@ void TrackSelectionState::Init() {
 
     tile.SetSplit(m.CanSplit(i), m.IsSplit(i));
     tile.SetInstrumentChangeable(SongInstrument::Why(m_state.song_path, m, i).empty());
+    tile.SetLink(has_hands && (i == right_hand || i == left_hand), linked);
     m_track_tiles.push_back(tile);
 
 
@@ -301,6 +307,40 @@ void TrackSelectionState::Init() {
   }
 }
 
+// A voice chosen on the piano's panel goes to your notes (TrackStore::
+// PianoChannels), for now: the song keeps its own. The instrument of your part
+// goes to the piano's panel, if it can show it, whenever it changes.
+void TrackSelectionState::ListenToPiano() {
+  if (!m_state.midi_in || !m_state.midi)
+    return;
+  const string input = m_state.midi_in->GetDeviceDescription().name;
+
+  // Test keys reads the keys itself
+  int chosen = -1;
+  while (!m_devices.Previewing() && m_state.midi_in->KeepReading()) {
+    const MidiEvent ev = m_state.midi_in->Read();
+    if ((ev.Type() == MidiEventType_ProgramChange || ev.Type() == MidiEventType_Controller) && Synths::Heard(input, ev))
+      chosen = ev.ProgramNumber();
+  }
+  if (chosen >= 0) {
+    const set<int> channels = TrackStore::PianoChannels(*m_state.midi, m_state.track_properties);
+    for (int c : channels)
+      m_state.midi->SetInstrument(c, chosen);
+    if (!channels.empty()) {
+      KeepTracks();
+      m_state.track_properties = BuildTrackProperties();
+      Init();
+      m_tooltip = "Your notes: " + InstrumentNames[chosen] + ", as the piano chose";
+    }
+  }
+
+  const int part = TrackStore::PartProgram(*m_state.midi, m_state.track_properties);
+  if (part != m_part_program) {
+    m_part_program = part;
+    Synths::SetPanelVoice(input, part);
+  }
+}
+
 bool TrackSelectionState::HasSheets() const {
   return m_sheet_bundled || SheetMusic::Available();
 }
@@ -316,6 +356,7 @@ void TrackSelectionState::SplitHands(size_t track, int note) {
     m.Unsplit();
   else
     m.Split(track, note);
+  SongInstrument::ApplyHands(m);
 
   if (m.IsSplit() && !was_split) {
     // The left hand is played the same way, in a color no other track has
@@ -384,6 +425,8 @@ void TrackSelectionState::Update() {
   Ensemble::SetOpen(m_state.song_path);
   const set<size_t> own = OwnPart();
   Ensemble::SetPart(own, m_state.midi->Tracks().size(), Ensemble::PartName(*m_state.midi, own), false);
+
+  ListenToPiano();
 
   const bool together = Ensemble::Hosting() || Ensemble::Following();
   for (TrackTile &tile : m_track_tiles) {
@@ -690,6 +733,22 @@ void TrackSelectionState::Update() {
       m_tooltip = SongInstrument::Name(m_state.midi->Tracks()[t.GetTrackId()]) +
                   (SongInstrument::InFile(m_state.song_path) ? ". Click for another: it's kept in the song's file."
                                                              : ". Click for another: the game remembers it, and the file stays as it is.");
+
+    if (t.ButtonLink().hovering)
+      m_tooltip = SongInstrument::Linked(*m_state.midi)
+                  ? "Linked: both hands play one instrument, and a voice chosen on the piano goes to both. Click to untie them."
+                  : "Each hand has its own instrument, and a voice chosen on the piano goes to the hands you play. Click to link them.";
+
+    if (t.HitLink()) {
+      StopTrackPreview();
+      KeepTracks();
+      const string why = SongInstrument::SetLinked(m_state.song_path, *m_state.midi, !SongInstrument::Linked(*m_state.midi));
+      if (!why.empty())
+        m_tooltip = why;
+      // Its channels again, as they now are
+      ReadSongAgain();
+      return;
+    }
 
     if (t.HitInstrument()) {
       StopTrackPreview();
@@ -1206,6 +1265,7 @@ void TrackSelectionState::ReadSongAgain() {
   SongInstrument::ApplyRemembered(*again);
   if (m_state.midi->IsSplit())
     again->Split(m_state.midi->SplitTrack(), m_state.midi->SplitNote());
+  SongInstrument::ApplyHands(*again);
 
   const vector<Track::Properties> tracks = BuildTrackProperties();
   if (again->Tracks().size() != tracks.size()) {

@@ -129,6 +129,12 @@ private:
   bool m_piano_commands = true;  // unless turned off for the song
   std::set<int> m_command_keys;  // until they're released
   int lowestKey() const;
+public:
+  // The piano's lowest key, by the size of the keyboard that was chosen
+  static int LowestKey(const SharedState &state);
+  // Holding it, which white key above it a note is: 1, 2, 3; else 0
+  static int WhiteAbove(int lowest, int note);
+private:
 
   // Whether the note is part of a command, and then not played
   bool pianoCommand(const MidiEvent &ev);
@@ -276,6 +282,12 @@ private:
   void advance(microseconds_t delta_microseconds);
   void filterNotesBySection();
   void sendProgramsUntil(microseconds_t time);
+
+  // The piano chose another of its voices: the notes you play sound with
+  // it on the output too, until it chooses again
+  void pianoVoice(int program);
+  void sendPianoVoice();
+  int m_piano_program = -1;   // none chosen during this song
 
   // A keyboard without sound of its own: keys that aren't the song's are
   // played on the output too, unless your part is silent

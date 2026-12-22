@@ -308,6 +308,23 @@ namespace Layout {
       renderer.DrawPolygon(Arc(cx - 3, cy - 2, 3, 3));
       renderer.DrawPolygon(Arc(cx - 3, cy + 8, 5.3f, 5.3f, 0, 180));
       break;
+    case IconLinked:
+    case IconUnlinked: {
+      // Two links of a chain, through each other, or apart
+      const float apart = icon == IconLinked ? 3.5f : 5.5f, rx = icon == IconLinked ? 5.5f : 4.5f;
+      for (float x : { cx - apart, cx + apart }) {
+        renderer.SetColor(ink);
+        renderer.DrawPolygon(Arc(x, cy, rx, 4));
+        renderer.SetColor(cut);
+        renderer.DrawPolygon(Arc(x, cy, rx - 2, 2));
+      }
+      // The first one in front of the second, where they cross
+      if (icon == IconLinked) {
+        renderer.SetColor(ink);
+        renderer.DrawQuad(int(cx), int(cy) - 4, 2, 2);
+      }
+      break;
+    }
     case NoIcon:
       break;
     }

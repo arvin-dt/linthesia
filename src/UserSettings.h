@@ -32,6 +32,9 @@
 #define SEE_ENSEMBLE_KEY "see-ensemble"
 #define HEAR_ENSEMBLE_KEY "hear-ensemble"
 #define HEAR_WRONG_KEY "hear-wrong-notes"
+// Inputs known to be a Yamaha P-155 (Synths), and the panel data it sent last
+#define P155_DEVICES_KEY "p155-devices"
+#define P155_PANEL_KEY "p155-panel"
 
 namespace UserSetting {
 

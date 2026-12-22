@@ -8,6 +8,7 @@
 #define __TRACK_STORE_H
 
 #include <map>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -46,6 +47,15 @@ namespace TrackStore {
 
   bool IsLearning(Track::Mode mode);
   bool IsPlayedByUser(Track::Mode mode);
+
+  // The channels your notes are heard on, which a voice chosen on the
+  // piano goes to: of each track you play or learn, and of the other hand
+  // too if the hands are linked (SongInstrument::Linked). Not the drums'.
+  std::set<int> PianoChannels(const Midi &midi, const std::vector<Track::Properties> &tracks);
+
+  // The instrument of your part, for the piano to show: the right hand's
+  // if you play it, or else of the first track you play; -1 for none
+  int PartProgram(const Midi &midi, const std::vector<Track::Properties> &tracks);
 
   // Whether its notes are seen falling, in its color
   bool IsShown(Track::Mode mode);

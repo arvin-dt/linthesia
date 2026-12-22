@@ -8,6 +8,7 @@
 #include "ProfileSettings.h"
 #include "MidiComm.h"
 #include "Progress.h"
+#include "SongInstrument.h"
 
 #include <glib.h>
 
@@ -20,6 +21,42 @@ namespace TrackStore {
 
   bool IsLearning(Track::Mode mode) {
     return mode == Track::ModeLearning || mode == Track::ModeLearningSilently;
+  }
+
+  // The channel of a track's notes, or -1
+  static int ChannelOf(const MidiTrack &track) {
+    for (const MidiEvent &ev : track.Events())
+      if (ev.Type() == MidiEventType_NoteOn && ev.NoteVelocity() > 0)
+        return ev.Channel();
+    return -1;
+  }
+
+  set<int> PianoChannels(const Midi &midi, const vector<Track::Properties> &tracks) {
+    set<int> channels;
+    size_t right = 0, left = 0;
+    const bool hands = SongInstrument::Hands(midi, right, left) && SongInstrument::Linked(midi);
+    for (size_t t = 0; t < tracks.size() && t < midi.Tracks().size(); ++t) {
+      if (!IsPlayedByUser(tracks[t].mode) || midi.Tracks()[t].IsPercussion())
+        continue;
+      channels.insert(ChannelOf(midi.Tracks()[t]));
+      if (hands && (t == right || t == left))
+        channels.insert(ChannelOf(midi.Tracks()[t == right ? left : right]));
+    }
+    channels.erase(-1);
+    channels.erase(9);
+    return channels;
+  }
+
+  int PartProgram(const Midi &midi, const vector<Track::Properties> &tracks) {
+    size_t right = 0, left = 0;
+    if (SongInstrument::Hands(midi, right, left) && right < tracks.size() && IsPlayedByUser(tracks[right].mode))
+      return midi.Tracks()[right].InstrumentId();
+    for (size_t t = 0; t < tracks.size() && t < midi.Tracks().size(); ++t) {
+      const MidiTrack &track = midi.Tracks()[t];
+      if (IsPlayedByUser(tracks[t].mode) && track.hasNotes() && !track.IsPercussion())
+        return track.InstrumentId();
+    }
+    return -1;
   }
 
   bool IsPlayedByUser(Track::Mode mode) {
@@ -179,6 +216,8 @@ namespace TrackStore {
     vector<int> split;
     if (ReadList(file, Progress::SongId(midi.Notes()), "split", 2, 65536, split))
       midi.Split(split[0], split[1]);
+    // Untied hands, each on its own channel
+    SongInstrument::ApplyHands(midi);
 
     g_key_file_free(file);
   }

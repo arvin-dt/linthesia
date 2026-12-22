@@ -46,6 +46,23 @@ namespace SongInstrument {
 
   // Where a song of the user's is kept as it was before the first change
   std::string Backup(const std::string &path);
+
+  // The tracks of the right and left hand, if the song has both
+  bool Hands(const Midi &midi, size_t &right, size_t &left);
+
+  // Whether the hands keep one instrument together: as it was chosen for
+  // the song, or else whether they have the same one
+  bool Linked(const Midi &midi);
+
+  // Tied, the left hand gets the right one's instrument. Untied, each keeps
+  // its own. Read the song again afterwards (ApplyHands). Says why it
+  // couldn't, or nothing.
+  std::string SetLinked(const std::string &path, Midi &midi, bool linked);
+
+  // Untied hands that share a channel get one each: the left hand moves to a
+  // free one, with the instrument it was given (remembered, never in the
+  // file). Once the hands are split.
+  void ApplyHands(Midi &midi);
 };
 
 #endif // __SONG_INSTRUMENT_H

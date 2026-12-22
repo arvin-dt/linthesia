@@ -84,6 +84,10 @@ public:
   // Of a Program Change event, which instrument it changes to
   void SetProgram(int program);
 
+  // Of a Control Change event, which one, and its value
+  int ControllerNumber() const { return m_data1; }
+  int ControllerValue() const { return m_data2; }
+
   // Returns which type of meta event this is (or
   // MetaEvent_Unknown if type() is not EventType_Meta).
   MidiMetaEventType MetaType() const;

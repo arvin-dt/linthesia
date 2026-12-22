@@ -79,6 +79,9 @@ public:
   // Plays the notes of a channel with one instrument, from the start on
   void SetProgram(int channel, int program);
 
+  // Its events of one channel go to another
+  void MoveChannel(int from, int to);
+
   bool IsPercussion() const {
     return m_instrument_id == InstrumentIdPercussion;
   }

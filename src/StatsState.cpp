@@ -10,6 +10,7 @@
 #include "MidiComm.h"
 #include "TrackStore.h"
 #include "SongLibState.h"
+#include "FreePlayState.h"
 #include "TrackSelectionState.h"
 #include "PlayingState.h"
 #include "Renderer.h"
@@ -68,6 +69,10 @@ void StatsState::Update() {
   }
   if (Ensemble::TakeStart(m_state.song_path)) {
     ChangeState(new PlayingState(m_state));
+    return;
+  }
+  if (Ensemble::TakeJam()) {
+    ChangeState(new FreePlayState(m_state));
     return;
   }
 

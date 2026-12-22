@@ -1,6 +1,7 @@
 // Free Play, without MIDI: notes come the way Listen gives them
 
 #include "harness.h"
+#include "SongInstrument.h"
 #include <dirent.h>
 
 static FreePlayState *s_free;
@@ -484,6 +485,144 @@ static void TestPlayPart() {
   s_free->Seek(0);
 }
 
+// Each hand with its instrument, kept for the profile and in the file
+static void TestSound() {
+  LeaveMouse();
+  s_free->Stop();
+  REQUIRE(s_free->m_split_on);
+  CHECK(s_free->m_linked && s_free->Program(false) == 0 && s_free->Program(true) == 0);
+  Click(s_free->m_sound);
+  REQUIRE(s_free->m_sound_open && s_free->m_sound_hand == 0);
+
+  const vector<int> &choices = SongInstrument::Choices();
+  const auto choose = [&](int program) {
+    const size_t i = find(choices.begin(), choices.end(), program) - choices.begin();
+    CHECK(i < choices.size());
+    if (i < choices.size())
+      Click(s_free->m_instrument_choices[i]);
+  };
+
+  // Both at once, then the left hand alone
+  choose(4);
+  CHECK(s_free->m_linked && s_free->Program(false) == 4 && s_free->Program(true) == 4);
+  Click(s_free->m_hand_choices[1]);
+  CHECK(!s_free->m_linked && s_free->m_sound_hand == 2);
+  choose(48);
+  CHECK(s_free->Program(false) == 4 && s_free->Program(true) == 48);
+  CHECK(s_free->SoundName() == "String Ensemble 1 / Electric Piano 1");
+  LeaveMouse();
+  Screenshot("freeplay-sound");
+
+  // Nothing below gets the click that closes it
+  Click(s_free->m_back);
+  CHECK(!s_free->m_sound_open && Is<FreePlayState>());
+
+  // Each key on the channel of its hand, until it's let go
+  const int split = s_free->m_split;
+  const FreePlayState::KeyId low(FreePlayState::Piano, split - 5), high(FreePlayState::Piano, split + 5);
+  s_free->HoldKey(low, split - 5, 80);
+  s_free->HoldKey(high, split + 5, 80);
+  CHECK(s_free->m_key_channel[split - 5] == 1 && s_free->m_key_channel[split + 5] == 0);
+  s_free->ReleaseKey(low);
+  s_free->ReleaseKey(high);
+  CHECK(s_free->m_key_channel.empty());
+
+  // Saved with them
+  const Tape kept = T();
+  const bool click = s_free->m_metronome.on;
+  T() = Tape();
+  s_free->m_selection_start = s_free->m_selection_end = 0;
+  s_free->m_metronome.on = false;
+  s_free->Seek(0);
+  s_free->Record();
+  s_free->NotePressed(split + 4, 80);
+  Run(300000);
+  s_free->NoteReleased(split + 4);
+  s_free->NotePressed(split - 8, 80);
+  Run(300000);
+  s_free->NoteReleased(split - 8);
+  s_free->Stop();
+  REQUIRE(T().Notes().size() == 2);
+  FreePlayState::s_saved = false;
+  Click(s_free->m_save);
+  REQUIRE(s_free->m_naming);
+  TextInput::Begin("Two instruments", 50, false);
+  Press(KeyEnter);
+  REQUIRE(FreePlayState::s_saved);
+  const Midi midi = Midi::ReadFromFile(FreePlayState::s_saved_path);
+  int right = -1, left = -1;
+  for (const MidiTrack &track : midi.Tracks()) {
+    if (track.HandLabel() == "Right Hand")
+      right = track.InstrumentId();
+    if (track.HandLabel() == "Left Hand")
+      left = track.InstrumentId();
+  }
+  CHECK(right == 4 && left == 48);
+  T() = kept;
+  s_free->m_metronome.on = click;
+
+  // Back again, they're the same
+  Press(KeyEscape);
+  OpenFreePlay();
+  CHECK(!s_free->m_linked && s_free->Program(false) == 4 && s_free->Program(true) == 48);
+
+  // Linked, the left hand gets the right one's
+  Click(s_free->m_sound);
+  Click(s_free->m_hand_choices[0]);
+  CHECK(s_free->m_linked && s_free->Program(true) == 4);
+  choose(0);
+  Press(KeyEscape);
+  CHECK(!s_free->m_sound_open && Is<FreePlayState>());
+  CHECK(s_free->Program(false) == 0 && s_free->Program(true) == 0);
+}
+
+// The notes of the keys shown
+static set<int> ShownKeys() {
+  const KeyboardDisplay &k = *s_free->m_keyboard;
+  set<int> all;
+  for (int x = 0; x < state_manager->GetStateWidth(); ++x) {
+    const int note = k.NoteAt(Layout::ScreenMarginX, 0, x, k.KeysTop(0) + 2);
+    if (note >= 0)
+      all.insert(note);
+  }
+  return all;
+}
+
+// A smaller keyboard, shown where it's played
+static void TestKeys() {
+  Click(s_free->m_sound);
+  REQUIRE(s_free->m_sound_open);
+  Click(s_free->m_size_choices[0]);
+  CHECK(s_free->m_state.keyboard.GetSize() == KeyboardSize::Size25);
+  CHECK_SAME(UserSetting::Get(KEYBOARD_SIZE_KEY, ""), KeyboardSize(KeyboardSize::Size25).GetValue());
+  set<int> keys = ShownKeys();
+  CHECK(keys.size() == 25 && *keys.begin() == 48 && *keys.rbegin() == 72);
+
+  // An octave higher, from the panel or the keys
+  Click(s_free->m_octave_up);
+  CHECK(s_free->m_note_offset == 12);
+  LeaveMouse();
+  Screenshot("freeplay-keys");
+  Press(KeyEscape);
+  keys = ShownKeys();
+  CHECK(keys.size() == 25 && *keys.begin() == 60 && *keys.rbegin() == 84);
+  LeaveMouse();
+  Screenshot("freeplay-25-keys");
+  Press(KeyLess);
+  keys = ShownKeys();
+  CHECK(s_free->m_note_offset == 0 && *keys.begin() == 48);
+
+  // All of them again: they don't move
+  Press(KeyGreater);
+  Click(s_free->m_sound);
+  Click(s_free->m_size_choices.back());
+  Press(KeyEscape);
+  keys = ShownKeys();
+  CHECK(s_free->m_state.keyboard.GetSize() == KeyboardSize::Size88 && keys.size() == 88 && *keys.begin() == 21);
+  Press(KeyLess);
+  CHECK(s_free->m_note_offset == 0);
+}
+
 static void TestLeaving() {
   LeaveMouse();
   s_free->m_since_end = 1000000;
@@ -527,6 +666,8 @@ int main(int argc, char **argv) {
   TestButtons();
   TestPlayPart();
   TestNaming();
+  TestSound();
+  TestKeys();
   TestLeaving();
   Finish();
 }

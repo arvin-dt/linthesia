@@ -16,6 +16,7 @@
 
 #include <sqlite3.h>
 #include "TrackSelectionState.h"
+#include "FreePlayState.h"
 
 #include <glib.h>
 
@@ -734,6 +735,154 @@ static void TestHost() {
   session.Close();
 }
 
+static Fields Jam(bool on, int64_t at, int bpm = 120, int beats = 3) {
+  return { { "on", on ? "1" : "0" }, { "metronome", "1" }, { "bpm", to_string(bpm) }, { "beats", to_string(beats) },
+           { "at", to_string(at) } };
+}
+
+// Free Play together, as a guest: it goes there with the host, keeps its
+// metronome's time, and sees and hears what the others play there
+static void TestFreePlayGuest() {
+  Net::Session host;
+  if (!host.Listen())
+    Skip("no TCP on the loopback");
+  Net::Peer peer;
+  peer.id = "host";
+  peer.name = "studio-mac";
+  peer.address = "127.0.0.1";
+  peer.port = host.Port();
+
+  Start(new SongLibState(NewState()));
+  Net::Session &session = Net::LocalSession();
+  REQUIRE(session.Join(peer));
+  REQUIRE(Until(host, [&] { return session.Connected() && session.ClockKnown() && !host.Members().empty(); }));
+  host.TellAll("song", SongOf(Song(Clementi), "Clementi.mid"));
+  REQUIRE(Until(host, [] { return Is<TrackSelectionState>(); }));
+
+  // From the song's screen
+  s_told.clear();
+  const int64_t at = host.HostNow() - 100000;
+  host.TellAll("jam", Jam(true, at));
+  REQUIRE(Until(host, [] { return Is<FreePlayState>(); }));
+  FreePlayState *free = Is<FreePlayState>();
+  CHECK(Until(host, [&] { return free->FollowsHost() && free->m_metronome.on && free->m_metronome.bpm == 120 &&
+                                 free->m_metronome.beats == 3; }));
+  // On the host's beat: a bar is 1.5 s
+  CHECK(Near((Ensemble::Now() - at) % 1500000, free->m_metronome_time % 1500000, 100000));
+  Press(KeyRight);
+  CHECK(free->m_metronome.bpm == 120);
+
+  // What it plays here, for all to see
+  CHECK(Until(host, [] { return Told("part")["free"] == "1"; }));
+  CHECK_SAME(Told("part")["name"], "Acoustic Grand Piano");
+  host.TellAll("players", { { "anyone", "0" }, { "open", "0" }, { "players", "2" },
+                            { "id0", "host" }, { "name0", "studio-mac" }, { "part0", "Choir Aahs" }, { "free0", "1" },
+                            { "color0", "0" }, { "id1", Net::DeviceId() }, { "name1", "me" }, { "free1", "1" },
+                            { "color1", "1" } });
+
+  // What's played here goes to the others, with its instrument
+  const FreePlayState::KeyId key(FreePlayState::Piano, 64);
+  free->HoldKey(key, 64, 90);
+  CHECK(Until(host, [] { return Told("press")["keys"] == "64 90 0 0 0 0"; }));
+  free->ReleaseKey(key);
+  CHECK(Until(host, [] { return Told("press")["keys"] == "64 0 0 0 0 0"; }));
+
+  // What they play: seen and heard here, if it's chosen, each instrument on a channel of its own
+  Ensemble::SetSees(true);
+  Ensemble::SetHears(true);
+  host.TellAll("pressed", { { "from", "host" }, { "keys", "60 100 0 0 0 52;43 100 1 0 0 32" } });
+  CHECK(Until(host, [&] { return free->m_other_sounding.size() == 2 && free->m_other_keys.size() == 2; }));
+  set<int> channels;
+  for (const auto &sounding : free->m_other_sounding)
+    channels.insert(sounding.second);
+  CHECK(channels.size() == 2 && !channels.count(0) && !channels.count(1) && !channels.count(9));
+  // Not those of a song
+  host.TellAll("pressed", { { "from", "host" }, { "keys", "72 100 0 1 5000" } });
+  For(host, 0.1);
+  CHECK(free->m_other_keys.size() == 2);
+  LeaveMouse();
+  Screenshot("together-freeplay-guest");
+  host.TellAll("pressed", { { "from", "host" }, { "keys", "60 0 0 0 0 52;43 0 1 0 0 32" } });
+  CHECK(Until(host, [&] { return free->m_other_sounding.empty() && free->m_other_keys.empty(); }));
+  Ensemble::SetSees(false);
+  Ensemble::SetHears(false);
+
+  // The host's song opens here, though it's the one it had before
+  host.TellAll("song", SongOf(Song(Clementi), "Clementi.mid"));
+  REQUIRE(Until(host, [] { return Is<TrackSelectionState>(); }));
+  CHECK(Is<TrackSelectionState>()->m_state.song_path.find("Clementi.mid") != string::npos);
+
+  // Back, and the host leaves Free Play: its own metronome comes back
+  host.TellAll("jam", Jam(false, 0));
+  For(host, 0.1);
+  host.TellAll("jam", Jam(true, host.HostNow()));
+  REQUIRE(Until(host, [] { return Is<FreePlayState>(); }));
+  free = Is<FreePlayState>();
+  CHECK(Until(host, [&] { return free->FollowsHost(); }));
+  host.TellAll("jam", Jam(false, 0));
+  CHECK(Until(host, [&] { return !free->FollowsHost() && free->m_metronome.bpm != 120; }));
+  CHECK(Is<FreePlayState>());
+
+  host.Leave();
+  CHECK(Until(host, [&] { return !session.Active(); }));
+  Press(KeyEscape);
+  CHECK(Is<SongLibState>());
+}
+
+// Free Play together, as the host: the others are told it's there, with its
+// metronome, and what they play is seen here and passed on
+static void TestFreePlayHost() {
+  Net::Session &session = Net::LocalSession();
+  REQUIRE(session.Listen());
+  Start(new SongLibState(NewState()));
+
+  Net::Session guest;
+  Net::Peer peer;
+  peer.id = "game";
+  peer.address = "127.0.0.1";
+  peer.port = session.Port();
+  s_told.clear();
+  Net::Local().id = "guest";
+  REQUIRE(guest.Join(peer));
+  REQUIRE(Until(guest, [&] { return guest.ClockKnown() && !session.Members().empty(); }));
+  Net::Local().id = "";
+
+  Start(new FreePlayState(NewState()));
+  FreePlayState *free = Is<FreePlayState>();
+  CHECK(Until(guest, [] { return Told("jam")["on"] == "1"; }));
+  CHECK_SAME(Told("jam")["bpm"], to_string(free->m_metronome.bpm));
+  CHECK_SAME(Told("jam")["beats"], to_string(free->m_metronome.beats));
+  // Where its bar starts, by the session's clock
+  const int64_t bar = free->m_metronome.BarLength();
+  CHECK(Near((guest.HostNow() - atoll(Told("jam")["at"].c_str())) % bar,
+             max<microseconds_t>(0, free->m_metronome_time) % bar, 100000));
+
+  // A change is told
+  Click(free->m_faster);
+  CHECK(Until(guest, [&] { return Told("jam")["bpm"] == to_string(free->m_metronome.bpm); }));
+  CHECK(Until(guest, [] { return Told("players")["free0"] == "1"; }));
+
+  // The guest plays: seen here, and passed on to the others
+  Ensemble::SetSees(true);
+  guest.TellHost("part", { { "tracks", "" }, { "count", "0" }, { "name", "Choir Aahs" }, { "player", "Kim" },
+                           { "playing", "1" }, { "free", "1" } });
+  guest.TellHost("press", { { "keys", "62 80 1 0 0 52" } });
+  CHECK(Until(guest, [&] { return free->m_other_keys.size() == 1; }));
+  CHECK(Until(guest, [] { return Told("pressed")["keys"] == "62 80 1 0 0 52"; }));
+  CHECK(Until(guest, [] { return Told("players")["free1"] == "1" && Told("players")["part1"] == "Choir Aahs"; }));
+  LeaveMouse();
+  Screenshot("together-freeplay-host");
+  Ensemble::SetSees(false);
+
+  // Leaving, the others stay where they are
+  Press(KeyEscape);
+  CHECK(Is<SongLibState>());
+  CHECK(Until(guest, [] { return Told("jam")["on"] == "0"; }));
+  guest.Leave();
+  CHECK(Until(guest, [&] { return !session.Active(); }));
+  session.Close();
+}
+
 // A song to another device, and one from another, without an ensemble
 static void TestShare() {
   Net::Session &session = Net::LocalSession();
@@ -899,6 +1048,8 @@ int main(int argc, char **argv) {
   StartGame(argc, argv);
   TestGuest();
   TestHost();
+  TestFreePlayGuest();
+  TestFreePlayHost();
   TestShare();
   TestProgress();
   Finish();

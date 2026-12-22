@@ -140,7 +140,14 @@ static const vector<HelpTopic> &Topics() {
       { "Sheet music", "Writes the tape as a PDF in My Music, Sheet Music, and opens it. Record to the "
                        "metronome for the right rhythm. The tape isn't changed. See Sheet." },
       { "Metronome", "Left and Right change its tempo, and the button beside it the beats of a bar. It keeps the beat in the background." },
-      { "Speed", "At the bottom right. How fast the tape plays. It doesn't change the recording." } } },
+      { "Speed", "At the bottom right. How fast the tape plays. It doesn't change the recording." },
+      { "Sound", "The button left of the volume (beside Back, on a small screen) chooses the instrument, of both hands, "
+                 "or of each alone while the split is on. Save keeps them in the recording. A voice chosen on the piano is the right hand's." },
+      { "Keys", "In Sound, the size of your piano, as with the devices. A smaller one follows the octave you play in: "
+                "< and >, or Octave there." },
+      { "Ensemble", "In a session of the network, others in Free Play see and hear you, if they chose to (the network button), "
+                    "and you them. When the host opens Free Play the others come too, and keep its metronome. "
+                    "A song the host opens then opens for all." } } },
 
     { "Library", {
       { "Drills", "Scales, arpeggios, chords, progressions and five finger exercises, in every key. Jazz has blues, bebop and pentatonic "

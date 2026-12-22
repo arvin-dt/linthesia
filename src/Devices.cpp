@@ -42,13 +42,39 @@ namespace Devices {
     const string last = Trimmed(UserSetting::Get(OUTPUT_DEVICE_KEY, ""));
     const MidiCommDescriptionList devices = Outputs();
 
-    // The one used before, or else the first one
+    // The one used before, or else the first that makes sound: Midi
+    // Through comes first, and would be silent while FluidSynth starts
     for (const MidiCommDescription &d : devices)
       if (d.name == last)
         return new MidiCommOut(d.id);
-    if (last != OutputKeySpecialDisabled && !devices.empty())
-      return new MidiCommOut(devices[0].id);
-    return 0;
+    if (last == OutputKeySpecialDisabled || devices.empty())
+      return 0;
+    for (const MidiCommDescription &d : devices)
+      if (!IsSilent(d.name))
+        return new MidiCommOut(d.id);
+    return new MidiCommOut(devices[0].id);
+  }
+
+  bool IsSilent(const string &output) { return output.compare(0, 12, "Midi Through") == 0; }
+
+  MidiCommDescriptionList OutputList() { return Outputs(); }
+
+  int OpenOutput(const SharedState &state) {
+    return state.midi_out ? Find(Outputs(), state.midi_out->GetDeviceDescription().name) : -1;
+  }
+
+  void ChooseOutput(SharedState &state, int index) {
+    const MidiCommDescriptionList outputs = Outputs();
+    if (state.midi_out)
+      state.midi_out->Reset();
+    delete state.midi_out;
+    state.midi_out = 0;
+    if (index >= 0 && index < static_cast<int>(outputs.size())) {
+      state.midi_out = new MidiCommOut(outputs[index].id);
+      UserSetting::Set(OUTPUT_DEVICE_KEY, outputs[index].name);
+    }
+    else
+      UserSetting::Set(OUTPUT_DEVICE_KEY, OutputKeySpecialDisabled);
   }
 
   MidiCommIn *OpenLastInput() {

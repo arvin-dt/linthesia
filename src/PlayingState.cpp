@@ -739,7 +739,8 @@ void PlayingState::updateOthers(microseconds_t frame_time) {
   const microseconds_t now = m_state.midi->GetSongPositionInMicroseconds();
   Ensemble::Press press;
   while (Ensemble::TakePress(press)) {
-    if (m_together == Solo || m_paused)
+    // Those played in Free Play aren't the song's
+    if (m_together == Solo || m_paused || press.program >= 0)
       continue;
     const auto key = make_pair(press.player, press.note);
 

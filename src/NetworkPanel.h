@@ -21,6 +21,8 @@ class Renderer;
 class NetworkPanel {
 public:
   void Resize(int width, int height);
+  // Elsewhere than left of Exit: the button there, the panel below it
+  void Place(int x, int y, int width);
   void Update(const MouseInfo &mouse);
 
   // Only the button. The panel goes on top of everything else.

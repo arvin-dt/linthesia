@@ -6,6 +6,10 @@
 
 #include "FreePlayState.h"
 #include "Synths.h"
+#include "Ensemble.h"
+#include "Session.h"
+#include "SongInstrument.h"
+#include "UserSettings.h"
 #include "Appearance.h"
 #include "MyMusic.h"
 #include "ProfilePanel.h"
@@ -33,6 +37,7 @@ const static size_t MaxNameLength = 50;
 
 const static char *SplitFile = "freeplay.ini";
 const static char *SplitGroup = "split";
+const static char *SoundGroup = "sound";
 const static int SplitHandleHeight = 20;
 
 // A note played this early belongs to the start of the recording
@@ -72,25 +77,29 @@ void FreePlayState::Init() {
     }
   }
 
-  if (m_state.midi_out) {
+  if (m_state.midi_out)
     m_state.midi_out->Reset();
-
-    // Songs may have left another instrument: the piano, or the voice the
-    // piano chose
-    const int chosen = m_state.midi_in ? Synths::PanelVoice(m_state.midi_in->GetDeviceDescription().name) : -1;
-    m_state.midi_out->Write(MidiEvent::Build(MidiEventSimple(0xC0, static_cast<unsigned char>(max(0, chosen)), 0)));
-  }
   if (m_state.midi_in)
     m_state.midi_in->Reset();
 
+  // Songs may have left other instruments
+  LoadSplit();
+  LoadSound();
+  SendPrograms();
+
+  // What the others played while this wasn't open is gone
+  Ensemble::Press press;
+  while (Ensemble::TakePress(press)) { }
+
   if (!m_state.midi_out)
-    m_message = "No sound output";
+    m_message = "No sound output: choose one in Sound";
+  else if (Devices::IsSilent(m_state.midi_out->GetDeviceDescription().name))
+    m_message = "Midi Through makes no sound: choose an output in Sound";
   else if (!m_state.midi_in)
     m_message = "Click or touch the keys to play";
   else if (m_fallback_input)
     m_message = "Playing on the computer's keyboard, or the keys below";
 
-  LoadSplit();
   m_metronome.Load();
   m_metronome.Start(m_state.midi_out);
   m_state.dpms_thread->pauseScreensaver(true);
@@ -104,8 +113,23 @@ void FreePlayState::Finish() {
 
 void FreePlayState::Resize() {
   delete m_keyboard;
-  m_keyboard = new KeyboardDisplay(m_state.keyboard, GetStateWidth() - Layout::ScreenMarginX*2, KeyboardHeight());
+  m_shown_keyboard = ShownKeyboard();
+  m_shown_octaves = (m_shown_keyboard.GetMinPlayableNote() - m_state.keyboard.GetMinPlayableNote()) / 12;
+  m_keyboard = new KeyboardDisplay(m_shown_keyboard, GetStateWidth() - Layout::ScreenMarginX*2, KeyboardHeight());
+  // Keys held stay lit
+  for (const auto &held : m_held)
+    m_keyboard->SetKeyActive(MidiEvent::NoteName(held.second), true, Track::TangoSkyBlue);
   PlaceControls();
+}
+
+// A smaller one than the piano's 88 keys moves with the octave it's played in
+Keyboard FreePlayState::ShownKeyboard() const {
+  const Keyboard &k = m_state.keyboard;
+  if (k.GetSize() == KeyboardSize::Size88)
+    return k;
+  const int octaves = max(-k.GetMinPlayableNote() / 12, min((127 - k.GetMaxPlayableNote()) / 12, m_note_offset / 12));
+  return Keyboard(k.GetSize(), k.GetStartingOctave() + octaves, k.GetStartingNote(), k.GetWhiteKeyCount(),
+                  k.GetMinPlayableNote() + 12*octaves, k.GetMaxPlayableNote() + 12*octaves, k.GetKeyboardTypeOffset());
 }
 
 void FreePlayState::PlaceControls() {
@@ -115,6 +139,7 @@ void FreePlayState::PlaceControls() {
   m_back = ButtonState(Layout::ScreenMarginX + 100, 8, 70, 34);
   m_split_button = ButtonState(GetStateWidth() - Layout::ScreenMarginX - 196, 8, 90, 34);
   m_sheet = ButtonState(m_split_button.x - 112, 8, 106, 34);
+  m_network.Place((HasSheet() ? m_sheet.x : m_split_button.x) - 6 - FullscreenButton::Width, 12, GetStateWidth());
   m_bar = ButtonState(Layout::ScreenMarginX, KeyboardHeight() + 28, GetStateWidth() - Layout::ScreenMarginX*2, TapeBarHeight);
 
   int x = Layout::ScreenMarginX, y = m_bar.y + TapeBarHeight + 8;
@@ -139,9 +164,16 @@ void FreePlayState::PlaceControls() {
   place(m_faster, 28, Gap);
   place(m_beats, 72, 18);
 
-  // In the right corner
+  // In the right corner, and left of the volume what it sounds as. Narrower
+  // if the beats of a bar would be under it.
   x = GetStateWidth() - Layout::ScreenMarginX - 150;
   m_volume.Place(x - 18 - VolumeSlider::Width, y + 6);
+  // Where there's no room, in the header after Back
+  const int sound_right = x - 18 - VolumeSlider::Width - 14;
+  const int beats_right = m_beats.x + m_beats.w + 12 + 6*18 + 8;
+  const int sound_width = min(200, sound_right - beats_right);
+  m_sound = sound_width >= 110 ? ButtonState(sound_right - sound_width, y, sound_width, Height)
+                               : ButtonState(m_back.x + m_back.w + 6, 8, 90, 34);
   place(m_speed_down, 28, 0);
   place(m_speed_box, 94, 0);
   place(m_speed_up, 28, 0);
@@ -169,6 +201,54 @@ void FreePlayState::SaveSplit() {
   g_key_file_free(file);
 }
 
+void FreePlayState::LoadSound() {
+  // Unless others were chosen: the voice the piano chose, or the piano
+  const int panel = m_state.midi_in ? Synths::PanelVoice(m_state.midi_in->GetDeviceDescription().name) : -1;
+  m_programs[0] = m_programs[1] = max(0, panel);
+  m_linked = true;
+
+  GKeyFile *file = g_key_file_new();
+  if (ProfileSettings::ReadOwn(file, SplitFile) && g_key_file_has_group(file, SoundGroup)) {
+    const auto program = [&](const char *key) {
+      const int p = g_key_file_get_integer(file, SoundGroup, key, nullptr);
+      return p >= 0 && p < 128 ? p : 0;
+    };
+    m_programs[0] = program("right");
+    m_programs[1] = program("left");
+    m_linked = g_key_file_get_boolean(file, SoundGroup, "linked", nullptr);
+    if (m_linked)
+      m_programs[1] = m_programs[0];
+  }
+  g_key_file_free(file);
+}
+
+void FreePlayState::SaveSound() {
+  GKeyFile *file = g_key_file_new();
+  if (ProfileSettings::ReadOwn(file, SplitFile)) {
+    g_key_file_set_integer(file, SoundGroup, "right", m_programs[0]);
+    g_key_file_set_integer(file, SoundGroup, "left", m_programs[1]);
+    g_key_file_set_boolean(file, SoundGroup, "linked", m_linked);
+    ProfileSettings::WriteOwn(file, SplitFile);
+  }
+  g_key_file_free(file);
+}
+
+// To the output, each hand on its channel, and to the piano's panel if it
+// can show it, so that its keys sound the same
+void FreePlayState::SendPrograms() {
+  Write(0xC0 | Channel(false), Program(false), 0);
+  Write(0xC0 | Channel(true), Program(true), 0);
+  if (m_state.midi_in)
+    Synths::SetPanelVoice(m_state.midi_in->GetDeviceDescription().name, Program(false));
+}
+
+// As the keys show it: left, then right
+string FreePlayState::SoundName() const {
+  if (Program(true) == Program(false))
+    return InstrumentNames[Program(false)];
+  return InstrumentNames[Program(true)] + " / " + InstrumentNames[Program(false)];
+}
+
 void FreePlayState::UpdateSplit() {
   const int top = m_keyboard->KeysTop(0);
   const int x = m_keyboard->KeyLeft(Layout::ScreenMarginX, m_split);
@@ -184,6 +264,7 @@ void FreePlayState::UpdateSplit() {
 
   if (m_split_button.hit && !m_split_dragging) {
     m_split_on = !m_split_on;
+    SendPrograms();
 
     // What was saved has other hands
     s_saved = s_tape.Notes().empty();
@@ -293,7 +374,7 @@ void FreePlayState::UpdateHands() {
   m_since_click = DoubleClickTime;
 
   m_back.Update(Mouse());
-  if (IsRecording() || m_split_dragging || m_back.hovering || m_split_button.hovering ||
+  if (IsRecording() || m_split_dragging || m_back.hovering || m_split_button.hovering || m_sound.hovering ||
       (HasSheet() && m_sheet.hovering) ||
       m_home_button.Hovering() || m_fullscreen.Hovering())
     return;
@@ -341,20 +422,29 @@ void FreePlayState::Write(int status, int note, int velocity) {
 // What the tape plays, but not the keys being held
 void FreePlayState::Silence() {
   for (const auto &s : m_sounding) {
-    bool held = false;
-    for (const auto &h : m_held)
-      held |= (h.second == s.first);
-    if (held)
+    const int channel = m_sounding_channel.count(s.first) ? m_sounding_channel[s.first] : 0;
+    const auto key = m_key_channel.find(s.first);
+    if (key != m_key_channel.end() && key->second == channel)
       continue;
 
-    Write(0x80, s.first, 0);
-    m_keyboard->SetKeyActive(MidiEvent::NoteName(s.first), false, Track::FlatGray);
+    Write(0x80 | channel, s.first, 0);
+    if (key == m_key_channel.end())
+      m_keyboard->SetKeyActive(MidiEvent::NoteName(s.first), false, Track::FlatGray);
   }
   m_sounding.clear();
+  m_sounding_channel.clear();
 }
 
 void FreePlayState::NotePressed(int note, int velocity) {
-  Write(0x90, note, VolumeSlider::Velocity(velocity, m_state.base_volume));
+  // As the hand it's in sounds, until it's released
+  const bool left = IsLeftKey(note);
+  const int channel = Channel(left);
+  const auto before = m_key_channel.find(note);
+  if (before != m_key_channel.end() && before->second != channel)
+    Write(0x80 | before->second, note, 0);
+  m_key_channel[note] = channel;
+  Write(0x90 | channel, note, VolumeSlider::Velocity(velocity, m_state.base_volume));
+  Ensemble::Played(note, velocity, channel, false, 0, Program(left));
   m_keyboard->SetKeyActive(MidiEvent::NoteName(note), true, Track::TangoSkyBlue);
   m_state.dpms_thread->handleKeyPress();
 
@@ -395,10 +485,16 @@ void FreePlayState::Listen() {
       continue;
     }
 
-    // Another voice chosen on the piano, heard on the output too
+    // Another voice chosen on the piano: the right hand's, heard on the
+    // output too, and the left's while they're linked
     if (ev.Type() == MidiEventType_ProgramChange || ev.Type() == MidiEventType_Controller) {
-      if (Synths::Heard(m_state.midi_in->GetDeviceDescription().name, ev))
-        Write(0xC0, ev.ProgramNumber(), 0);
+      if (Synths::Heard(m_state.midi_in->GetDeviceDescription().name, ev)) {
+        m_programs[0] = ev.ProgramNumber() & 0x7F;
+        if (m_linked)
+          m_programs[1] = m_programs[0];
+        SaveSound();
+        SendPrograms();
+      }
       continue;
     }
 
@@ -435,9 +531,18 @@ void FreePlayState::ReleaseKey(const KeyId &id) {
     if (h.second == note)
       return;
 
-  Write(0x80, note, 0);
+  SoundOff(note);
   m_keyboard->SetKeyActive(MidiEvent::NoteName(note), false, Track::FlatGray);
   NoteReleased(note);
+}
+
+void FreePlayState::SoundOff(int note) {
+  const auto key = m_key_channel.find(note);
+  const int channel = key == m_key_channel.end() ? 0 : key->second;
+  if (key != m_key_channel.end())
+    m_key_channel.erase(key);
+  Write(0x80 | channel, note, 0);
+  Ensemble::Played(note, 0, channel, false, 0, Program(channel == Channel(true)));
 }
 
 // Sliding over the keys plays them one by one
@@ -484,7 +589,8 @@ void FreePlayState::PlayTape(microseconds_t from, microseconds_t to) {
       ++i;
       continue;
     }
-    Write(0x80, i->first, 0);
+    Write(0x80 | m_sounding_channel[i->first], i->first, 0);
+    m_sounding_channel.erase(i->first);
     m_keyboard->SetKeyActive(MidiEvent::NoteName(i->first), false, Track::FlatGray);
     i = m_sounding.erase(i);
   }
@@ -495,9 +601,13 @@ void FreePlayState::PlayTape(microseconds_t from, microseconds_t to) {
     if (n.start < from)
       continue;
 
-    Write(0x90, n.note, VolumeSlider::Velocity(n.velocity, m_state.base_volume));
+    const int channel = Channel(IsLeft(n));
+    if (m_sounding.count(n.note) && m_sounding_channel[n.note] != channel)
+      Write(0x80 | m_sounding_channel[n.note], n.note, 0);
+    Write(0x90 | channel, n.note, VolumeSlider::Velocity(n.velocity, m_state.base_volume));
     m_keyboard->SetKeyActive(MidiEvent::NoteName(n.note), true, HandColor(n));
     m_sounding[n.note] = n.end;
+    m_sounding_channel[n.note] = channel;
   }
 }
 
@@ -795,7 +905,7 @@ void FreePlayState::SaveNamed() {
     return;
   }
 
-  if (folder.empty() || !s_tape.Save(path, m_metronome.bpm, m_metronome.beats, m_split_on)) {
+  if (folder.empty() || !s_tape.Save(path, m_metronome.bpm, m_metronome.beats, m_split_on, Program(false), Program(true))) {
     m_name_error = "It couldn't be saved.";
     return;
   }
@@ -882,6 +992,14 @@ void FreePlayState::CleanUp() {
   CloseNaming();
   Stop();
   m_metronome.Stop();
+  SilenceOthers();
+
+  // The others stay where they are
+  if (m_hosting)
+    Ensemble::SetJam(Ensemble::Jam());
+  m_hosting = false;
+  if (Together())
+    Ensemble::ClearPart();
 
   // Held keys too
   if (m_state.midi_out)
@@ -971,8 +1089,9 @@ void FreePlayState::UpdateButtons() {
   if (!IsRecording() && (IsKeyPressed(KeyForward) || IsKeyPressed(KeyBackward)))
     Seek(m_position + (IsKeyPressed(KeyForward) ? 5000000 : -5000000));
 
-  // The beat stays the same during a recording, which is counted by it
-  if (!IsRecording()) {
+  // The beat stays the same during a recording, which is counted by it.
+  // Together, it's the host's.
+  if (!IsRecording() && !FollowsHost()) {
     const int bpm = m_metronome.bpm, beats = m_metronome.beats;
     const bool on = m_metronome.on;
 
@@ -1009,14 +1128,30 @@ void FreePlayState::Update() {
   // What was pressed before belongs to the time before
   // Its own clock, which also counts the time the window wasn't shown.
   const auto now = chrono::steady_clock::now();
+  const microseconds_t delta = m_first_update ? 0 : chrono::duration_cast<chrono::microseconds>(now - m_last_update).count();
   if (!m_first_update)
-    Advance(chrono::duration_cast<chrono::microseconds>(now - m_last_update).count());
+    Advance(delta);
   m_last_update = now;
   FollowSplit();
   Listen();
-  if (!m_naming)
+  if (!m_naming && !m_sound_open && !m_network.IsOpen())
     UpdatePointers();
   m_first_update = false;
+
+  UpdateTogether();
+  if (m_left)
+    return;
+  TakeOthers();
+  // Those that were let go fade a moment later
+  for (auto i = m_other_keys.begin(); i != m_other_keys.end();) {
+    if (!i->second.held)
+      i->second.left -= delta;
+    i = !i->second.held && i->second.left <= 0 ? m_other_keys.erase(i) : next(i);
+  }
+
+  // Played an octave higher or lower, the smaller keyboard follows
+  if ((ShownKeyboard().GetMinPlayableNote() - m_state.keyboard.GetMinPlayableNote()) / 12 != m_shown_octaves)
+    Resize();
 
   if (m_mode == Recording && m_record_end > 0 && m_position >= m_record_end) {
     Stop();
@@ -1036,6 +1171,38 @@ void FreePlayState::Update() {
   // Nothing else reacts meanwhile
   if (m_naming) {
     UpdateNaming();
+    SyncMetronome();
+    return;
+  }
+
+  if (m_sound_open) {
+    UpdateSound();
+    SyncMetronome();
+    return;
+  }
+
+  // Open, it takes every click: one outside closes it
+  m_tooltip = "";
+  const bool network_was_open = m_network.IsOpen();
+  m_network.Update(Mouse());
+  m_tooltip = m_network.Tooltip();
+  if (network_was_open || m_network.IsOpen()) {
+    if (IsKeyPressed(KeyEscape))
+      m_network.Close();
+    SyncMetronome();
+    return;
+  }
+
+  m_sound.Update(Mouse());
+  if (m_sound.hovering)
+    m_tooltip = "The instruments of the hands, and the size of the keyboard";
+  if (m_sound.hit) {
+    m_sound_open = true;
+    m_sound_pressed_outside = false;
+    m_sound_hand = m_linked ? 0 : 1;
+    MidiCommOut::UpdateDeviceList();
+    m_outputs = Devices::OutputList();
+    PlaceSound();
     SyncMetronome();
     return;
   }
@@ -1080,13 +1247,252 @@ void FreePlayState::Update() {
   SyncMetronome();
 }
 
+bool FreePlayState::Together() const { return Ensemble::Hosting() || Ensemble::Following(); }
+
+bool FreePlayState::FollowsHost() const { return Ensemble::Following() && Ensemble::HostJam().on; }
+
+// Each update: who plays what, the host's song and metronome
+void FreePlayState::UpdateTogether() {
+  // Opened Free Play already
+  Ensemble::TakeJam();
+
+  // The host went on to a song: so does this one
+  string shared;
+  if (Ensemble::TakeSong(shared)) {
+    CleanUp();
+    m_left = true;
+    if (SongLibState::OpenSong(m_state, shared))
+      ChangeState(new TrackSelectionState(m_state));
+    else
+      ChangeState(new SongLibState(m_state, false));
+    return;
+  }
+
+  if (Together())
+    Ensemble::SetPart({}, 0, SoundName(), true, true);
+
+  // The host tells where its bar starts, and how long it is
+  if (Ensemble::Hosting()) {
+    const bool own = (m_mode == Stopped || m_mode == Armed);
+    if (own || m_mode == CountIn || m_mode == Recording || (m_mode == Playing && m_speed == 100))
+      // Where it is by now, as it's told to the metronome
+      m_jam_at = Ensemble::Now() - (own ? max<microseconds_t>(0, m_metronome_time) : m_position) - Elapsed();
+    Ensemble::Jam jam;
+    jam.on = true;
+    jam.metronome = m_metronome.on;
+    jam.bpm = m_metronome.bpm;
+    jam.beats = m_metronome.beats;
+    jam.at = m_jam_at;
+    Ensemble::SetJam(jam);
+    m_hosting = true;
+  }
+  else
+    m_hosting = false;
+
+  // Those that joined keep it. Their own comes back when it's over.
+  const bool follows = FollowsHost();
+  if (!follows) {
+    if (m_followed && !IsRecording()) {
+      m_metronome.on = m_own_on;
+      m_metronome.bpm = m_own_bpm;
+      m_metronome.beats = m_own_beats;
+      m_metronome_time = -1;
+      m_followed = false;
+      UpdateShownNotes();
+    }
+    return;
+  }
+
+  const Ensemble::Jam jam = Ensemble::HostJam();
+  if (!IsRecording() && (!m_followed || jam.metronome != m_metronome.on || jam.bpm != m_metronome.bpm ||
+                         jam.beats != m_metronome.beats)) {
+    if (!m_followed) {
+      m_own_on = m_metronome.on;
+      m_own_bpm = m_metronome.bpm;
+      m_own_beats = m_metronome.beats;
+    }
+    m_metronome.on = jam.metronome;
+    m_metronome.bpm = jam.bpm;
+    m_metronome.beats = jam.beats;
+    m_followed = true;
+    UpdateShownNotes();
+  }
+  if (m_mode == Stopped || m_mode == Armed) {
+    const microseconds_t bar = max<microseconds_t>(1, m_metronome.BarLength());
+    microseconds_t time = Ensemble::Now() - jam.at;
+    if (time < 0)
+      time = time % bar + bar;
+    m_metronome_time = time;
+  }
+}
+
+// What the others play in Free Play: lit above the keys, heard from the
+// output, as it's chosen (Network)
+void FreePlayState::TakeOthers() {
+  const static microseconds_t Shown = 200000;
+  const bool sees = Ensemble::Sees(), hears = Ensemble::Hears();
+  Ensemble::Press press;
+  while (Ensemble::TakePress(press)) {
+    // Those of a song aren't for here
+    if (press.program < 0)
+      continue;
+    const OtherId key(press.player, press.note);
+    const auto sounding = m_other_sounding.find(key);
+    if (sounding != m_other_sounding.end()) {
+      Write(0x80 | sounding->second, press.note, 0);
+      m_other_sounding.erase(sounding);
+    }
+    if (hears && press.velocity > 0) {
+      const int channel = OtherChannel(press.player, press.program);
+      Write(0x90 | channel, press.note, VolumeSlider::Velocity(press.velocity, m_state.base_volume));
+      m_other_sounding[key] = channel;
+    }
+
+    const auto known = m_other_keys.find(key);
+    if (press.velocity == 0) {
+      if (known != m_other_keys.end()) {
+        known->second.held = false;
+        known->second.left = Shown;
+      }
+      continue;
+    }
+    if (!sees)
+      continue;
+    OtherKey other;
+    other.color = press.color;
+    m_other_keys[key] = other;
+  }
+
+  // Who left doesn't release them any more
+  const vector<Ensemble::Player> players = Ensemble::Others();
+  const auto there = [&](const string &who) {
+    return any_of(players.begin(), players.end(), [&](const Ensemble::Player &p) { return p.id == who && !p.away; });
+  };
+  for (auto i = m_other_sounding.begin(); i != m_other_sounding.end();) {
+    if (there(i->first.first)) {
+      ++i;
+      continue;
+    }
+    Write(0x80 | i->second, i->first.second, 0);
+    i = m_other_sounding.erase(i);
+  }
+  for (auto &other : m_other_keys)
+    if (other.second.held && !there(other.first.first)) {
+      other.second.held = false;
+      other.second.left = 0;
+    }
+  if (!sees)
+    m_other_keys.clear();
+}
+
+void FreePlayState::SilenceOthers() {
+  for (const auto &sounding : m_other_sounding)
+    Write(0x80 | sounding.second, sounding.first.second, 0);
+  m_other_sounding.clear();
+  m_other_keys.clear();
+  m_other_channels.clear();
+}
+
+// One for each player's instrument, as long as there are: then the one
+// used longest ago. Not those of the hands here, nor the drums'.
+int FreePlayState::OtherChannel(const string &player, int program) {
+  const static int Channels[] = { 2, 3, 4, 5, 6, 7, 8, 10, 11, 12, 13, 14, 15 };
+  const OtherId id(player, program);
+  for (auto i = m_other_channels.begin(); i != m_other_channels.end(); ++i)
+    if (i->first == id) {
+      const int channel = i->second;
+      m_other_channels.erase(i);
+      m_other_channels.push_back(make_pair(id, channel));
+      return channel;
+    }
+
+  int channel = -1;
+  for (const int c : Channels)
+    if (channel < 0 && none_of(m_other_channels.begin(), m_other_channels.end(),
+                               [&](const pair<OtherId, int> &used) { return used.second == c; }))
+      channel = c;
+  if (channel < 0) {
+    channel = m_other_channels.front().second;
+    m_other_channels.erase(m_other_channels.begin());
+  }
+  m_other_channels.push_back(make_pair(id, channel));
+  Write(0xC0 | channel, program, 0);
+  return channel;
+}
+
+void FreePlayState::DrawOthers(Renderer &renderer) const {
+  if (!Together() || m_other_keys.empty())
+    return;
+  const int height = 12, x = Layout::ScreenMarginX;
+  // Above the split's handle
+  const int bottom = m_keyboard->KeysTop(0) - 8 - (m_split_on ? SplitHandleHeight : 0);
+  map<int, int> stacked;   // Several on the same key, one above the other
+  for (const auto &other : m_other_keys) {
+    const int note = other.first.second;
+    const int left = m_keyboard->KeyLeft(x, note), right = m_keyboard->KeyLeft(x, note + 1);
+    // Beyond a smaller keyboard
+    if (right - left < 3)
+      continue;
+    const int y = bottom - height - stacked[note]++ * (height + 3);
+    const int w = max(9, right - left - 1), from = (left + right - w) / 2;
+    renderer.ForceTexture(0);
+    renderer.SetColor(Renderer::ToColor(0x18, 0x18, 0x18));
+    renderer.DrawQuad(from - 2, y - 2, w + 4, height + 4);
+    renderer.SetColor(Layout::PlayerColor(other.second.color));
+    renderer.DrawQuad(from, y, w, height);
+  }
+  renderer.SetColor(White);
+}
+
+// Who plays here, and as what, below the buttons at the top
+void FreePlayState::DrawPlayers(Renderer &renderer) const {
+  if (!Together())
+    return;
+  int x = Layout::ScreenMarginX;
+  const int y = 50, right = GetStateWidth() - Layout::ScreenMarginX;
+  x += Layout::DrawTag(renderer, x, y, "You: " + SoundName(), Layout::PlayerColor(Ensemble::OwnColor()), 260) + 4;
+  int elsewhere = 0;
+  for (const Ensemble::Player &player : Ensemble::Others()) {
+    if (player.away || !player.free_play) {
+      elsewhere += !player.away;
+      continue;
+    }
+    if (x + 80 > right)
+      break;
+    x += Layout::DrawTag(renderer, x, y, player.name + ": " + player.part, Layout::PlayerColor(player.color),
+                         min(260, right - x)) + 4;
+  }
+  if (elsewhere && x + 80 < right) {
+    TextWriter writer(x + 4, y + 1, renderer, false, 13);
+    writer << Text(elsewhere == 1 ? "1 other isn't in Free Play" : STRING(elsewhere << " others aren't in Free Play"), Gray);
+  }
+}
+
+microseconds_t FreePlayState::Elapsed() const {
+  if (m_first_update)
+    return 0;
+  return chrono::duration_cast<chrono::microseconds>(chrono::steady_clock::now() - m_last_update).count();
+}
+
 void FreePlayState::SyncMetronome() {
   // Not past the end of what it's playing
   const bool own = (m_mode == Stopped || m_mode == Armed);
   const microseconds_t end = m_mode == Paused ? m_position - 1 :
                              m_mode == Playing ? m_play_end : numeric_limits<microseconds_t>::max();
-  m_metronome.Sync(own ? max<microseconds_t>(0, m_metronome_time) : m_position,
-                   m_mode == Playing ? m_speed / 100.0 : 1.0, end, m_state.base_volume);
+  const double rate = m_mode == Playing ? m_speed / 100.0 : 1.0;
+
+  // Where it is now, rather than when the update began: it would click
+  // late by the time the update took. The host's time, if it's kept.
+  microseconds_t position = own ? max<microseconds_t>(0, m_metronome_time) : m_position;
+  if (own && FollowsHost()) {
+    const microseconds_t bar = max<microseconds_t>(1, m_metronome.BarLength());
+    position = Ensemble::Now() - Ensemble::HostJam().at;
+    if (position < 0)
+      position = position % bar + bar;
+  }
+  else if (m_mode != Paused)
+    position += static_cast<microseconds_t>(Elapsed() * rate);
+  m_metronome.Sync(position, rate, end, m_state.base_volume);
 }
 
 string FreePlayState::StatusText() const {
@@ -1098,6 +1504,10 @@ string FreePlayState::StatusText() const {
   case Playing: return "Playing";
   case Stopped: break;
   }
+  if (m_message.empty() && FollowsHost())
+    return "Together with " + Ensemble::HostName() + ", who keeps the time";
+  if (m_message.empty() && Ensemble::Hosting())
+    return "Together: the others keep your time";
   return m_message;
 }
 
@@ -1150,11 +1560,18 @@ void FreePlayState::Draw(Renderer &renderer) const {
   if (HasSheet())
     Layout::DrawTextButton(renderer, m_sheet, "Sheet music", SheetMusic::IsBusy(), CanMakeSheet());
 
+  m_network.Draw(renderer);
+  int sound_size = 14;
+  // What it is, and what it opens
+  const string sound = m_sound.w < 120 ? string("Sound") : "Sound: " + SoundName();
+  Layout::DrawTextButton(renderer, m_sound, Layout::Fit(sound, m_sound.w - 12, sound_size, 10), m_sound_open);
+
   // Up to the next button, even in a wide font
-  const string status = StatusText();
-  const int status_x = m_back.x + m_back.w + 6;
+  const string status = m_tooltip.empty() ? StatusText() : m_tooltip;
+  const ButtonState &before = m_sound.y == m_back.y ? m_sound : m_back;
+  const int status_x = before.x + before.w + 6;
   int status_size = Layout::ButtonFontSize;
-  while (status_size > 10 && status_x + TextWriter::Width(status, status_size) + 2*Layout::LabelPadding > (HasSheet() ? m_sheet : m_split_button).x - 6)
+  while (status_size > 10 && status_x + TextWriter::Width(status, status_size) + 2*Layout::LabelPadding > m_network.Left() - 6)
     --status_size;
   Layout::DrawLabel(renderer, status, status_x, 16 + (Layout::ButtonFontSize - status_size) / 2, status_size);
 
@@ -1201,12 +1618,14 @@ void FreePlayState::Draw(Renderer &renderer) const {
   Layout::DrawLabel(renderer, time, GetStateWidth() - Layout::ScreenMarginX - time_width, 17, Layout::TimeFontSize);
 
   // Metronome and speed
-  Layout::DrawTextButton(renderer, m_click, "Metronome", m_metronome.on, !IsRecording());
+  // Together, the host's
+  const bool own_time = !IsRecording() && !FollowsHost();
+  Layout::DrawTextButton(renderer, m_click, "Metronome", m_metronome.on, own_time);
   Layout::DrawArrowButton(renderer, m_slower, false);
-  Layout::DrawTextButton(renderer, m_bpm_box, STRING(m_metronome.bpm << " BPM"), false, !IsRecording());
+  Layout::DrawTextButton(renderer, m_bpm_box, STRING(m_metronome.bpm << " BPM"), false, own_time);
   Layout::DrawArrowButton(renderer, m_faster, true);
   Layout::DrawTextButton(renderer, m_beats, STRING(m_metronome.beats << " beats"),
-                         false, !IsRecording());
+                         false, own_time);
   Layout::DrawArrowButton(renderer, m_speed_down, false);
   Layout::DrawTextButton(renderer, m_speed_box, STRING(m_speed << "% Speed"));
   Layout::DrawArrowButton(renderer, m_speed_up, true);
@@ -1225,8 +1644,203 @@ void FreePlayState::Draw(Renderer &renderer) const {
   renderer.SetColor(White);
   m_volume.Draw(renderer, m_state.base_volume);
 
+  DrawOthers(renderer);
+  DrawPlayers(renderer);
+
   if (m_naming)
     DrawNaming(renderer);
+  if (m_sound_open)
+    DrawSound(renderer);
+  m_network.DrawPanel(renderer);
+}
+
+void FreePlayState::PlaceSound() {
+  const int w = min(GetStateWidth() - 2*Layout::ScreenMarginX, 780), h = 440;
+  const int x = (GetStateWidth() - w) / 2, y = max(2, (GetStateHeight() - h) / 2);
+  m_sound_panel = ButtonState(x, y, w, h);
+  const int left = x + 16, right = x + w - 16, labels = 74;
+
+  int row = y + 46;
+  m_output_choices = Layout::ChoiceRow(m_outputs.size() + 1, left + labels, right, row, 30, 230);
+  row += 30 + 10;
+  m_hand_choices = Layout::ChoiceRow(3, left + labels, right, row, 30, 230);
+  row += 30 + 12;
+
+  const vector<int> &choices = SongInstrument::Choices();
+  const int columns = 4, rows = static_cast<int>(choices.size() + columns - 1) / columns, gap = 6, height = 28;
+  const int width = (right - left - (columns - 1) * gap) / columns;
+  m_instrument_choices.clear();
+  for (size_t i = 0; i < choices.size(); ++i)
+    m_instrument_choices.push_back(ButtonState(left + static_cast<int>(i) / rows * (width + gap),
+                                               row + static_cast<int>(i) % rows * (height + 4), width, height));
+  row += rows * (height + 4) + 8;
+
+  // The keys, and the octave they're played in
+  m_octave_up = ButtonState(right - 28, row, 28, 32);
+  m_octave_box = ButtonState(m_octave_up.x - 64, row, 64, 32);
+  m_octave_down = ButtonState(m_octave_box.x - 28, row, 28, 32);
+  m_size_choices = Layout::ChoiceRow(KeyboardSize().Choices().size(), left + labels, m_octave_down.x - 76, row, 32, 70);
+  row += 32 + 14;
+  m_sound_done = ButtonState(x + w/2 - 60, row, 120, 34);
+}
+
+// The metronome clicks on it too, and it's told the instruments
+void FreePlayState::ChooseOutput(int index) {
+  Silence();
+  SilenceOthers();
+  m_metronome.Stop();
+  Devices::ChooseOutput(m_state, index);
+  m_metronome.Start(m_state.midi_out);
+  m_metronome_time = -1;
+  SendPrograms();
+  m_message = !m_state.midi_out ? "No sound output" :
+              Devices::IsSilent(m_state.midi_out->GetDeviceDescription().name) ? "Midi Through makes no sound" : "";
+}
+
+void FreePlayState::ChooseSize(int index) {
+  KeyboardSize size = m_state.keyboard.GetSize();
+  size.Choose(index);
+  if (size == m_state.keyboard.GetSize())
+    return;
+  // The piano's, as it's chosen with the devices
+  UserSetting::Set(KEYBOARD_SIZE_KEY, size.GetValue());
+  m_state.keyboard = Keyboard::GetKeyboardDefaults(size);
+  Resize();
+}
+
+void FreePlayState::UpdateSound() {
+  PlaceSound();
+  const MouseInfo &mouse = Mouse();
+  m_sound_panel.Update(mouse);
+  m_sound_done.Update(mouse);
+
+  // The whole click goes to closing it
+  if (mouse.newPress.left)
+    m_sound_pressed_outside = !m_sound_panel.hovering;
+  if (m_sound_done.hit || IsKeyPressed(KeyEscape) || IsKeyPressed(KeyEnter) ||
+      (m_sound_pressed_outside && mouse.released.left)) {
+    m_sound_open = false;
+    m_sound_pressed_outside = false;
+    return;
+  }
+
+  bool changed = false;
+  for (size_t i = 0; i < m_hand_choices.size(); ++i) {
+    m_hand_choices[i].Update(mouse);
+    if (!m_hand_choices[i].hit)
+      continue;
+    // Linked, the left hand gets the right one's
+    const int hand = HandOfChoice(i);
+    if (hand == 0 && !m_linked) {
+      m_linked = true;
+      m_programs[1] = m_programs[0];
+      changed = true;
+    }
+    if (hand > 0 && m_linked) {
+      m_linked = false;
+      changed = true;
+    }
+    m_sound_hand = hand;
+  }
+
+  for (size_t i = 0; i < m_output_choices.size(); ++i) {
+    m_output_choices[i].Update(mouse);
+    if (m_output_choices[i].hit && static_cast<int>(i) != Devices::OpenOutput(m_state))
+      ChooseOutput(static_cast<int>(i));
+  }
+
+  const vector<int> &choices = SongInstrument::Choices();
+  for (size_t i = 0; i < m_instrument_choices.size(); ++i) {
+    m_instrument_choices[i].Update(mouse);
+    if (!m_instrument_choices[i].hit)
+      continue;
+    if (m_sound_hand != 2)
+      m_programs[0] = choices[i];
+    if (m_sound_hand != 1)
+      m_programs[1] = choices[i];
+    changed = true;
+  }
+
+  for (size_t i = 0; i < m_size_choices.size(); ++i) {
+    m_size_choices[i].Update(mouse);
+    if (m_size_choices[i].hit)
+      ChooseSize(static_cast<int>(i));
+  }
+
+  m_octave_down.Update(mouse);
+  m_octave_up.Update(mouse);
+  if (m_octave_down.hit)
+    m_note_offset = max(-48, m_note_offset - 12);
+  if (m_octave_up.hit)
+    m_note_offset = min(48, m_note_offset + 12);
+
+  if (changed) {
+    SaveSound();
+    SendPrograms();
+  }
+}
+
+void FreePlayState::DrawSound(Renderer &renderer) const {
+  const ButtonState &panel = m_sound_panel;
+  renderer.ForceTexture(0);
+  renderer.SetColor(0, 0, 0, 0x80);
+  renderer.DrawQuad(0, 0, GetStateWidth(), GetStateHeight());
+
+  const auto shade = [](int v) { return Appearance::Map(Renderer::ToColor(v, v, v)); };
+  renderer.SetColor(shade(0xA0));
+  renderer.DrawQuad(panel.x, panel.y, panel.w, panel.h);
+  renderer.SetColor(shade(0x40));
+  renderer.DrawQuad(panel.x + 2, panel.y + 2, panel.w - 4, panel.h - 4);
+  renderer.SetColor(White);
+
+  Layout::DrawFitted(renderer, "Sound and keys", panel.x, panel.x + panel.w, panel.y + 22, Layout::TitleFontSize);
+  const auto label = [&](const string &text, int x, const ButtonState &row) {
+    TextWriter writer(x, row.y + row.h/2 - 9, renderer, false, 14);
+    writer << Text(text, Gray);
+  };
+
+  if (!m_output_choices.empty()) {
+    label("Output", panel.x + 16, m_output_choices[0]);
+    const int open = Devices::OpenOutput(m_state);
+    for (size_t i = 0; i < m_output_choices.size(); ++i)
+      Layout::DrawChoice(renderer, m_output_choices[i], i < m_outputs.size() ? m_outputs[i].name : "Off",
+                         static_cast<int>(i) == open || (i == m_outputs.size() && !m_state.midi_out));
+  }
+
+  // As on the keys: the left hand at the left
+  if (!m_hand_choices.empty()) {
+    label("Hands", panel.x + 16, m_hand_choices[0]);
+    const string hands[3] = { "Both hands", "Left: " + InstrumentNames[m_programs[1]], "Right: " + InstrumentNames[m_programs[0]] };
+    for (size_t i = 0; i < m_hand_choices.size(); ++i)
+      Layout::DrawChoice(renderer, m_hand_choices[i], hands[i], HandOfChoice(i) == m_sound_hand);
+  }
+
+  const vector<int> &choices = SongInstrument::Choices();
+  const int now = m_programs[m_sound_hand == 2 ? 1 : 0];
+  for (size_t i = 0; i < m_instrument_choices.size() && i < choices.size(); ++i)
+    Layout::DrawChoice(renderer, m_instrument_choices[i], InstrumentNames[choices[i]], choices[i] == now);
+
+  if (!m_size_choices.empty()) {
+    label("Keys", panel.x + 16, m_size_choices[0]);
+    const KeyboardSize size = m_state.keyboard.GetSize();
+    const vector<string> sizes = size.Choices();
+    for (size_t i = 0; i < m_size_choices.size() && i < sizes.size(); ++i)
+      Layout::DrawChoice(renderer, m_size_choices[i], sizes[i], static_cast<int>(i) == size.Index());
+  }
+  label("Octave", m_octave_down.x - 68, m_octave_box);
+  Layout::DrawArrowButton(renderer, m_octave_down, false);
+  Layout::DrawTextButton(renderer, m_octave_box, m_note_offset > 0 ? STRING("+" << m_note_offset / 12) : STRING(m_note_offset / 12));
+  Layout::DrawArrowButton(renderer, m_octave_up, true);
+  Layout::DrawTextButton(renderer, m_sound_done, "Done");
+
+  // What it doesn't do yet
+  const bool silent = !m_state.midi_out || Devices::IsSilent(m_state.midi_out->GetDeviceDescription().name);
+  const string hint = silent ? "Nothing is heard: choose an output that makes sound, such as FluidSynth or the built-in synth." :
+                      !m_split_on && !m_linked ? "Split is off: all keys sound as the right hand." :
+                      Together() ? "The others hear it as it sounds here, if they chose to hear you." : "";
+  int size = 13;
+  TextWriter writer(panel.x + panel.w/2, m_sound_done.y + m_sound_done.h + 8, renderer, true, size);
+  writer << Text(Layout::Fit(hint, panel.w - 32, size, 10), Gray);
 }
 
 void FreePlayState::DrawNaming(Renderer &renderer) const {

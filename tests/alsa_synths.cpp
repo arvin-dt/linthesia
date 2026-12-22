@@ -216,6 +216,31 @@ int main(int argc, char **argv) {
   sendNote(24, false);
   sendNote(static_cast<unsigned char>(lowest), false);
 
+  // Midi Through makes no sound: not chosen while the one used before is
+  // missing, and said on the song's screen if it's chosen
+  UserSetting::Set(OUTPUT_DEVICE_KEY, "FluidSynth that isn't there");
+  MidiCommOut *fallback = Devices::OpenLastOutput();
+  REQUIRE(fallback);
+  CHECK(!Devices::IsSilent(fallback->GetDeviceDescription().name));
+  delete fallback;
+  int through = -1;
+  for (const MidiCommDescription &d : MidiCommOut::GetDeviceList())
+    if (Devices::IsSilent(d.name))
+      through = static_cast<int>(d.id);
+  if (through >= 0) {
+    SharedState song = NewState();
+    song.midi = new Midi(Midi::ReadFromFile(Song(Clementi)));
+    song.song_path = Song(Clementi);
+    song.track_properties = TrackStore::Load(*song.midi, true);
+    song.midi_out = new MidiCommOut(static_cast<unsigned int>(through));
+    UserSetting::Set(OUTPUT_DEVICE_KEY, song.midi_out->GetDeviceDescription().name);
+    Start(new TrackSelectionState(song));
+    LeaveMouse();
+    Frame();
+    REQUIRE(Is<TrackSelectionState>());
+    CHECK(Is<TrackSelectionState>()->m_tooltip.find("Midi Through makes no sound") == 0);
+  }
+
   snd_seq_close(s_piano);
   Finish();
 }

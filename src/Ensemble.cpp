@@ -78,6 +78,8 @@ namespace Ensemble {
   static bool s_pause_asked = false, s_pause = false;  // Host
   static string s_pause_by;
   static map<string, int> s_colors;  // Host: by member, itself 0
+  static Jam s_jam;                  // Host: its own, guest: the host's
+  static bool s_jam_pending = false; // Guest
 
   static Net::Session &Session() { return Net::LocalSession(); }
 
@@ -101,6 +103,8 @@ namespace Ensemble {
     s_own.color = 0;
     s_anyone = s_open = s_cued = s_pause_asked = false;
     s_opened = 0;
+    s_jam = Jam();
+    s_jam_pending = false;
   }
 
   bool Hosting() { return Session().GetRole() == Net::Session::Hosting; }
@@ -197,6 +201,7 @@ namespace Ensemble {
       fields["color" + n] = to_string(players[i].color);
       fields["away" + n] = players[i].away ? "1" : "0";
       fields["playing" + n] = players[i].playing ? "1" : "0";
+      fields["free" + n] = players[i].free_play ? "1" : "0";
     }
     if (fields == s_players_told)
       return;
@@ -219,6 +224,7 @@ namespace Ensemble {
       player.track_count = static_cast<size_t>(Number(fields, ("of" + n).c_str()));
       player.away = Number(fields, ("away" + n).c_str()) != 0;
       player.playing = Number(fields, ("playing" + n).c_str()) != 0;
+      player.free_play = Number(fields, ("free" + n).c_str()) != 0;
       player.color = static_cast<int>(max<int64_t>(0, Number(fields, ("color" + n).c_str())) % ColorCount);
       if (player.id != MyId())
         s_players.push_back(player);
@@ -265,6 +271,8 @@ namespace Ensemble {
     return others;
   }
 
+  int OwnColor() { return s_own.color; }
+
   vector<Player> PlayersOf(size_t track, size_t track_count) {
     vector<Player> players;
     if (!Hosting() && !Following())
@@ -287,11 +295,14 @@ namespace Ensemble {
 
   void SetHears(bool on) { UserSetting::Set(HEAR_ENSEMBLE_KEY, on ? "on" : "off"); }
 
-  void Played(int note, int velocity, int channel, bool hit, int64_t position) {
+  void Played(int note, int velocity, int channel, bool hit, int64_t position, int program) {
     if (!Hosting() && !Following())
       return;
     s_presses += (s_presses.empty() ? "" : ";") + to_string(note) + " " + to_string(velocity) + " " +
                  to_string(channel) + " " + (hit ? "1" : "0") + " " + to_string(position);
+    // Earlier versions read up to the position
+    if (program >= 0)
+      s_presses += " " + to_string(program & 0x7F);
   }
 
   bool TakePress(Press &press) {
@@ -321,6 +332,9 @@ namespace Ensemble {
       long long position = 0;
       if (in >> position)
         press.position = position;
+      int program = -1;
+      if (in >> program && program >= 0 && program < 128)
+        press.program = program;
       press.player = from;
       press.color = color;
       press.hit = hit != 0;
@@ -480,6 +494,55 @@ namespace Ensemble {
   }
 
   static void ForgetScores();
+
+  static Fields JamFields() {
+    return { { "on", s_jam.on ? "1" : "0" }, { "metronome", s_jam.metronome ? "1" : "0" },
+             { "bpm", to_string(s_jam.bpm) }, { "beats", to_string(s_jam.beats) }, { "at", to_string(s_jam.at) } };
+  }
+
+  int64_t Now() { return Session().HostNow(); }
+
+  void SetJam(const Jam &jam) {
+    if (!Hosting())
+      return;
+    // The bar is found again each update: a little off isn't told
+    const bool same = jam.on == s_jam.on && jam.metronome == s_jam.metronome && jam.bpm == s_jam.bpm &&
+                      jam.beats == s_jam.beats && llabs(jam.at - s_jam.at) < 2000;
+    if (same)
+      return;
+    // The song that comes next is sent again, though it may be the same
+    if (jam.on && !s_jam.on) {
+      s_path = s_name = s_data = s_checksum = "";
+      s_sheet.clear();
+    }
+    s_jam = jam;
+    Session().TellAll("jam", JamFields());
+  }
+
+  static void ReadJam(const Fields &fields) {
+    Jam jam;
+    jam.on = Number(fields, "on") != 0;
+    jam.metronome = Number(fields, "metronome") != 0;
+    jam.bpm = static_cast<int>(max<int64_t>(30, min<int64_t>(300, Number(fields, "bpm"))));
+    jam.beats = static_cast<int>(max<int64_t>(1, min<int64_t>(16, Number(fields, "beats"))));
+    jam.at = Number(fields, "at");
+    if (jam.on && !s_jam.on) {
+      s_jam_pending = true;
+      // The host's next song comes again, also the one it had
+      s_checksum = "";
+    }
+    if (!jam.on)
+      s_jam_pending = false;
+    s_jam = jam;
+  }
+
+  Jam HostJam() { return Following() && Session().ClockKnown() ? s_jam : Jam(); }
+
+  bool TakeJam() {
+    const bool pending = s_jam_pending && Following();
+    s_jam_pending = false;
+    return pending;
+  }
 
   static void TellClock() {
     if (Hosting())
@@ -896,6 +959,8 @@ namespace Ensemble {
             Session().TellMember(message.from, "sheet", s_sheet);
           if (s_clock.playing)
             Session().TellMember(message.from, "clock", ClockFields());
+          if (s_jam.on)
+            Session().TellMember(message.from, "jam", JamFields());
         } else if (message.verb == "part") {
           Player part;
           part.track_count = static_cast<size_t>(Number(fields, "count"));
@@ -903,6 +968,7 @@ namespace Ensemble {
           part.part = Value(fields, "name");
           part.name = Value(fields, "player");
           part.playing = Number(fields, "playing") != 0;
+          part.free_play = Number(fields, "free") != 0;
           s_parts[message.from] = part;
         } else if (message.verb == "press") {
           ReadPresses(message.from, Value(fields, "keys"));
@@ -945,6 +1011,8 @@ namespace Ensemble {
         }
         else if (message.verb == "players")
           ReadPlayers(fields);
+        else if (message.verb == "jam")
+          ReadJam(fields);
         else if (message.verb == "clock") {
           s_clock.playing = Number(fields, "playing") != 0;
           s_clock.paused = Number(fields, "paused") != 0;
@@ -1012,15 +1080,17 @@ namespace Ensemble {
     return s_clock.base + max<int64_t>(0, Session().HostNow() - s_clock.at) * s_clock.speed / 100;
   }
 
-  void SetPart(const set<size_t> &tracks, size_t track_count, const string &name, bool playing) {
+  void SetPart(const set<size_t> &tracks, size_t track_count, const string &name, bool playing, bool free_play) {
     s_own.tracks = tracks;
     s_own.track_count = track_count;
     s_own.part = name;
     s_own.playing = playing;
+    s_own.free_play = free_play;
     if (!Following() || !Session().Connected())
       return;
     const Fields fields = { { "tracks", List(tracks) }, { "count", to_string(track_count) },
-                            { "name", name }, { "player", OwnName() }, { "playing", playing ? "1" : "0" } };
+                            { "name", name }, { "player", OwnName() }, { "playing", playing ? "1" : "0" },
+                            { "free", free_play ? "1" : "0" } };
     const string told = Net::Line("part", fields);
     if (told == s_part_told)
       return;

@@ -27,6 +27,14 @@ namespace Devices {
 
   // Everything the strip chooses, as it was the last time
   void UseLastDevices(SharedState &state);
+
+  // The outputs that can be chosen, and which of them is open, or -1
+  MidiCommDescriptionList OutputList();
+  int OpenOutput(const SharedState &state);
+  // Another one, or Off past the end of the list, kept for the next time
+  void ChooseOutput(SharedState &state, int index);
+  // Passes the notes on, without sound of its own (Midi Through)
+  bool IsSilent(const std::string &output);
 };
 
 // Rows of buttons above the tracks of a song: what it's heard on, what's

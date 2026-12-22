@@ -107,8 +107,10 @@ namespace Ensemble {
   int CountedBeat();
 
   // The tracks played by hand here, of so many, for all to see. While
-  // playing, the host leaves them to this one.
-  void SetPart(const std::set<size_t> &tracks, size_t track_count, const std::string &name, bool playing);
+  // playing, the host leaves them to this one. In Free Play there are none,
+  // and the name is the instruments.
+  void SetPart(const std::set<size_t> &tracks, size_t track_count, const std::string &name, bool playing,
+               bool free_play = false);
   void ClearPart();
 
   // "right hand", "both hands", "2 tracks", or "listens"
@@ -120,9 +122,12 @@ namespace Ensemble {
     std::set<size_t> tracks;
     size_t track_count = 0;
     bool playing = false, away = false;
+    bool free_play = false;   // In Free Play: the part is what it sounds as
     int color = 0;    // Of ColorCount, the same on every device
   };
   std::vector<Player> Others();
+  // This one's color, of ColorCount
+  int OwnColor();
 
   // Who plays a track by hand, as far as the devices have the same tracks.
   // This one is first, as "You".
@@ -163,8 +168,9 @@ namespace Ensemble {
   void SetHearsWrong(bool on);
 
   // A key pressed or released here (velocity 0), for the others. Those
-  // that hit a note of the song have its channel.
-  void Played(int note, int velocity, int channel, bool hit, int64_t position);
+  // that hit a note of the song have its channel. In Free Play there's no
+  // position, and the instrument (General MIDI's program) goes with it.
+  void Played(int note, int velocity, int channel, bool hit, int64_t position, int program = -1);
 
   // One that somebody else did. In the order they came.
   struct Press {
@@ -173,6 +179,7 @@ namespace Ensemble {
     int note = 0, velocity = 0, channel = 0;
     bool hit = false;
     int64_t position = 0;   // In the song, when it was played. 0: not known.
+    int program = -1;       // Played in Free Play, with that instrument. -1 in a song.
   };
   bool TakePress(Press &press);
 
@@ -210,6 +217,25 @@ namespace Ensemble {
   void DropGift();
   // Into My Music: where it is now, or empty if it couldn't be kept
   std::string KeepGift();
+
+  // Free Play together: what each one plays is seen and heard by the
+  // others at once, as they choose (Sees, Hears). The host leads there too:
+  // when it opens Free Play, the others go there, and its metronome is theirs.
+  struct Jam {
+    bool on = false;          // The host is in Free Play
+    bool metronome = false;
+    int bpm = 100, beats = 4;
+    int64_t at = 0;           // The session's time (Now) when a bar starts
+  };
+  // Host: each update in Free Play, and off when it leaves
+  void SetJam(const Jam &jam);
+  // Guest: the host's, off if it isn't in Free Play
+  Jam HostJam();
+  // Guest: the host opened Free Play. True once each time.
+  bool TakeJam();
+
+  // The session's time, in microseconds: the host's clock
+  int64_t Now();
 
   // Whether a track that's played automatically is heard from this device
   bool IsHeardHere(size_t track, size_t track_count);

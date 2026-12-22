@@ -117,19 +117,21 @@ static ButtonState ActionButton(int x, int width, int y) {
 }
 
 void NetworkPanel::Resize(int width, int) {
-  m_width = width;
-
   // Left of Exit, and as small
   const ButtonState exit = FullscreenButton::ExitInHeader(width);
-  m_button = ButtonState(exit.x - FullscreenButton::Width - 6, exit.y,
-                         FullscreenButton::Width, FullscreenButton::Height);
+  Place(exit.x - FullscreenButton::Width - 6, exit.y, width);
+}
+
+void NetworkPanel::Place(int x, int y, int width) {
+  m_width = width;
+  m_button = ButtonState(x, y, FullscreenButton::Width, FullscreenButton::Height);
 
   m_panel = ButtonState(width - Layout::ScreenMarginX - PanelWidth, m_button.y + m_button.h + 6,
                         PanelWidth, PanelHeight());
   const int right = m_panel.x + m_panel.w - PanelPadding;
-  const int y = m_panel.y + PanelPadding;
-  m_on = ButtonState(right - SwitchWidth, y, SwitchWidth, 28);
-  m_off = ButtonState(m_on.x - 6 - SwitchWidth, y, SwitchWidth, 28);
+  const int top = m_panel.y + PanelPadding;
+  m_on = ButtonState(right - SwitchWidth, top, SwitchWidth, 28);
+  m_off = ButtonState(m_on.x - 6 - SwitchWidth, top, SwitchWidth, 28);
 }
 
 void NetworkPanel::Update(const MouseInfo &mouse) {

@@ -738,11 +738,19 @@ void SongLibState::Update() {
     if (UpdatePanels())
         return;
 
-    // The host of the session opened a song: here too
+    // The host of the session opened a song, or Free Play: here too
     string shared;
     if (Ensemble::TakeSong(shared)) {
         StopSample();
         OpenSongScreen(shared);
+        return;
+    }
+    if (Ensemble::TakeJam()) {
+        StopSample();
+        m_profile.Close();
+        m_appearance.Close();
+        m_network.Close();
+        ChangeState(new FreePlayState(m_state));
         return;
     }
 

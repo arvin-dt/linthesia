@@ -56,8 +56,10 @@ public:
   bool SwapHand(microseconds_t start, microseconds_t end, int note);
 
   // As a file with one track, or one for each hand if both play.
-  // Never replaces a file.
-  bool Save(const std::string &path, int bpm, int beats, bool hands = false) const;
+  // Never replaces a file. Each hand with its instrument (General MIDI's
+  // program): the left one on a channel of its own if they differ.
+  bool Save(const std::string &path, int bpm, int beats, bool hands = false,
+            int right_program = 0, int left_program = 0) const;
 
 private:
   std::vector<TapeNote> m_notes;  // by start

@@ -11,6 +11,7 @@
 #include "Ensemble.h"
 #include "Session.h"
 #include "SongLibState.h"
+#include "FreePlayState.h"
 
 #include "LearnState.h"
 #include "MyMusic.h"
@@ -422,6 +423,15 @@ void TrackSelectionState::Update() {
       return;
     }
   }
+  if (Ensemble::TakeJam()) {
+    StopTrackPreview();
+    if (m_state.midi_out)
+      m_state.midi_out->Reset();
+    m_devices.KeepKeyboard(m_state);
+    KeepTracks();
+    ChangeState(new FreePlayState(m_state));
+    return;
+  }
   Ensemble::SetOpen(m_state.song_path);
   const set<size_t> own = OwnPart();
   Ensemble::SetPart(own, m_state.midi->Tracks().size(), Ensemble::PartName(*m_state.midi, own), false);
@@ -682,7 +692,10 @@ void TrackSelectionState::Update() {
   }
 
   // Stays up until the user changes the mode (or points at something else)
-  // Said before it's noticed while playing
+  // Said before it's noticed while playing. A silent output first: the
+  // game falls back to it while FluidSynth isn't there yet.
+  if (m_tooltip.empty() && m_state.midi_out && Devices::IsSilent(m_state.midi_out->GetDeviceDescription().name))
+    m_tooltip = "Midi Through makes no sound: choose FluidSynth or another Output above to hear the song.";
   if (m_tooltip.empty() && !TrackStore::HasPiano(m_state.midi_in)) {
     vector<Track::Properties> tracks = BuildTrackProperties();
     if (TrackStore::MakeAutomatic(tracks))
@@ -1103,7 +1116,7 @@ string TrackSelectionState::TogetherParts() const {
   string all = "You: " + Ensemble::PartName(*m_state.midi, OwnPart());
   for (const Ensemble::Player &player : Ensemble::Others())
     all += "  \u00B7  " + player.name + ": " +
-           (player.away ? "away" : player.part.empty() ? "not ready" : player.part);
+           (player.away ? "away" : player.free_play ? "in Free Play" : player.part.empty() ? "not ready" : player.part);
   return all;
 }
 

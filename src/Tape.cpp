@@ -105,7 +105,7 @@ static void Name(string &out, const string &name) {
   out += name;
 }
 
-static void WriteNotes(string &out, const vector<TapeNote> &notes, unsigned long tempo) {
+static void WriteNotes(string &out, const vector<TapeNote> &notes, unsigned long tempo, int channel = 0, int program = 0) {
   struct Event { unsigned long pulse; bool on; TapeNote note; };
   vector<Event> events;
   for (const TapeNote &n : notes) {
@@ -120,20 +120,22 @@ static void WriteNotes(string &out, const vector<TapeNote> &notes, unsigned long
     return a.pulse != b.pulse ? a.pulse < b.pulse : a.on < b.on;
   });
 
-  // A piano
-  out += string("\x00\xC0\x00", 3);
+  // Its instrument, the piano unless another was chosen
+  out += string(1, '\0');
+  Number(out, 0xC0 | channel, 1);
+  Number(out, program & 0x7F, 1);
 
   unsigned long last = 0;
   for (const Event &e : events) {
     Delta(out, e.pulse - last);
     last = e.pulse;
-    Number(out, e.on ? 0x90 : 0x80, 1);
+    Number(out, (e.on ? 0x90 : 0x80) | channel, 1);
     Number(out, e.note.note, 1);
     Number(out, e.on ? e.note.velocity : 0, 1);
   }
 }
 
-bool Tape::Save(const string &path, int bpm, int beats, bool hands) const {
+bool Tape::Save(const string &path, int bpm, int beats, bool hands, int right_program, int left_program) const {
   const unsigned long tempo = 60000000 / bpm;
 
   vector<TapeNote> left, right;
@@ -150,12 +152,12 @@ bool Tape::Save(const string &path, int bpm, int beats, bool hands) const {
   if (hands && !left.empty() && !right.empty()) {
     tracks.resize(3);
     Name(tracks[1], "Right Hand");
-    WriteNotes(tracks[1], right, tempo);
+    WriteNotes(tracks[1], right, tempo, 0, right_program);
     Name(tracks[2], "Left Hand");
-    WriteNotes(tracks[2], left, tempo);
+    WriteNotes(tracks[2], left, tempo, left_program == right_program ? 0 : 1, left_program);
   }
   else
-    WriteNotes(tracks[0], m_notes, tempo);
+    WriteNotes(tracks[0], m_notes, tempo, 0, hands && right.empty() ? left_program : right_program);
 
   string file = "MThd";
   Number(file, 6, 4);

@@ -22,7 +22,7 @@ test_args = [
   '-USHEETDIR', '-DSHEETDIR=""',
 ]
 
-game = static_library('game-for-tests', game_sources, config,
+game = static_library('game-for-tests', game_sources, config, commit,
                       cpp_args: test_args,
                       dependencies: dependencies,
                       include_directories: '../src',

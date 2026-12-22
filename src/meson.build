@@ -6,6 +6,14 @@ conf_data.set_quoted('DESKTOP_URL', get_option('desktop_url'))
 config = configure_file(output : 'config.h',
                         configuration : conf_data)
 
+# The commit it's built from, shown in Help: made again at each build, so it
+# stays right without setting up again. "-dirty" with changes not committed.
+commit = vcs_tag(command : ['git', '-C', meson.project_source_root(), 'describe', '--always', '--dirty',
+                            '--abbrev=7', '--exclude=*'],
+                 input : 'Commit.h.in',
+                 output : 'Commit.h',
+                 fallback : 'unknown')
+
 # MIDI: ALSA's sequencer on Linux, CoreMIDI (and its synth) on macOS
 if host_machine.system() == 'darwin'
   platform_dependencies = [
@@ -126,6 +134,7 @@ if host_machine.system() == 'android'
   # Loaded by SDL's Java activity, which calls main() in it
   shared_library('main',
                  config,
+                 commit,
                  game_sources,
                  'main.cpp',
                  dependencies : dependencies,
@@ -135,6 +144,7 @@ if host_machine.system() == 'android'
 else
   executable('linthesia',
              config,
+             commit,
              game_sources,
              'main.cpp',
              dependencies : dependencies,

@@ -376,6 +376,7 @@ void HelpState::Draw(Renderer &renderer) const {
   Layout::DrawTitle(renderer, "Help");
   Layout::DrawHorizontalRule(renderer, GetStateWidth(), Layout::ScreenMarginY);
   Layout::DrawHorizontalRule(renderer, GetStateWidth(), GetStateHeight() - Layout::ScreenMarginY);
+  Layout::DrawVersion(renderer, GetStateWidth(), GetStateHeight());
 
   for (size_t i = 0; i < m_tabs.size(); ++i)
     Layout::DrawTextButton(renderer, m_tabs[i], Topics()[i].name, static_cast<int>(i) == m_topic);

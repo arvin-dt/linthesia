@@ -1723,6 +1723,7 @@ void SongLibState::Draw(Renderer &renderer) const {
     Layout::DrawHorizontalRule(renderer,
                              GetStateWidth(),
                              GetStateHeight() - Layout::ScreenMarginY);
+    Layout::DrawVersion(renderer, GetStateWidth(), GetStateHeight());
 
     Layout::DrawHorizontalRule(renderer,
                              GetStateWidth(),

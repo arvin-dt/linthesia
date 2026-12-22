@@ -11,6 +11,7 @@
 
 #include <string>
 #include "config.h"
+#include "Commit.h"
 
 // See CHANGELOG for a list of what has changed between versions
 static const std::string LinthesiaVersionString = PACKAGE_VERSION;

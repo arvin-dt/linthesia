@@ -127,6 +127,10 @@ namespace Layout {
   void DrawArrowButton(Renderer &renderer, const ButtonState &button, bool right);
 
   void DrawHorizontalRule(Renderer &renderer, int state_width, int y);
+
+  // The version and the commit it was built from, small, at the bottom right
+  // below the buttons
+  void DrawVersion(Renderer &renderer, int state_width, int state_height);
   void DrawButton(Renderer &renderer,
                   const ButtonState &button,
                   const Tga *tga);

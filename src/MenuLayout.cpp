@@ -10,6 +10,7 @@
 #include "TextWriter.h"
 #include "Renderer.h"
 #include "Appearance.h"
+#include "Version.h"
 
 #include <cmath>
 
@@ -58,6 +59,17 @@ namespace Layout {
   void DrawChoice(Renderer &renderer, const ButtonState &b, const string &text, bool chosen) {
     int size = 14;
     DrawTextButton(renderer, b, Fit(text, b.w - 8, size, 9), chosen);
+  }
+
+  void DrawVersion(Renderer &renderer, int state_width, int state_height) {
+    // Capitals, but the commit as git writes it
+    string version = "LINTHESIA " + LinthesiaVersionString;
+    for (char &c : version)
+      c = static_cast<char>(toupper(static_cast<unsigned char>(c)));
+    const string text = version + "  " + LINTHESIA_COMMIT;
+    const int size = 10;
+    TextWriter line(state_width - ScreenMarginX - TextWriter::Width(text, size), state_height - 18, renderer, false, size);
+    line << Text(text, Gray);
   }
 
   ButtonState BottomRight(int index, int state_width, int state_height) {

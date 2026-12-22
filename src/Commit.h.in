@@ -1,0 +1,2 @@
+// Made by meson from Commit.h.in (src/meson.build): the git commit it's built from
+#define LINTHESIA_COMMIT "@VCS_TAG@"

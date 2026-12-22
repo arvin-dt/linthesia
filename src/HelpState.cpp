@@ -333,6 +333,8 @@ void HelpState::Resize() {
     m_tabs[i] = ButtonState(Layout::ScreenMarginX + i * (width + Gap), Layout::ScreenMarginY + 10, width, 34);
 
   m_back = Layout::BottomLeft(0, GetStateHeight());
+  m_more = Layout::BottomRight(0, GetStateWidth(), GetStateHeight());
+  m_earlier = Layout::BottomRight(1, GetStateWidth(), GetStateHeight());
   m_home_button.PlaceAtBottom(GetStateHeight());
 }
 
@@ -355,7 +357,7 @@ void HelpState::Update() {
     return;
   }
 
-  const int last = static_cast<int>(m_tabs.size()) - 1;
+  const int last = static_cast<int>(m_tabs.size()) - 1, topic = m_topic;
   if (IsKeyPressed(KeyLeft)) m_topic = max(0, m_topic - 1);
   if (IsKeyPressed(KeyRight)) m_topic = min(last, m_topic + 1);
 
@@ -364,6 +366,64 @@ void HelpState::Update() {
     if (m_tabs[i].hit)
       m_topic = i;
   }
+  if (m_topic != topic)
+    m_first = 0;
+
+  // A long topic scrolls, an entry at a time
+  const Arranged arranged = Arrange();
+  m_earlier.Update(mouse);
+  m_more.Update(mouse);
+  int steps = -mouse.wheel;
+  if (IsKeyPressed(KeyUp) || (m_first > 0 && m_earlier.hit)) --steps;
+  if (IsKeyPressed(KeyDown) || (m_first < arranged.last_first && m_more.hit)) ++steps;
+  m_first = static_cast<size_t>(max(0, min(static_cast<int>(arranged.last_first), static_cast<int>(m_first) + steps)));
+}
+
+int HelpState::TextTop() const {
+  return Layout::ScreenMarginY + 64;
+}
+
+HelpState::Arranged HelpState::Arrange() const {
+  // Smaller than that is hard to read: it scrolls instead
+  const int SmallestSize = 11;
+  const vector<HelpEntry> &entries = Topics()[m_topic].entries;
+  const int available = GetStateHeight() - Layout::ScreenMarginY - 8 - TextTop();
+  const int left = Layout::ScreenMarginX + 12;
+
+  Arranged a;
+  vector<int> heights;
+  for (a.size = 18;; --a.size) {
+    a.line = a.size * 3 / 2;
+    a.gap = a.size;
+    a.text_x = left + a.size * 9;
+
+    int height = 0;
+    a.texts.clear();
+    heights.clear();
+    for (size_t i = 0; i < entries.size(); ++i) {
+      const string text = *entries[i].text ? entries[i].text :
+                          string(entries[i].name) == "homr" ? PhotoScan::Status() :
+                          string(entries[i].name) == "linthesia-audio" ? AudioScan::Status() : SheetMusic::Status();
+      a.texts.push_back(Wrap(text, a.size, GetStateWidth() - left - a.text_x));
+      heights.push_back(static_cast<int>(a.texts.back().size()) * a.line + a.gap);
+      height += heights.back();
+    }
+    if (height - a.gap <= available || a.size <= SmallestSize)
+      break;
+  }
+
+  // How many fit from the first one shown, and from the end back
+  const size_t first = min(m_first, entries.size());
+  int used = 0;
+  for (size_t i = first; i < entries.size() && used + heights[i] - a.gap <= available; ++i, ++a.shown)
+    used += heights[i];
+  a.shown = max<size_t>(a.shown, min<size_t>(1, entries.size() - first));
+  used = 0;
+  a.last_first = entries.size();
+  while (a.last_first > 0 && used + heights[a.last_first - 1] - a.gap <= available)
+    used += heights[--a.last_first];
+  a.last_first = min(a.last_first, entries.empty() ? 0 : entries.size() - 1);
+  return a;
 }
 
 void HelpState::Draw(Renderer &renderer) const {
@@ -383,48 +443,25 @@ void HelpState::Draw(Renderer &renderer) const {
   Layout::DrawIconButton(renderer, m_back, Layout::IconBack, "Back");
 
   const vector<HelpEntry> &entries = Topics()[m_topic].entries;
-  const int top = Layout::ScreenMarginY + 64;
-  const int available = GetStateHeight() - Layout::ScreenMarginY - 8 - top;
+  const Arranged a = Arrange();
   const int left = Layout::ScreenMarginX + 12;
 
-  // As large as fits
-  vector<vector<string> > texts;
-  int size = 18, line = 0, gap = 0, text_x = 0;
-  for (;; --size) {
-    line = size * 3 / 2;
-    gap = size;
-    text_x = left + size * 9;
-
-    int height = 0;
-    texts.clear();
-    for (size_t i = 0; i < entries.size(); ++i) {
-      const string text = *entries[i].text ? entries[i].text :
-                          string(entries[i].name) == "homr" ? PhotoScan::Status() :
-                          string(entries[i].name) == "linthesia-audio" ? AudioScan::Status() : SheetMusic::Status();
-      texts.push_back(Wrap(text, size, GetStateWidth() - left - text_x));
-      height += static_cast<int>(texts.back().size()) * line + gap;
-    }
-
-    if (height - gap <= available)
-      break;
-    // At the smallest, the entries come closer instead
-    if (size <= 9) {
-      const int rows = static_cast<int>(entries.size());
-      gap = rows > 1 ? max(2, min(gap, gap - (height - gap - available) / (rows - 1))) : gap;
-      break;
-    }
-  }
-
-  int y = top;
-  for (size_t i = 0; i < entries.size(); ++i) {
-    TextWriter name(left, y, renderer, false, size);
+  int y = TextTop();
+  for (size_t i = m_first; i < m_first + a.shown && i < entries.size(); ++i) {
+    TextWriter name(left, y, renderer, false, a.size);
     name << Text(entries[i].name, Gray);
 
-    for (size_t j = 0; j < texts[i].size(); ++j) {
-      TextWriter text(text_x, y, renderer, false, size);
-      text << texts[i][j];
-      y += line;
+    for (size_t j = 0; j < a.texts[i].size(); ++j) {
+      TextWriter text(a.text_x, y, renderer, false, a.size);
+      text << a.texts[i][j];
+      y += a.line;
     }
-    y += gap;
+    y += a.gap;
+  }
+
+  // Scrolled with the wheel, Up and Down, or these
+  if (a.last_first > 0) {
+    Layout::DrawTextButton(renderer, m_earlier, "Earlier", false, m_first > 0);
+    Layout::DrawTextButton(renderer, m_more, "More", false, m_first < a.last_first);
   }
 }

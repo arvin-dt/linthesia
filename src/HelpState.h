@@ -29,12 +29,24 @@ protected:
   virtual void Draw(Renderer &renderer) const;
 
 private:
+  // A topic, as large as all of it fits, or else at the smallest size that
+  // reads well, from its first entry shown on
+  struct Arranged {
+    int size = 18, line = 0, gap = 0, text_x = 0;
+    std::vector<std::vector<std::string> > texts;
+    size_t shown = 0;       // how many from m_first fit
+    size_t last_first = 0;  // the furthest it scrolls
+  };
+  Arranged Arrange() const;
+  int TextTop() const;
+
   SharedState m_state;
   FullscreenButton m_fullscreen;
   HomeButton m_home_button;
   std::vector<ButtonState> m_tabs;
-  ButtonState m_back;
+  ButtonState m_back, m_earlier, m_more;
   int m_topic = 0;
+  size_t m_first = 0;
 };
 
 #endif // __HELP_STATE_H

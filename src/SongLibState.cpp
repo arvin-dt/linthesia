@@ -759,6 +759,10 @@ void SongLibState::Update() {
     const bool sheets = SheetMusic::Available();
     for (SongTile &tile : m_song_tiles)
         tile.SetSheet(sheets);
+    // A song can go to another device
+    const bool share = SharePanel::CanShare();
+    for (SongTile &tile : m_song_tiles)
+        tile.SetShare(share && tile.GetAction() == SongTile::OpensFile && !tile.GetPath().empty());
 
     MouseInfo mouse = Mouse();
 
@@ -1073,6 +1077,12 @@ void SongLibState::Update() {
                 return;
             }
 
+            if (m_song_tiles[i].ButtonShare().hit) {
+                StopSample();
+                m_share.Open(m_song_tiles[i].GetPath(), MyMusic::NameOf(m_song_tiles[i].GetPath()));
+                return;
+            }
+
             if (m_song_tiles[i].ButtonSheet().hit) {
                 MakeSheetMusic(m_song_tiles[i].GetPath());
                 return;
@@ -1319,6 +1329,16 @@ void SongLibState::ChooseFiles() {
 // Whether one of them covers the library
 bool SongLibState::UpdatePanels() {
     MouseInfo mouse = Mouse();
+
+    // Sending a song, or one that came: over everything else
+    m_share.Update(mouse, GetStateWidth(), GetStateHeight());
+    string opened;
+    if (m_share.TakeOpened(opened)) {
+        OpenSongScreen(opened);
+        return true;
+    }
+    if (m_share.IsOpen())
+        return true;
     if (m_skip_next_mouse_up && AnyPanelOpen()) {
         mouse.released.left = false;
         m_skip_next_mouse_up = false;
@@ -1736,6 +1756,7 @@ void SongLibState::Draw(Renderer &renderer) const {
 
     m_appearance.DrawPanel(renderer);
     m_network.DrawPanel(renderer);
+    m_share.Draw(renderer, GetStateWidth(), GetStateHeight());
 
     //TextWriter dbg(Layout::ScreenMarginX, GetStateHeight() - Layout::ScreenMarginY * 2, renderer, false, 14);
     //dbg << m_current_page;

@@ -13,6 +13,8 @@
 #include <string>
 #include <vector>
 
+#include "Network.h"
+
 class Midi;
 
 // A song played together by the devices of a session (Net::Session). The
@@ -192,6 +194,22 @@ namespace Ensemble {
   // has nothing chosen yet gets the same. Forgotten with the session.
   void SetRoles(const std::map<std::string, int> &roles);
   std::map<std::string, int> Roles();
+
+  // A song sent to one on the network, with its sheet music if it has some:
+  // in a session or not
+  void SendSong(const Net::Peer &peer, const std::string &path);
+  // "Sending it to X...", "Sent to X.", "X couldn't be reached." Empty: none.
+  std::string Sending();
+
+  // One that came, to be kept or not. In the order they came.
+  struct Gift {
+    std::string from, device, name, path;   // who, and on which
+    bool sheet = false;
+  };
+  bool PeekGift(Gift &gift);
+  void DropGift();
+  // Into My Music: where it is now, or empty if it couldn't be kept
+  std::string KeepGift();
 
   // Whether a track that's played automatically is heard from this device
   bool IsHeardHere(size_t track, size_t track_count);

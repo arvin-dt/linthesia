@@ -28,7 +28,8 @@ const static int TableY = TabsY + 34 + 12;
 
 // At the right of the rows of songs: Sample, Open and Play
 const static int SampleWidth = 70, OpenWidth = 60, PlayWidth = 60, ButtonGap = 6;
-const static int ButtonsWidth = SampleWidth + OpenWidth + PlayWidth + 2 * ButtonGap;
+const static int ShareWidth = 32;
+const static int ButtonsWidth = ShareWidth + SampleWidth + OpenWidth + PlayWidth + 3 * ButtonGap;
 
 static SDL_Color Shade(int v) {
   return Appearance::Map(Renderer::ToColor(v, v, v));
@@ -221,6 +222,7 @@ void ProgressState::Resize() {
   m_sample_buttons.clear();
   m_open_buttons.clear();
   m_play_buttons.clear();
+  m_share_buttons.clear();
   for (int i = 0; i < RowsPerPage(); ++i) {
     const ButtonState row(left, TableY + (2 + i) * RowHeight, GetStateWidth() - 2 * left, RowHeight - 2);
     m_row_buttons.push_back(row);
@@ -228,6 +230,7 @@ void ProgressState::Resize() {
     m_play_buttons.push_back(ButtonState(play_x, row.y + 2, PlayWidth, row.h - 4));
     m_open_buttons.push_back(ButtonState(open_x, row.y + 2, OpenWidth, row.h - 4));
     m_sample_buttons.push_back(ButtonState(open_x - ButtonGap - SampleWidth, row.y + 2, SampleWidth, row.h - 4));
+    m_share_buttons.push_back(ButtonState(m_sample_buttons.back().x - ButtonGap - ShareWidth, row.y + 2, ShareWidth, row.h - 4));
   }
 
   TurnPage(0);
@@ -247,6 +250,16 @@ void ProgressState::Finish() {
 void ProgressState::Update() {
   const MouseInfo mouse = Mouse();
   m_sample.Update(m_state, static_cast<microseconds_t>(GetDeltaMicroseconds()));
+
+  // Sending a song, or one that came: over everything else
+  m_share.Update(mouse, GetStateWidth(), GetStateHeight());
+  string opened;
+  if (m_share.TakeOpened(opened) && SongLibState::OpenSong(m_state, opened)) {
+    ChangeState(new TrackSelectionState(m_state));
+    return;
+  }
+  if (m_share.IsOpen())
+    return;
 
   m_fullscreen.PlaceInHeader(GetStateWidth());
   m_fullscreen.Update(mouse);
@@ -329,6 +342,12 @@ void ProgressState::Update() {
     }
     if (m_open_buttons[i].hit && SongLibState::OpenSong(m_state, path)) {
       ChangeState(new TrackSelectionState(m_state));
+      return;
+    }
+    m_share_buttons[i].Update(mouse);
+    if (m_share_buttons[i].hit && SharePanel::CanShare()) {
+      m_sample.Stop(m_state);
+      m_share.Open(path, MyMusic::NameOf(path));
       return;
     }
     if (m_play_buttons[i].hit && SongLibState::StartSong(m_state, path)) {
@@ -472,6 +491,8 @@ void ProgressState::DrawTable(Renderer &renderer) const {
       Layout::DrawTextButton(renderer, m_sample_buttons[i], playing ? "Stop" : "Sample", playing);
       Layout::DrawTextButton(renderer, m_open_buttons[i], "Open");
       Layout::DrawIconButton(renderer, m_play_buttons[i], Layout::IconPlay, "Play");
+      if (SharePanel::CanShare())
+        Layout::DrawIconButton(renderer, m_share_buttons[i], Layout::IconShare, "");
     }
 
     // Chosen with the keys
@@ -520,4 +541,5 @@ void ProgressState::Draw(Renderer &renderer) const {
       page << Text(STRING("Page " << m_page + 1 << " of " << PageCount()), Gray);
     }
   }
+  m_share.Draw(renderer, GetStateWidth(), GetStateHeight());
 }

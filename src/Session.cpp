@@ -225,7 +225,10 @@ namespace Net {
   Session::Role Session::GetRole() const {
     if (joined)
       return Joined;
-    return members.empty() && away.empty() ? Alone : Hosting;
+    for (const Link &link : members)
+      if (!link.visit && !link.id.empty())
+        return Hosting;
+    return away.empty() ? Alone : Hosting;
   }
 
   bool Session::Connected() const {
@@ -235,7 +238,7 @@ namespace Net {
   vector<Session::Member> Session::Members() const {
     vector<Member> list;
     for (const Link &link : members)
-      if (!link.id.empty())
+      if (!link.id.empty() && !link.visit)
         list.push_back({ link.id, link.name, link.address, false });
     for (const auto &gone : away)
       list.push_back(gone.second);
@@ -311,10 +314,82 @@ namespace Net {
     return open;
   }
 
-  void Session::Hello(Link &link) {
+  void Session::Hello(Link &link) { Hello(link, false); }
+
+  void Session::Hello(Link &link, bool visit) {
     Discovery &local = Local();
-    Send(link, Line("hello", { { "id", local.Id().empty() ? DeviceId() : local.Id() },
-                               { "name", local.Name().empty() ? DeviceName() : local.Name() } }));
+    Fields fields = { { "id", local.Id().empty() ? DeviceId() : local.Id() },
+                      { "name", local.Name().empty() ? DeviceName() : local.Name() } };
+    if (visit)
+      fields["visit"] = "1";
+    Send(link, Line("hello", fields));
+  }
+
+  void Session::VisitWith(const Peer &peer, const string &verb, const Fields &fields) {
+    Outgoing out;
+    out.id = peer.id;
+    out.started = g_get_monotonic_time();
+    visited[peer.id] = Visiting;
+    GError *error = nullptr;
+    out.link.socket = g_socket_new(G_SOCKET_FAMILY_IPV4, G_SOCKET_TYPE_STREAM, G_SOCKET_PROTOCOL_TCP, &error);
+    GSocketAddress *address = out.link.socket && peer.port > 0 ?
+      g_inet_socket_address_new_from_string(peer.address.c_str(), peer.port) : nullptr;
+    if (!address) {
+      if (error)
+        g_error_free(error);
+      Drop(out.link);
+      visited[peer.id] = Failed;
+      return;
+    }
+    g_socket_set_blocking(out.link.socket, FALSE);
+    Promptly(out.link.socket);
+    const bool now = g_socket_connect(out.link.socket, address, nullptr, &error);
+    g_object_unref(address);
+    out.link.connecting = !now;
+    if (!now && !g_error_matches(error, G_IO_ERROR, G_IO_ERROR_PENDING)) {
+      g_error_free(error);
+      Drop(out.link);
+      visited[peer.id] = Failed;
+      return;
+    }
+    if (error)
+      g_error_free(error);
+    Hello(out.link, true);
+    Send(out.link, Line(verb, fields));
+    Send(out.link, Line("bye", {}));
+    visiting.push_back(out);
+  }
+
+  // Connected, they send what they bring, and go. Slowly, they fail.
+  void Session::UpdateVisits() {
+    const static int64_t Longest = 60 * G_USEC_PER_SEC;
+    const int64_t now = g_get_monotonic_time();
+    for (size_t i = 0; i < visiting.size();) {
+      Outgoing &out = visiting[i];
+      Link &link = out.link;
+      if (link.socket && link.connecting && g_socket_condition_check(link.socket, G_IO_OUT)) {
+        GError *error = nullptr;
+        if (g_socket_check_connect_result(link.socket, &error))
+          link.connecting = false;
+        else {
+          g_error_free(error);
+          Drop(link);
+        }
+      }
+      if (link.socket && !link.connecting)
+        Flush(link);
+      if (link.socket && !link.connecting && link.out.empty()) {
+        Retire(link);
+        visited[out.id] = Delivered;
+      } else if (!link.socket || now - out.started > Longest) {
+        Drop(link);
+        visited[out.id] = Failed;
+      } else {
+        ++i;
+        continue;
+      }
+      visiting.erase(visiting.begin() + i);
+    }
   }
 
   // False to end the connection
@@ -328,9 +403,19 @@ namespace Net {
       const bool first = link.id.empty();
       link.id = Field(fields, "id");
       link.name = Field(fields, "name");
-      if (first && !link.id.empty() && &link != &host)
-        inbox.push_back({ link.id, "joined", {} });
-      return !link.id.empty();
+      link.visit = Field(fields, "visit") == "1";
+      if (link.id.empty())
+        return false;
+      if (!first || &link == &host || link.visit)
+        return true;
+      // One session at a time: joined to another, it can't host
+      if (joined) {
+        Send(link, Line("busy", {}));
+        link.ended = true;
+        return false;
+      }
+      inbox.push_back({ link.id, "joined", {} });
+      return true;
     }
     if (verb == "bye") {
       link.ended = true;
@@ -385,7 +470,7 @@ namespace Net {
 
   void Session::TellAll(const string &verb, const Fields &fields) {
     for (Link &member : members)
-      if (!member.id.empty())
+      if (!member.id.empty() && !member.visit)
         TellMember(member.id, verb, fields);
   }
 
@@ -426,12 +511,8 @@ namespace Net {
       if (remote)
         g_object_unref(remote);
 
-      // One session at a time: joined to another, it can't host
-      if (joined) {
-        Send(link, Line("busy", {}));
-        Retire(link);
-        continue;
-      }
+      // Joined to another, it can't host. That's known once it says why it
+      // came: visits are always welcome.
       Hello(link);
       members.push_back(link);
     }
@@ -489,6 +570,7 @@ namespace Net {
     bool changed = false;
     const int64_t now = g_get_monotonic_time();
     Drain(false);
+    UpdateVisits();
 
     if (listener) {
       const size_t before = members.size();
@@ -503,14 +585,14 @@ namespace Net {
       bool alive = Read(link) && link.socket;
       Flush(link);
       alive = alive && link.socket && now - link.heard < Quiet;
-      if (!link.id.empty() && known.empty()) {
+      if (!link.id.empty() && known.empty() && !link.visit) {
         // Back in time: its place is its own again
         away.erase(link.id);
         left_at.erase(link.id);
         // Joined twice (it came back before the old connection was
         // known to be gone): the new one counts
         for (size_t j = 0; j < members.size(); ++j)
-          if (j != i && members[j].id == link.id) {
+          if (j != i && members[j].id == link.id && !members[j].visit) {
             Drop(members[j]);
             members[j].id.clear();
           }
@@ -521,11 +603,11 @@ namespace Net {
         continue;
       }
       // Gone without a bye: kept for a while, in case it comes back
-      if (!link.id.empty() && !link.ended) {
+      if (!link.id.empty() && !link.ended && !link.visit) {
         away[link.id] = { link.id, link.name, link.address, true };
         left_at[link.id] = now;
       }
-      changed |= !link.id.empty();
+      changed |= !link.id.empty() && !link.visit;
       Drop(link);
       members.erase(members.begin() + i);
     }

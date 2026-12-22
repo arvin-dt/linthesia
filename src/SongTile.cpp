@@ -28,6 +28,7 @@ SongTile::SongTile(int x, int y, string path, string title, bool dir, Tga *frame
   button_match = ButtonState(button_sample.x - 6 - 60, 57, 60, 17);
   button_outside = ButtonState(button_play.x + 26, 22, 34, 28);
   button_sheet = ButtonState(button_sample.x - 6 - 30, 26, 30, 28);
+  button_share = ButtonState(button_sheet.x - 6 - 30, 26, 30, 28);
 }
 
 void SongTile::Update(const MouseInfo &translated_mouse) {
@@ -49,6 +50,8 @@ void SongTile::Update(const MouseInfo &translated_mouse) {
     button_play.Update(translated_mouse);
     if (m_sheet)
       button_sheet.Update(translated_mouse);
+    if (m_share)
+      button_share.Update(translated_mouse);
   }
 }
 
@@ -89,7 +92,7 @@ void SongTile::Draw(Renderer &renderer, bool sample_playing, bool chosen) const 
 
   // Folders have no duration nor sample, so their names get all the space
   const int DurationWidth = 60;
-  const int right = HasOutside() ? button_outside.x - 12 : m_dir ? SongTileWidth - 20 : (m_sheet ? button_sheet : button_sample).x - 12;
+  const int right = HasOutside() ? button_outside.x - 12 : m_dir ? SongTileWidth - 20 : (m_share ? button_share : m_sheet ? button_sheet : button_sample).x - 12;
   TileIcons::DrawName(renderer, 72, 40, right - 72 - (m_dir ? 0 : DurationWidth), m_name, IsUnavailable());
   TileIcons::DrawTextRight(renderer, right, 40, m_duration);
 
@@ -107,6 +110,14 @@ void SongTile::Draw(Renderer &renderer, bool sample_playing, bool chosen) const 
     if (m_sheet) {
       Layout::DrawButtonBox(renderer, button_sheet);
       TileIcons::DrawSheet(renderer, button_sheet.x + 8, button_sheet.y + 5);
+    }
+    if (m_share) {
+      renderer.SetOffset(0, 0);
+      ButtonState share = button_share;
+      share.x += m_x;
+      share.y += m_y;
+      Layout::DrawIconButton(renderer, share, Layout::IconShare, "");
+      renderer.SetOffset(m_x, m_y);
     }
   }
 

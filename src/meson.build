@@ -80,6 +80,7 @@ game_sources = files(
   'NetworkPanel.cpp',
   'Session.cpp',
   'Ensemble.cpp',
+  'SharePanel.cpp',
   'Learn.cpp',
   'LearnState.cpp',
   'AudioScan.cpp',

@@ -275,6 +275,16 @@ namespace Layout {
       }
       break;
     }
+    case IconShare: {
+      // Three dots, one joined to the others
+      const Points a = Arc(cx + 5, cy - 5, 3, 3), b = Arc(cx - 5, cy, 3, 3), c = Arc(cx + 5, cy + 5, 3, 3);
+      renderer.DrawPolygon({ { cx + 4, cy - 6.5f }, { cx + 6, cy - 3.5f }, { cx - 4, cy + 1.5f }, { cx - 6, cy - 1.5f } });
+      renderer.DrawPolygon({ { cx - 6, cy + 1.5f }, { cx - 4, cy - 1.5f }, { cx + 6, cy + 3.5f }, { cx + 4, cy + 6.5f } });
+      renderer.DrawPolygon(a);
+      renderer.DrawPolygon(b);
+      renderer.DrawPolygon(c);
+      break;
+    }
     case IconTogether:
       // Two people, one behind the other
       renderer.DrawPolygon(Arc(cx + 3.5f, cy - 4, 2.8f, 2.8f));

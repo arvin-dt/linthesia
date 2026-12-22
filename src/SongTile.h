@@ -135,6 +135,14 @@ public:
     return button_sheet;
   }
 
+  // Can be sent to another device: a small button left of the others
+  void SetShare(bool share) {
+    m_share = share;
+    // Beside the sheet music's, or else Sample
+    button_share.x = (m_sheet ? button_sheet : button_sample).x - 6 - button_share.w;
+  }
+  const ButtonState ButtonShare() const { return button_share; }
+
   void SetSheet(bool sheet) {
     m_sheet = sheet;
     if (!sheet)
@@ -181,6 +189,8 @@ private:
   ButtonState button_sample;
   ButtonState button_sheet;
   bool m_sheet = false;
+  bool m_share = false;
+  ButtonState button_share;
   string m_unavailable;
   ButtonState button_play;
   ButtonState button_rename;

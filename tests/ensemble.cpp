@@ -9,6 +9,7 @@
 #include "SheetPages.h"
 #include "SheetView.h"
 #include "MyMusic.h"
+#include "SharePanel.h"
 #include "Progress.h"
 #include "ProgressState.h"
 #include "StatsState.h"
@@ -733,6 +734,102 @@ static void TestHost() {
   session.Close();
 }
 
+// A song to another device, and one from another, without an ensemble
+static void TestShare() {
+  Net::Session &session = Net::LocalSession();
+  session.Close();
+  REQUIRE(session.Listen());
+  Net::Session other;
+  REQUIRE(other.Listen());
+  const auto both = [&](double seconds) {
+    const int64_t end = g_get_monotonic_time() + static_cast<int64_t>(seconds * G_USEC_PER_SEC);
+    while (g_get_monotonic_time() < end) {
+      other.Update();
+      session.Update();
+      Ensemble::Update();
+      Frame();
+      g_usleep(3000);
+    }
+  };
+
+  // Only while somebody else is there
+  UserSetting::Set(NETWORK_KEY, "on");
+  Net::Local().peers.clear();
+  CHECK(!SharePanel::CanShare());
+  Net::Peer peer;
+  peer.id = "other";
+  peer.name = "Kim's tablet";
+  peer.address = "127.0.0.1";
+  peer.port = other.Port();
+  peer.heard = g_get_monotonic_time() + 3600LL * G_USEC_PER_SEC;
+  Net::Local().peers = { peer };
+  CHECK(SharePanel::CanShare());
+
+  Start(new ProgressState(NewState()));
+  ProgressState *progress = Is<ProgressState>();
+  REQUIRE(progress);
+  progress->m_share.Open(Song(Clementi), "Clementi");
+  both(0.1);
+  LeaveMouse();
+  Screenshot("share-choose");
+  REQUIRE(progress->m_share.m_send.size() == 1);
+  Click(progress->m_share.m_send[0]);
+  both(0.5);
+  CHECK_SAME(Ensemble::Sending(), "Sent to Kim's tablet.");
+  Screenshot("share-sent");
+  Net::Session::Message gift;
+  bool came = false;
+  while (other.Take(gift))
+    came = came || gift.verb == "gift";
+  CHECK(came && gift.fields["name"] == "Clementi_Opus_36_no_1_First_Movement.mid");
+  CHECK(!gift.fields["from"].empty() && !gift.fields["device"].empty());
+  Click(progress->m_share.m_close);
+  CHECK(!progress->m_share.IsOpen());
+
+  // One comes, also while this one is in a session: it's offered
+  Net::Peer host_peer = peer;
+  host_peer.port = other.Port();
+  REQUIRE(session.Join(host_peer));
+  both(0.3);
+  CHECK(session.Connected());
+  Net::Peer here = peer;
+  here.id = "game";
+  here.port = session.Port();
+  Fields sent = SongOf(Song(Clementi), "A gift.mid");
+  sent["from"] = "Kim";
+  sent["device"] = "Kim's tablet";
+  other.VisitWith(here, "gift", sent);
+  both(0.5);
+  CHECK(session.Connected() && other.Members().size() == 1);
+  Start(new SongLibState(NewState()));
+  both(0.1);
+  SongLibState *library = Is<SongLibState>();
+  REQUIRE(library && library->m_share.IsOpen());
+  LeaveMouse();
+  Screenshot("share-offered");
+  Click(library->m_share.m_no);
+  CHECK(!library->m_share.IsOpen());
+  CHECK(!g_file_test((MyMusic::Where() + "/A gift.mid").c_str(), G_FILE_TEST_EXISTS));
+
+  other.VisitWith(here, "gift", sent);
+  both(0.5);
+  REQUIRE(library->m_share.IsOpen());
+  Click(library->m_share.m_keep_open);
+  both(0.2);
+  CHECK(Contents(MyMusic::Where() + "/A gift.mid") == Contents(Song(Clementi)));
+  CHECK(Is<TrackSelectionState>() && Is<TrackSelectionState>()->m_state.song_path == MyMusic::Where() + "/A gift.mid");
+
+  // Nobody there: it says so
+  Net::Peer gone = peer;
+  gone.id = "gone";
+  gone.port = 1;
+  Ensemble::SendSong(gone, Song(Clementi));
+  both(0.3);
+  CHECK(Ensemble::Sending().find("couldn't be reached") != string::npos);
+  session.Leave();
+  session.Close();
+}
+
 // Attempts with others are marked, and don't count for the best
 static void TestProgress() {
   const string path = TestDir() + "/progress.sqlite";
@@ -802,6 +899,7 @@ int main(int argc, char **argv) {
   StartGame(argc, argv);
   TestGuest();
   TestHost();
+  TestShare();
   TestProgress();
   Finish();
 }

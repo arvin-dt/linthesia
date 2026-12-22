@@ -12,6 +12,7 @@
 #include "AppearancePanel.h"
 #include "ProfilePanel.h"
 #include "NetworkPanel.h"
+#include "SharePanel.h"
 #include "HomeButton.h"
 #include "FullscreenButton.h"
 #include "CompatibleSystem.h"
@@ -197,6 +198,7 @@ private:
     AppearancePanel m_appearance;
     ProfilePanel m_profile;
     NetworkPanel m_network;
+    SharePanel m_share;
 };
 
 #endif // __SONGLIB_STATE_H

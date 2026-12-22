@@ -9,6 +9,7 @@
 
 #include "SharedState.h"
 #include "GameState.h"
+#include "SharePanel.h"
 #include "HomeButton.h"
 #include "ListFocus.h"
 #include "FullscreenButton.h"
@@ -81,7 +82,8 @@ private:
   std::vector<ButtonState> m_row_buttons;
   std::vector<std::string> m_paths;           // of each row, if it's a song
   // Sample, Open and Play, in the rows shown, as beside a song in the library
-  std::vector<ButtonState> m_sample_buttons, m_open_buttons, m_play_buttons;
+  std::vector<ButtonState> m_sample_buttons, m_open_buttons, m_play_buttons, m_share_buttons;
+  SharePanel m_share;
   SongSample m_sample;
   std::string m_message;
   std::map<std::string, std::string> m_found; // paths, by song id

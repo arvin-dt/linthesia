@@ -35,6 +35,7 @@ namespace Net {
     std::string in, out;       // Lines not read yet, and not sent yet
     int64_t heard = 0;         // Last time anything came
     bool ended = false;        // Said bye (or busy): not coming back
+    bool visit = false;        // Only brings something, and goes: not in the session
   };
 
   class Session {
@@ -92,8 +93,15 @@ namespace Net {
     void TellMember(const std::string &id, const std::string &verb, const Fields &fields);
     void TellHost(const std::string &verb, const Fields &fields);
 
+    // To one that isn't in the session: connects, says it, and goes. Also
+    // while this one is in a session, or that one is. How it went:
+    // Visiting, Delivered or Failed, by the id given.
+    enum Visit { Visiting, Delivered, Failed };
+    void VisitWith(const Peer &peer, const std::string &verb, const Fields &fields);
+    std::map<std::string, Visit> Visits() const { return visited; }
+
     // What came, in order. "joined" is told by the session itself, each
-    // time one joins or comes back.
+    // time one joins or comes back. Visitors' come too.
     struct Message {
       std::string from, verb;
       Fields fields;
@@ -143,6 +151,17 @@ namespace Net {
     bool clock_known = false;
 
     std::deque<Message> inbox;
+
+    // Going to others, with what they bring
+    struct Outgoing {
+      std::string id;
+      Link link;
+      int64_t started = 0;
+    };
+    std::vector<Outgoing> visiting;
+    std::map<std::string, Visit> visited;
+    void UpdateVisits();
+    void Hello(Link &link, bool visit);
   };
 
   // The game's own, beside Local(): listens while the network is on

@@ -9,6 +9,7 @@
 
 #include "SharedState.h"
 #include "GameState.h"
+#include "SharePanel.h"
 #include "HomeButton.h"
 #include "ListFocus.h"
 #include "FullscreenButton.h"
@@ -36,7 +37,7 @@ protected:
 
 private:
   struct Row {
-    ButtonState sample, open, folder, cancel, remove;
+    ButtonState share, sample, open, folder, cancel, remove;
     bool there = false, can_cancel = false;
     bool song = false;   // one, that can be heard
     std::string path;    // of the song, or the folder if there are several
@@ -68,6 +69,7 @@ private:
   FullscreenButton m_fullscreen;
   HomeButton m_home_button;
   ButtonState m_back, m_prev, m_next, m_clear;
+  SharePanel m_share;
 
   std::vector<Uploads::Entry> m_entries;
   std::vector<Row> m_rows;   // of this page

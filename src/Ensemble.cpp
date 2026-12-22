@@ -11,6 +11,8 @@
 #include "MyMusic.h"
 #include "DataPaths.h"
 #include "SheetPages.h"
+#include "SheetView.h"
+#include "TrackStore.h"
 #include "libmidi/Midi.h"
 
 #include <algorithm>
@@ -56,6 +58,8 @@ namespace Ensemble {
   static int s_started = 0;        // The run that was taken
 
   static map<string, int> s_roles;  // This device's part, by hand
+  static deque<Gift> s_gifts;        // Songs sent here
+  static string s_sending_to, s_sending_name;  // The last one sent from here
   static Player s_own;               // What's played here
   static map<string, Player> s_parts;  // Host: by member
   static string s_presses;           // Not told yet
@@ -740,6 +744,130 @@ namespace Ensemble {
     s_song_pending = true;
   }
 
+  // The song and, if it was made, its sheet: as a song of the session goes
+  void SendSong(const Net::Peer &peer, const string &path) {
+    gchar *contents = nullptr;
+    gsize length = 0;
+    if (!g_file_get_contents(path.c_str(), &contents, &length, nullptr))
+      return;
+    const string data(contents, length);
+    g_free(contents);
+    gchar *name = g_path_get_basename(path.c_str());
+    gchar *text = g_base64_encode(reinterpret_cast<const guchar *>(data.data()), data.size());
+    Fields fields = { { "name", name }, { "midi", text }, { "from", OwnName() },
+                      { "device", Net::Local().Name().empty() ? Net::DeviceName() : Net::Local().Name() } };
+    g_free(name);
+    g_free(text);
+
+    try {
+      istringstream in(data);
+      Midi midi = Midi::ReadFromStream(in);
+      const Notation::Score score = SheetView::ScoreOf(midi, TrackStore::Load(midi, true));
+      if (!SheetJob::IsBundled(score) && SheetJob::IsKept(score)) {
+        const SheetJob::FileData files = SheetJob::Kept(SheetJob::Key(score));
+        size_t size = 0, i = 0;
+        for (const auto &file : files)
+          size += file.second.size();
+        if (size <= LargestSheet) {
+          fields["key"] = SheetJob::Key(score);
+          fields["files"] = to_string(files.size());
+          for (const auto &file : files) {
+            gchar *encoded = g_base64_encode(reinterpret_cast<const guchar *>(file.second.data()), file.second.size());
+            fields["name" + to_string(i)] = file.first;
+            fields["data" + to_string(i)] = encoded;
+            g_free(encoded);
+            ++i;
+          }
+        }
+      }
+    }
+    catch (const exception &) {
+      return;
+    }
+
+    s_sending_to = peer.id;
+    s_sending_name = peer.name;
+    Session().VisitWith(peer, "gift", fields);
+  }
+
+  string Sending() {
+    if (s_sending_to.empty())
+      return "";
+    const auto visits = Session().Visits();
+    const auto visit = visits.find(s_sending_to);
+    if (visit == visits.end())
+      return "";
+    switch (visit->second) {
+    case Net::Session::Visiting: return "Sending it to " + s_sending_name + "...";
+    case Net::Session::Delivered: return "Sent to " + s_sending_name + ".";
+    case Net::Session::Failed: return s_sending_name + " couldn't be reached.";
+    }
+    return "";
+  }
+
+  // As a song of the session, but kept apart until it's chosen
+  static void ReceiveGift(const Fields &fields) {
+    const string text = Value(fields, "midi");
+    gsize length = 0;
+    guchar *bytes = g_base64_decode(text.c_str(), &length);
+    const string data(reinterpret_cast<const char *>(bytes), length);
+    g_free(bytes);
+    try {
+      istringstream in(data);
+      Midi::ReadFromStream(in);
+    }
+    catch (const exception &) {
+      return;
+    }
+    Gift gift;
+    gift.name = SafeName(Value(fields, "name"));
+    gift.from = Value(fields, "from").substr(0, 60);
+    gift.device = Value(fields, "device").substr(0, 60);
+    const string folder = string(g_get_user_cache_dir()) + "/linthesia/received";
+    g_mkdir_with_parents(folder.c_str(), 0700);
+    gift.path = folder + "/" + gift.name;
+    if (!g_file_set_contents(gift.path.c_str(), data.data(), data.size(), nullptr))
+      return;
+
+    if (!Value(fields, "key").empty()) {
+      SheetJob::FileData files;
+      const int64_t count = min<int64_t>(1000, Number(fields, "files"));
+      for (int64_t i = 0; i < count; ++i) {
+        gsize size = 0;
+        guchar *file = g_base64_decode(Value(fields, ("data" + to_string(i)).c_str()).c_str(), &size);
+        files[Value(fields, ("name" + to_string(i)).c_str())] = string(reinterpret_cast<const char *>(file), size);
+        g_free(file);
+      }
+      gift.sheet = SheetJob::Keep(Value(fields, "key"), files);
+    }
+    // A few at most, the last ones
+    s_gifts.push_back(gift);
+    while (s_gifts.size() > 5)
+      s_gifts.pop_front();
+  }
+
+  bool PeekGift(Gift &gift) {
+    if (s_gifts.empty())
+      return false;
+    gift = s_gifts.front();
+    return true;
+  }
+
+  void DropGift() {
+    if (!s_gifts.empty())
+      s_gifts.pop_front();
+  }
+
+  string KeepGift() {
+    Gift gift;
+    string data;
+    if (!PeekGift(gift) || !MyMusic::ReadMidi(gift.path, data))
+      return "";
+    DropGift();
+    MyMusic::Result result;
+    return MyMusic::Add(data, gift.name, MyMusic::Where(), result);
+  }
+
   void Update() {
     static Net::Session::Role s_role = Net::Session::Alone;
     static string s_host;
@@ -753,6 +881,11 @@ namespace Ensemble {
     Net::Session::Message message;
     while (Session().Take(message)) {
       const Fields &fields = message.fields;
+      // From anybody, in a session or not
+      if (message.verb == "gift") {
+        ReceiveGift(fields);
+        continue;
+      }
       if (role == Net::Session::Hosting) {
         if (message.verb == "joined") {
           s_parts.erase(message.from);

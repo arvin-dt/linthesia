@@ -30,7 +30,7 @@ using namespace std;
 
 const static int Top = Layout::ScreenMarginY + 14;
 const static int RowHeight = 58;
-const static int ButtonsWidth = 300;
+const static int ButtonsWidth = 338;
 
 // More than in the library, to hear what became of a recording or photo
 const static microseconds_t UploadSampleLength = 30000000;
@@ -97,10 +97,11 @@ void UploadsState::PlaceRows() {
     const int y = Top + static_cast<int>(i - first) * RowHeight + 6;
     const int x = GetStateWidth() - Layout::ScreenMarginX - ButtonsWidth;
     row.song = row.there && songs.size() == 1 && !MyMusic::IsDirectory(row.path);
-    row.sample = ButtonState(x + 8, y, 66, 28);
-    row.open = ButtonState(x + 82, y, 66, 28);
-    row.folder = ButtonState(x + 156, y, 66, 28);
-    row.remove = ButtonState(x + 230, y, 66, 28);
+    row.share = ButtonState(x + 8, y, 30, 28);
+    row.sample = ButtonState(x + 46, y, 66, 28);
+    row.open = ButtonState(x + 120, y, 66, 28);
+    row.folder = ButtonState(x + 194, y, 66, 28);
+    row.remove = ButtonState(x + 268, y, 66, 28);
     row.cancel = row.remove;
     row.can_cancel = m_entries[i].Active() && ScoreImport::CanCancel(m_entries[i].id);
     m_rows.push_back(row);
@@ -182,6 +183,16 @@ void UploadsState::Update() {
 
   PlaySample(static_cast<microseconds_t>(GetDeltaMicroseconds()));
 
+  // Sending a song, or one that came: over everything else
+  m_share.Update(mouse, GetStateWidth(), GetStateHeight());
+  string opened;
+  if (m_share.TakeOpened(opened)) {
+    OpenSong(opened);
+    return;
+  }
+  if (m_share.IsOpen())
+    return;
+
   if (m_version != Uploads::Version())
     Refresh();
 
@@ -221,6 +232,7 @@ void UploadsState::Update() {
     row.can_cancel = row.can_cancel && ScoreImport::CanCancel(id);
     row.cancel.Update(mouse);
     row.sample.Update(mouse);
+    row.share.Update(mouse);
     row.open.Update(mouse);
     row.folder.Update(mouse);
     row.remove.Update(mouse);
@@ -245,6 +257,11 @@ void UploadsState::Update() {
     if (!row.there)
       continue;
 
+    if (row.song && row.share.hit && SharePanel::CanShare()) {
+      StopSample();
+      m_share.Open(row.path, MyMusic::NameOf(row.path));
+      return;
+    }
     if (row.song && row.sample.hit) {
       // A copy, since the rows may be made again
       const string path = row.path;
@@ -499,6 +516,8 @@ void UploadsState::Draw(Renderer &renderer) const {
       if (row.song) {
         const bool playing = m_sample && m_sample_path == row.path;
         Layout::DrawTextButton(renderer, row.sample, playing ? "Stop" : "Sample", playing);
+        if (SharePanel::CanShare())
+          Layout::DrawIconButton(renderer, row.share, Layout::IconShare, "");
       }
       Layout::DrawTextButton(renderer, row.open, "Open");
       Layout::DrawTextButton(renderer, row.folder, "Folder");
@@ -537,4 +556,5 @@ void UploadsState::Draw(Renderer &renderer) const {
     TextWriter sure(m_clear.x + m_clear.w + 14, m_clear.y + 8, renderer, false, 15);
     sure << Text("The songs stay.", Gray);
   }
+  m_share.Draw(renderer, GetStateWidth(), GetStateHeight());
 }

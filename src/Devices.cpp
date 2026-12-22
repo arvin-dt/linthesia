@@ -6,6 +6,7 @@
 
 #include "Devices.h"
 #include "Renderer.h"
+#include "Synths.h"
 #include "TextWriter.h"
 #include "UserSettings.h"
 #include "VolumeSlider.h"
@@ -22,6 +23,15 @@ static int Find(const MidiCommDescriptionList &list, const string &name);
 
 namespace Devices {
 
+  // Keyboards without sound are left out: they would play nothing
+  static MidiCommDescriptionList Outputs() {
+    MidiCommDescriptionList outputs;
+    for (const MidiCommDescription &d : MidiCommOut::GetDeviceList())
+      if (!Synths::IsController(d.name))
+        outputs.push_back(d);
+    return outputs;
+  }
+
   // Kept as they were named before, with the spaces some ports pad them with
   static string Trimmed(string name) {
     name.erase(name.find_last_not_of(' ') + 1);
@@ -30,7 +40,7 @@ namespace Devices {
 
   MidiCommOut *OpenLastOutput() {
     const string last = Trimmed(UserSetting::Get(OUTPUT_DEVICE_KEY, ""));
-    const MidiCommDescriptionList devices = MidiCommOut::GetDeviceList();
+    const MidiCommDescriptionList devices = Outputs();
 
     // The one used before, or else the first one
     for (const MidiCommDescription &d : devices)
@@ -75,7 +85,7 @@ namespace Devices {
     MidiCommOut::UpdateDeviceList();
     MidiCommIn::UpdateDeviceList();
 
-    const MidiCommDescriptionList outputs = MidiCommOut::GetDeviceList(), inputs = MidiCommIn::GetDeviceList();
+    const MidiCommDescriptionList outputs = Outputs(), inputs = MidiCommIn::GetDeviceList();
     if (state.midi_out && (!IsThere(state.midi_out->GetDeviceDescription(), outputs) ||
                            IsBack(state.midi_out->GetDeviceDescription(), OUTPUT_DEVICE_KEY, outputs))) {
       state.midi_out->Reset();
@@ -116,7 +126,7 @@ void DeviceStrip::Open(SharedState &state) {
     state.midi_in->Reset();
 
   m_size = KeyboardSize(UserSetting::Get(KEYBOARD_SIZE_KEY, ""));
-  m_outputs = MidiCommOut::GetDeviceList();
+  m_outputs = Devices::Outputs();
   m_inputs = MidiCommIn::GetDeviceList();
   m_output = state.midi_out ? Find(m_outputs, state.midi_out->GetDeviceDescription().name) : -1;
   m_input = state.midi_in ? Find(m_inputs, state.midi_in->GetDeviceDescription().name) : -1;
@@ -197,6 +207,8 @@ static string ChoiceText(const MidiCommDescriptionList &list, size_t i, bool out
     return "TiMidity: sound made by this computer.";
   if (Starts(name, "PipeWire"))
     return name + ": PipeWire's MIDI bridge, which passes notes on to other programs.";
+  if (!output && Synths::IsController(name))
+    return name + ": play on it. It has no sound of its own, so the output plays every key, wrong ones too.";
   return output ? "Sound on " + name + "." : name + ": play on it, and Test keys shows the notes.";
 }
 
@@ -245,7 +257,7 @@ void DeviceStrip::Update(const MouseInfo &mouse, SharedState &state, microsecond
   // Plugged in, or out, meanwhile
   MidiCommOut::UpdateDeviceList();
   MidiCommIn::UpdateDeviceList();
-  const MidiCommDescriptionList outputs = MidiCommOut::GetDeviceList(), inputs = MidiCommIn::GetDeviceList();
+  const MidiCommDescriptionList outputs = Devices::Outputs(), inputs = MidiCommIn::GetDeviceList();
   if (outputs.size() != m_outputs.size() || inputs.size() != m_inputs.size()) {
     const string output = m_output >= 0 ? m_outputs[m_output].name : "", input = m_input >= 0 ? m_inputs[m_input].name : "";
     m_outputs = outputs;
@@ -361,6 +373,8 @@ void DeviceStrip::Update(const MouseInfo &mouse, SharedState &state, microsecond
     if (m_sample) {
       const microseconds_t LeadIn = 250000, LeadOut = 250000;
       state.midi->Reset(LeadIn, LeadOut);
+      Synths::SendPrograms(*state.midi_out, *state.midi, state.midi->GetSongPositionInMicroseconds(),
+                           [](size_t) { return true; });
       m_sample_left = SampleLength;
       m_started = true;
     }

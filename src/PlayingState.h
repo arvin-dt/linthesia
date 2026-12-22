@@ -276,6 +276,10 @@ private:
   void advance(microseconds_t delta_microseconds);
   void filterNotesBySection();
   void sendProgramsUntil(microseconds_t time);
+
+  // A keyboard without sound of its own: keys that aren't the song's are
+  // played on the output too, unless your part is silent
+  bool soundsWrongKeys() const;
   void drawSection(Renderer &renderer) const;
   void drawMeasures(Renderer &renderer) const;
 

@@ -5,6 +5,8 @@
 // See COPYING for license information
 
 #include "SongSample.h"
+#include "SongInstrument.h"
+#include "Synths.h"
 #include "Devices.h"
 #include "VolumeSlider.h"
 
@@ -30,8 +32,11 @@ string SongSample::Start(SharedState &state, const string &path) {
     return "This song can't be read";
   }
 
+  // With the instruments chosen for it, and not those of the last song
+  SongInstrument::ApplyRemembered(*m_midi);
   const microseconds_t LeadIn = 250000;
   m_midi->Reset(LeadIn, LeadIn);
+  Synths::SendPrograms(*state.midi_out, *m_midi, m_midi->GetSongPositionInMicroseconds(), [](size_t) { return true; });
   m_path = path;
   m_left = SampleLength + LeadIn;
   return "";

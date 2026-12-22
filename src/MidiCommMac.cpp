@@ -430,6 +430,7 @@ void MidiCommOut::Reset() {
   // Note-Off to every open note
   for (const pair<int,int> &n : notes_on)
     Send(m_description, 0x80 | (n.first & 0x0F), n.second, 0);
+  notes_on.clear();
 }
 
 void MidiCommOut::Reconnect() {

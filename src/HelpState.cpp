@@ -52,6 +52,8 @@ static const vector<HelpTopic> &Topics() {
       { "Sound", "FluidSynth, an output, plays the piano and other instruments on the computer's speakers: make service, "
                  "in the folder of the source, sets it up. A piano with sounds of its own can be the output instead." },
 #endif
+      { "No sound?", "A keyboard without sound, such as a MiniLab, isn't an output: the output plays every key you press "
+                     "on it, wrong ones too." },
       { "No piano?", "Without one, songs play automatically, and what you chose is kept for when it's connected. "
                      "Learn and You Play need a piano: the computer's keyboard, the mouse and touch are for Free Play." },
       { "Choose tracks", "Below them: who plays each track, or hand, by its icons, or All tracks at once. Then press Play Song. "

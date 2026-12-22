@@ -84,6 +84,7 @@ game_sources = files(
   'SongTrim.cpp',
   'SongInstrument.cpp',
   'Devices.cpp',
+  'Synths.cpp',
   'Network.cpp',
   'NetworkPanel.cpp',
   'Session.cpp',

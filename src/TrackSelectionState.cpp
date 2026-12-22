@@ -7,6 +7,7 @@
 // See COPYING for license information
 
 #include "TrackSelectionState.h"
+#include "Synths.h"
 #include "Ensemble.h"
 #include "Session.h"
 #include "SongLibState.h"
@@ -765,15 +766,22 @@ void TrackSelectionState::Update() {
         PlayTrackPreview(0);
 
         // Find the first note in this track so we can skip right to the good part.
-        microseconds_t additional_time = -PreviewLeadIn;
+        microseconds_t additional_time = -PreviewLeadIn, first_note = 0;
         const MidiTrack &track = m_state.midi->Tracks()[m_preview_track_id];
         for (size_t i = 0; i < track.Events().size(); ++i) {
 
           const MidiEvent &ev = track.Events()[i];
           if (ev.Type() == MidiEventType_NoteOn && ev.NoteVelocity() > 0) {
-            additional_time += track.EventUsecs()[i] - m_state.midi->GetDeadAirStartOffsetMicroseconds() - 1;
+            first_note = track.EventUsecs()[i];
+            additional_time += first_note - m_state.midi->GetDeadAirStartOffsetMicroseconds() - 1;
             break;
           }
+        }
+
+        // With its instrument, which was skipped, or just chosen
+        if (m_state.midi_out) {
+          const size_t preview = m_preview_track_id;
+          Synths::SendPrograms(*m_state.midi_out, *m_state.midi, first_note, [preview](size_t t) { return t == preview; });
         }
 
         PlayTrackPreview(additional_time);

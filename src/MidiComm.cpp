@@ -157,6 +157,9 @@ void doRetrieveDevices(unsigned int perms, MidiCommDescriptionList& devices) {
         // which are neither pianos nor sound
         if ((client == ownid && (port == local_in || port == local_out)) || client == SND_SEQ_CLIENT_SYSTEM)
           continue;
+        // Nor the computer's keyboard of another Linthesia that runs
+        if (client != ownid && string(snd_seq_client_info_get_name(cinfo)) == "Linthesia")
+          continue;
 
         // Without the spaces some pad them with. Ports called only input or
         // output (as PipeWire's are) by the name of their program.
@@ -442,7 +445,7 @@ void MidiCommOut::Reset() {
     snd_seq_event_output(alsa_seq, &ev);
     snd_seq_drain_output(alsa_seq);
   }
-
+  notes_on.clear();
 }
 
 void MidiCommOut::Reconnect() {

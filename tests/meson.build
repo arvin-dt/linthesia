@@ -41,7 +41,7 @@ test_flags = test_args + ['-fno-access-control', '-Wno-unused-function', '-Wno-u
 # The ALSA ones only where there's ALSA
 names = ['tape', 'versions', 'network', 'session', 'ensemble', 'sections', 'library', 'freeplay', 'split', 'streak', 'help', 'sheet']
 if host_machine.system() == 'linux'
-  names += ['alsa_metronome', 'alsa_input']
+  names += ['alsa_metronome', 'alsa_input', 'alsa_synths']
 endif
 
 foreach name : names

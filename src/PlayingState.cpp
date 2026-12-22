@@ -7,6 +7,7 @@
 // See COPYING for license information
 
 #include "PlayingState.h"
+#include "Synths.h"
 #include "Ensemble.h"
 #include "ProfileSettings.h"
 #include "HandEdit.h"
@@ -184,6 +185,7 @@ void PlayingState::ResetSong() {
     return;
 
   m_state.midi->Reset(LeadIn, LeadOut);
+  sendProgramsUntil(m_state.midi->GetSongPositionInMicroseconds());
 
   m_notes = m_state.midi->Notes();
   m_notes_history.clear();
@@ -1951,6 +1953,18 @@ void PlayingState::HandleNote(MidiEvent ev) {
       logPress(note_number, nullptr, false);
       if (m_together != Solo)
         Ensemble::Played(note_number, 64, partChannel(), false, cur_time);
+
+      // As a piano would sound it, with the instrument of your part
+      if (soundsWrongKeys()) {
+        ActiveNote n;
+        n.channel = partChannel();
+        n.note_id = note_number;
+        n.velocity = ev.NoteVelocity();
+        m_active_notes.insert(n);
+        ev.SetChannel(n.channel);
+        ev.SetVelocity(scaledVelocity(n.velocity));
+        m_state.midi_out->Write(ev);
+      }
       m_state.stats.stray_notes++;
       slip();
       recordWrong();
@@ -3328,32 +3342,25 @@ void PlayingState::filterNotesBySection()
   }
 }
 
-// Instruments may be chosen in a part of the song that is skipped
+// Instruments may be chosen in a part of the song that is skipped, and
+// another song may have left others: each channel has its own again
 void PlayingState::sendProgramsUntil(microseconds_t time)
 {
   if (!m_state.midi_out)
     return;
 
-  map<int, pair<microseconds_t, MidiEvent> > programs;
-  for (size_t t = 0; t < m_state.midi->Tracks().size(); ++t) {
-    if (m_state.track_properties[t].mode == Track::ModeNotPlayed)
-      continue;
+  Synths::SendPrograms(*m_state.midi_out, *m_state.midi, time, [this](size_t t) {
+    return t < m_state.track_properties.size() && m_state.track_properties[t].mode != Track::ModeNotPlayed;
+  });
+}
 
-    const MidiTrack &track = m_state.midi->Tracks()[t];
-    for (size_t i = 0; i < track.Events().size() && track.EventUsecs()[i] <= time; ++i) {
-      const MidiEvent &ev = track.Events()[i];
-      if (ev.Type() != MidiEventType_ProgramChange)
-        continue;
-
-      const int channel = ev.Channel();
-      const microseconds_t when = track.EventUsecs()[i];
-      if (!programs.count(channel) || programs[channel].first <= when)
-        programs[channel] = make_pair(when, ev);
-    }
-  }
-
-  for (map<int, pair<microseconds_t, MidiEvent> >::const_iterator i = programs.begin(); i != programs.end(); ++i)
-    m_state.midi_out->Write(i->second.second);
+bool PlayingState::soundsWrongKeys() const {
+  if (!m_state.midi_out || !m_state.midi_in || Synths::MakesSound(m_state.midi_in->GetDeviceDescription().name))
+    return false;
+  for (const Track::Properties &t : m_state.track_properties)
+    if (t.mode == Track::ModeYouPlay || t.mode == Track::ModeLearning)
+      return true;
+  return false;
 }
 
 void PlayingState::goToSectionStart()

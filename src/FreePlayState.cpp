@@ -9,6 +9,7 @@
 #include "Ensemble.h"
 #include "Session.h"
 #include "SongInstrument.h"
+#include "InstrumentIcon.h"
 #include "UserSettings.h"
 #include "Appearance.h"
 #include "MyMusic.h"
@@ -1647,7 +1648,11 @@ void FreePlayState::Draw(Renderer &renderer) const {
 }
 
 void FreePlayState::PlaceSound() {
-  const int w = min(GetStateWidth() - 2*Layout::ScreenMarginX, 780), h = 440;
+  const int w = min(GetStateWidth() - 2*Layout::ScreenMarginX, 780);
+  // The instruments are as tall as there is room for
+  const int instrument_rows = static_cast<int>(SongInstrument::Choices().size() + 3) / 4;
+  const int height = max(28, min(44, (GetStateHeight() - 252) / instrument_rows - 4));
+  const int h = 248 + instrument_rows * (height + 4);
   const int x = (GetStateWidth() - w) / 2, y = max(2, (GetStateHeight() - h) / 2);
   m_sound_panel = ButtonState(x, y, w, h);
   const int left = x + 16, right = x + w - 16, labels = 74;
@@ -1659,7 +1664,7 @@ void FreePlayState::PlaceSound() {
   row += 30 + 12;
 
   const vector<int> &choices = SongInstrument::Choices();
-  const int columns = 4, rows = static_cast<int>(choices.size() + columns - 1) / columns, gap = 6, height = 28;
+  const int columns = 4, rows = static_cast<int>(choices.size() + columns - 1) / columns, gap = 6;
   const int width = (right - left - (columns - 1) * gap) / columns;
   m_instrument_choices.clear();
   for (size_t i = 0; i < choices.size(); ++i)
@@ -1810,7 +1815,8 @@ void FreePlayState::DrawSound(Renderer &renderer) const {
   const vector<int> &choices = SongInstrument::Choices();
   const int now = m_programs[m_sound_hand == 2 ? 1 : 0];
   for (size_t i = 0; i < m_instrument_choices.size() && i < choices.size(); ++i)
-    Layout::DrawChoice(renderer, m_instrument_choices[i], InstrumentNames[choices[i]], choices[i] == now);
+    InstrumentIcon::DrawButton(renderer, GetTexture(InstrumentIcons, true), m_instrument_choices[i], choices[i],
+                               InstrumentNames[choices[i]], choices[i] == now);
 
   if (!m_size_choices.empty()) {
     label("Keys", panel.x + 16, m_size_choices[0]);

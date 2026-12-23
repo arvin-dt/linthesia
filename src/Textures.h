@@ -21,6 +21,7 @@ enum Texture {
   PlayKeyRail,
   PlayKeyShadow,
   TitleIcon,
+  InstrumentIcons,
 
   _TextureEnumCount
 };

@@ -48,7 +48,7 @@ public:
             bool is_retry_on, int width = TrackTileWidth);
 
   void Update(const MouseInfo &translated_mouse);
-  void Draw(Renderer &renderer, const Midi *midi, Tga *buttons, Tga *box) const;
+  void Draw(Renderer &renderer, const Midi *midi, Tga *buttons, Tga *box, const Tga *icons) const;
 
   // Said below the modes instead of what's chosen, when something else
   // comes of it

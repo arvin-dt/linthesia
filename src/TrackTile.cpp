@@ -10,6 +10,8 @@
 
 #include "TrackTile.h"
 #include "TrackStore.h"
+#include "InstrumentIcon.h"
+#include "Appearance.h"
 #include "Renderer.h"
 #include "Tga.h"
 #include "TileIcons.h"
@@ -142,7 +144,7 @@ int TrackTile::LookupGraphic(TrackTileGraphic graphic, bool button_hovering) con
   return (set_offset * graphic_set) + graphic_offset;
 }
 
-void TrackTile::Draw(Renderer &renderer, const Midi *midi, Tga *buttons, Tga *box) const {
+void TrackTile::Draw(Renderer &renderer, const Midi *midi, Tga *buttons, Tga *box, const Tga *icons) const {
 
   const MidiTrack &track = midi->Tracks()[m_track_id];
 
@@ -170,12 +172,14 @@ void TrackTile::Draw(Renderer &renderer, const Midi *midi, Tga *buttons, Tga *bo
   // Write song info to the tile
   int instrument_size = 14;
   // Various only: which ones is said below, when it's pointed at
-  const std::string instrument_name = Layout::Fit(track.InstrumentName(), button_instrument.w - 12, instrument_size, 10);
+  const std::string instrument_name = Layout::Fit(track.InstrumentName(), button_instrument.w - 34, instrument_size, 10);
   if (m_instrument_changeable)
     Layout::DrawButtonBox(renderer, button_instrument);
   // On its box, as a button's words are, in either look; or else on the
   // track's color, which is the same in both, in white
-  TextWriter instrument(95, 14 + (14 - instrument_size) / 2, renderer, false, instrument_size);
+  InstrumentIcon::Draw(renderer, icons, track.InstrumentId(), 92, 9, 22,
+                       m_instrument_changeable ? Appearance::Map(Renderer::ToColor(0xE8, 0xE8, 0xE8)) : White);
+  TextWriter instrument(118, 14 + (14 - instrument_size) / 2, renderer, false, instrument_size);
   if (m_instrument_changeable)
     instrument << instrument_name;
   else

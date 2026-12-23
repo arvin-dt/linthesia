@@ -9,6 +9,7 @@ install_data(
   ,'play_NotesWhiteShadow.tga'
   ,'title_EmptyBox.tga'
   ,'title_Icon.png'
+  ,'instruments.png'
   ,'title_Logo.tga'
   ,'trackbox.tga'
   ,install_dir: graphdir

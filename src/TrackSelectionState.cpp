@@ -30,6 +30,7 @@
 
 #include "TrackStore.h"
 #include "SongInstrument.h"
+#include "InstrumentIcon.h"
 #include "StringUtil.h"
 
 using namespace std;
@@ -998,17 +999,29 @@ void TrackSelectionState::Draw(Renderer &renderer) const {
   while (page_size > 9 && TextWriter::Width(page_text, page_size) > text_width)
     --page_size;
 
-  int tooltip_size = Layout::ButtonFontSize;
-  while (tooltip_size > 9 && TextWriter::Width(m_tooltip, tooltip_size) > text_width)
-    --tooltip_size;
-
   TextWriter pagination(text_x, GetStateHeight() - Layout::SmallFontSize - 30,
                         renderer, true, page_size);
   pagination << Text(page_text, Gray);
 
-  TextWriter tooltip(text_x, GetStateHeight() - Layout::SmallFontSize - 54,
-                     renderer, true, tooltip_size);
-  tooltip << m_tooltip;
+  // In two lines, where one would have to be tiny
+  const int tooltip_y = GetStateHeight() - Layout::SmallFontSize - 54;
+  int tooltip_size = Layout::ButtonFontSize;
+  while (tooltip_size > 12 && TextWriter::Width(m_tooltip, tooltip_size) > text_width)
+    --tooltip_size;
+  vector<string> lines(1, m_tooltip);
+  if (TextWriter::Width(m_tooltip, tooltip_size) > text_width) {
+    size_t cut = m_tooltip.rfind(' ', m_tooltip.size() / 2 + 6);
+    if (cut != string::npos)
+      lines = { m_tooltip.substr(0, cut), m_tooltip.substr(cut + 1) };
+    for (const string &line : lines)
+      while (tooltip_size > 9 && TextWriter::Width(line, tooltip_size) > text_width)
+        --tooltip_size;
+  }
+  for (size_t i = 0; i < lines.size(); ++i) {
+    TextWriter tooltip(text_x, tooltip_y + (lines.size() > 1 ? static_cast<int>(i) * 16 - 10 : 0),
+                       renderer, true, tooltip_size);
+    tooltip << lines[i];
+  }
 
   Tga *buttons = GetTexture(InterfaceButtons);
   Tga *box = GetTexture(TrackPanel);
@@ -1018,7 +1031,7 @@ void TrackSelectionState::Draw(Renderer &renderer) const {
   size_t end = min(static_cast<size_t>((m_current_page+1) * m_tiles_per_page), m_track_tiles.size());
 
   for (size_t i = start; i < end; ++i) {
-    m_track_tiles[i].Draw(renderer, m_state.midi, buttons, box);
+    m_track_tiles[i].Draw(renderer, m_state.midi, buttons, box, GetTexture(InstrumentIcons, true));
     DrawPlayers(renderer, m_track_tiles[i]);
   }
 
@@ -1177,8 +1190,11 @@ void TrackSelectionState::DrawTogether(Renderer &renderer) const {
 // Three columns of them, below the title
 void TrackSelectionState::UpdateInstruments() {
   const vector<int> &choices = SongInstrument::Choices();
-  const int columns = 3, rows = static_cast<int>(choices.size() + columns - 1) / columns, gap = 8, height = 34;
-  const int width = min(240, (GetStateWidth() - 2*Layout::ScreenMarginX - (columns - 1)*gap) / columns);
+  // Four on a wide screen, and as tall as fits
+  const int columns = GetStateWidth() >= 1000 ? 4 : 3, gap = 8;
+  const int rows = static_cast<int>(choices.size() + columns - 1) / columns;
+  const int height = max(34, min(64, (GetStateHeight() - Layout::ScreenMarginY - 30 - 90) / rows - 6));
+  const int width = min(300, (GetStateWidth() - 2*Layout::ScreenMarginX - (columns - 1)*gap) / columns);
   const int left = (GetStateWidth() - columns*width - (columns - 1)*gap) / 2;
   const int top = max(Layout::ScreenMarginY + 30, (GetStateHeight() - rows*(height + 6) - 60) / 2);
   m_instrument_buttons.clear();
@@ -1251,12 +1267,10 @@ void TrackSelectionState::DrawInstruments(Renderer &renderer) const {
   now_text << Text(now, Gray);
 
   const vector<int> &choices = SongInstrument::Choices();
-  for (size_t i = 0; i < choices.size(); ++i) {
-    int size = 14;
-    Layout::DrawTextButton(renderer, m_instrument_buttons[i],
-                           Layout::Fit(InstrumentNames[choices[i]], m_instrument_buttons[i].w - 12, size, 10),
-                           choices[i] == track.InstrumentId());
-  }
+  const Tga *icons = GetTexture(InstrumentIcons, true);
+  for (size_t i = 0; i < choices.size(); ++i)
+    InstrumentIcon::DrawButton(renderer, icons, m_instrument_buttons[i], choices[i],
+                               InstrumentNames[choices[i]], choices[i] == track.InstrumentId());
   Layout::DrawTextButton(renderer, m_instrument_revert, "As in the song", false, m_instrument_changed);
   Layout::DrawTextButton(renderer, m_instrument_revert_all, "All tracks as in the song", false, m_any_instrument_changed);
   Layout::DrawTextButton(renderer, m_instrument_cancel, "Cancel");

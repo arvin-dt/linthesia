@@ -323,18 +323,28 @@ namespace Appearance {
     const double level = (luma <= 64.0) ? luma * base / 64.0
                                         : base + (luma - 64.0) * (text - base) / 191.0;
 
+    // A pale background shows a tint far more than a dark one, and glares with
+    // as much of it: there it's only a hint
+    const double strength = light ? 0.13 : 0.55;
     double tint[3] = { 1.0, 1.0, 1.0 };
     if (hue != NoHue) {
       const SDL_Color h = HueColor(hue);
       const double rgb[3] = { h.r / 255.0, h.g / 255.0, h.b / 255.0 };
       const double l = Luma(rgb[0], rgb[1], rgb[2]);
       for (int i = 0; i < 3; ++i)
-        tint[i] = 1.0 + 0.55 * (rgb[i] - l);
+        tint[i] = 1.0 + strength * (rgb[i] - l);
     }
+
+    // Near white, a channel would be cut off and the tint lost: all are a
+    // little darker instead
+    double over = 0.0;
+    if (light && hue != NoHue)
+      for (int i = 0; i < 3; ++i)
+        over = max(over, level * tint[i] + (in[i] - luma) - 255.0);
 
     Uint8 out[3];
     for (int i = 0; i < 3; ++i) {
-      const double v = level * tint[i] + (in[i] - luma);
+      const double v = level * tint[i] + (in[i] - luma) - over;
       out[i] = static_cast<Uint8>(max(0.0, min(255.0, v)));
     }
 

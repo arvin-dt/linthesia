@@ -16,8 +16,6 @@ enum Texture {
   InterfaceButtons,
   EmptyBox,
   TrackPanel,
-  PlayNotesBlackShadow,
-  PlayNotesWhiteShadow,
   PlayKeyRail,
   PlayKeyShadow,
   TitleIcon,

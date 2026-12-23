@@ -17,6 +17,7 @@
 #include "Textures.h"
 #include "StatIcons.h"
 #include "Appearance.h"
+#include "TrackProperties.h"
 
 #include <iomanip>
 
@@ -24,7 +25,34 @@ using namespace std;
 
 void StatsState::Init() {
   m_everyone = m_state.stats.together;
+
+  const int notes = m_state.stats.notes_user_could_have_played;
+  const double on_time = notes > 0 ? static_cast<double>(m_state.stats.attempt.on_time) / notes : 0;
+  m_timing_tier = on_time >= 0.9 ? 3 : on_time >= 0.7 ? 2 : on_time >= 0.5 ? 1 : 0;
+  const static int Volleys[] = { 0, 3, 8, 18 };
+  m_volleys_left = Volleys[m_timing_tier];
+  m_next_volley = 300000;
+
   Resize();
+}
+
+void StatsState::Celebrate() {
+  const long long delta = GetDeltaMicroseconds();
+  m_celebration.Advance(delta);
+  m_next_volley -= delta;
+  if (m_volleys_left <= 0 || m_next_volley > 0)
+    return;
+  m_next_volley = 220000;
+
+  // Across the bottom, spread out though not in turn. The best gets two at once.
+  const int launches = m_timing_tier == 3 ? 2 : 1;
+  for (int i = 0; i < launches; ++i) {
+    const int n = m_volleys_left * launches + i;
+    const double across = 0.08 + 0.84 * ((n * 7) % 11) / 10.0;
+    m_celebration.Launch(Appearance::GetHitEffect(), GetStateWidth() * across,
+                         GetStateHeight() - Layout::ScreenMarginY, 30, Track::ColorNoteWhite[n % 4]);
+  }
+  --m_volleys_left;
 }
 
 void StatsState::Resize() {
@@ -61,6 +89,7 @@ int StatsState::PianoCommand() {
 void StatsState::Update() {
 
   MouseInfo mouse = Mouse();
+  Celebrate();
 
   // The host goes on with it, or with another: so does this one
   if (Ensemble::HasSong()) {
@@ -236,6 +265,7 @@ void StatsState::Draw(Renderer &renderer) const {
   }
   if (m_everyone) {
     DrawEveryone(renderer);
+    m_celebration.Draw(renderer);
     Layout::DrawFitted(renderer, m_tooltip, m_back_button.x + m_back_button.w + 12, m_continue_button.x - 12,
                        GetStateHeight() - Layout::ScreenMarginY/2, Layout::TitleFontSize);
     return;
@@ -350,6 +380,12 @@ void StatsState::Draw(Renderer &renderer) const {
   grade_label << Text("Grade", Gray);
   TextWriter grade_text(value_x, y + row_height - grade_size * 2 / 3, renderer, false, grade_size);
   grade_text << Text(grade, grade_color);
+  if (m_timing_tier > 0) {
+    const static char *Praise[] = { "", "Good timing!", "Great timing!", "Superb timing!" };
+    TextWriter praise(value_x + TextWriter::Width(grade, grade_size) + 24, y + row_height - font_size * 2 / 3,
+                      renderer, false, font_size);
+    praise << Text(Praise[m_timing_tier], White);
+  }
   y += row_height * 2;
 
   for (int i = 0; i < row_count; ++i) {
@@ -367,6 +403,7 @@ void StatsState::Draw(Renderer &renderer) const {
     }
     y += row_height;
   }
+  m_celebration.Draw(renderer);
 
   Layout::DrawFitted(renderer, m_tooltip, m_back_button.x + m_back_button.w + 12, m_continue_button.x - 12,
                      GetStateHeight() - Layout::ScreenMarginY/2, Layout::TitleFontSize);

@@ -22,8 +22,8 @@
 
 using namespace std;
 
-const KeyboardDisplay::NoteTexDimensions KeyboardDisplay::WhiteNoteDimensions = { 32, 128, 4, 25, 22, 28, 93, 100 };
-const KeyboardDisplay::NoteTexDimensions KeyboardDisplay::BlackNoteDimensions = { 32,  64, 8, 20,  3,  8, 49,  55 };
+const KeyboardDisplay::NoteTexDimensions KeyboardDisplay::WhiteNoteDimensions = { 32, 128, 4, 25, 22, 28, 93, 100, 0 };
+const KeyboardDisplay::NoteTexDimensions KeyboardDisplay::BlackNoteDimensions = { 32,  64, 8, 20,  3,  8, 49,  55, 0 };
 
 struct KeyTexDimensions {
   int tex_width;
@@ -158,6 +158,20 @@ void KeyboardDisplay::DrawMarks(Renderer &renderer, int x, int y, const map<int,
   renderer.SetColor(White);
 }
 
+bool KeyboardDisplay::NoteColumn(int x, int note, int &middle, int &width) const {
+  const KeySizes sizes = GetKeySizes();
+  TranslatedNote probe;
+  probe.note_id = note;
+  probe.start = 0;
+  probe.end = 1;
+  NoteBox box;
+  if (!GetNoteBox(probe, sizes, x + sizes.x_offset, 0, 1000000, 0, box))
+    return false;
+  middle = box.x + box.w / 2;
+  width = box.w;
+  return true;
+}
+
 int KeyboardDisplay::KeysTop(int y) const {
   return y + GetKeySizes().y_offset;
 }
@@ -174,7 +188,7 @@ int KeyboardDisplay::KeyLeft(int x, int note) const {
   return right;
 }
 
-void KeyboardDisplay::Draw(Renderer &renderer, const Tga *key_tex[2], const Tga *note_tex[2], int x, int y,
+void KeyboardDisplay::Draw(Renderer &renderer, const Tga *key_tex[2], int x, int y,
                            const TranslatedNoteSet &notes, microseconds_t show_duration, microseconds_t current_time,
                            const vector<Track::Properties> &track_properties,
                            const MidiEventMicrosecondList &bar_line_usecs) {
@@ -200,27 +214,26 @@ void KeyboardDisplay::Draw(Renderer &renderer, const Tga *key_tex[2], const Tga 
   DrawBars(renderer, x+x_offset, y, y_offset, y_roll_under, final_width,
            show_duration, current_time, bar_line_usecs);
 
-  // Do two passes on the notes, the first for note shadows and the second
-  // for the note blocks themselves.  This is to avoid shadows being drawn
-  // on top of notes.
-  renderer.SetColor(Renderer::ToColor(255, 255, 255));
-  DrawNotePass(renderer, note_tex[0], note_tex[1], x + x_offset, y, notes, show_duration,
-               current_time, track_properties, WhiteNoteDimensions, BlackNoteDimensions);
-
   // The notes themselves and the black keys are made at the size they're
   // shown, in pixels of the screen
   const double ui_scale = Compatible::GetUIScale();
   const auto sized = [&](const NoteTexDimensions &d, int width, NoteTexDimensions &out) {
     const double k = min(8.0, max(1.0, ui_scale * width / (d.right - d.left)));
+    // Top and bottom stop growing with wide keys, so a short note stays short
+    const double widest = min(width, KeyArt::WidestDetail);
+    const double ky = min(8.0, max(1.0, ui_scale * widest / (d.right - d.left)));
     const auto n = [k](int v) { return static_cast<int>(lround(v * k)); };
-    out = { n(d.tex_width), n(d.tex_height), n(d.left), n(d.right),
-            n(d.crown_start), n(d.crown_end), n(d.heel_start), n(d.heel_end) };
-    return KeyArt::Notes(&d == &BlackNoteDimensions, out.tex_width, out.tex_height,
-                         out.left, out.right, out.crown_start, out.heel_end);
+    const auto m = [ky](int v) { return static_cast<int>(lround(v * ky)); };
+    out = { n(d.tex_width), m(d.tex_height), n(d.left), n(d.right),
+            m(d.crown_start), m(d.crown_end), m(d.heel_start), m(d.heel_end),
+            widest / (d.right - d.left) / ky };
+    return KeyArt::Notes(Appearance::GetNoteStyle(), &d == &BlackNoteDimensions, out.tex_width, out.tex_height,
+                         out.left, out.right, out.crown_start, out.heel_end, out.crown_end, out.heel_start);
   };
   NoteTexDimensions white_art, black_art;
   const Tga *white_tex = sized(WhiteNoteDimensions, white_width + 2, white_art);
   const Tga *black_tex = sized(BlackNoteDimensions, black_width + 2, black_art);
+  renderer.SetColor(Renderer::ToColor(255, 255, 255));
   DrawNotePass(renderer, white_tex, black_tex, x + x_offset, y, notes, show_duration,
                current_time, track_properties, white_art, black_art);
 
@@ -489,6 +502,8 @@ void KeyboardDisplay::DrawNote(Renderer &renderer, const Tga *tex, const NoteTex
   const double full_tex_width = d.tex_width * width_scale;
   const double left_offset = d.left * width_scale;
 
+  const double down_scale = d.down > 0 ? d.down : width_scale;
+
   const int src_x = (color_id * d.tex_width);
   const int dest_x = int(x - left_offset);
   const int dest_w = int(full_tex_width);
@@ -499,8 +514,8 @@ void KeyboardDisplay::DrawNote(Renderer &renderer, const Tga *tex, const NoteTex
   // - Heel (fixed (relative) height)
 
   // Force the note to be at least as large as the crown + heel height
-  const double crown_h = (d.crown_end - d.crown_start) * width_scale;
-  const double heel_h = (d.heel_end - d.heel_start) * width_scale;
+  const double crown_h = (d.crown_end - d.crown_start) * down_scale;
+  const double heel_h = (d.heel_end - d.heel_start) * down_scale;
   const double min_height = crown_h + heel_h + 1.0;
 
   if (h < min_height) {
@@ -509,12 +524,11 @@ void KeyboardDisplay::DrawNote(Renderer &renderer, const Tga *tex, const NoteTex
     y -= diff;
   }
 
-  // We actually use the width scale in height calculations
-  // to keep the proportions fixed.
-  const double crown_start_offset = d.crown_start * width_scale;
-  const double crown_end_offset = d.crown_end * width_scale;
-  const double heel_height = double(d.heel_end - d.heel_start) * width_scale;
-  const double bottom_height = double(d.tex_height - d.heel_end) * width_scale;
+  // Heights have a scale of their own
+  const double crown_start_offset = d.crown_start * down_scale;
+  const double crown_end_offset = d.crown_end * down_scale;
+  const double heel_height = double(d.heel_end - d.heel_start) * down_scale;
+  const double bottom_height = double(d.tex_height - d.heel_end) * down_scale;
 
   const int dest_y1 = int(y - crown_start_offset);
   const int dest_y2 = int(dest_y1 + crown_end_offset);
@@ -522,8 +536,18 @@ void KeyboardDisplay::DrawNote(Renderer &renderer, const Tga *tex, const NoteTex
   const int dest_y4 = int(dest_y3 + bottom_height);
 
   renderer.DrawStretchedTga(tex, dest_x, dest_y1, dest_w, dest_y2 - dest_y1, src_x, 0, d.tex_width, d.crown_end);
-  renderer.DrawStretchedTga(tex, dest_x, dest_y2, dest_w, dest_y3 - dest_y2, src_x, d.crown_end,
-                            d.tex_width, d.heel_start - d.crown_end);
+  // A patterned note repeats its middle, as much of it as there's room for,
+  // rather than stretch or squash it
+  const int middle = d.heel_start - d.crown_end;
+  const int natural = max(1, static_cast<int>(lround(middle * down_scale)));
+  const bool patterned = Appearance::GetNoteStyle() != "classic";
+  for (int from = dest_y2; from < dest_y3; from += natural) {
+    const int to = patterned ? min(dest_y3, from + natural) : dest_y3;
+    const int source = patterned ? max(1, min(middle, static_cast<int>(lround((to - from) / down_scale)))) : middle;
+    renderer.DrawStretchedTga(tex, dest_x, from, dest_w, to - from, src_x, d.crown_end, d.tex_width, source);
+    if (!patterned)
+      break;
+  }
 
   renderer.DrawStretchedTga(tex, dest_x, dest_y3, dest_w, dest_y4 - dest_y3, src_x, d.heel_start,
                             d.tex_width, d.tex_height - d.heel_start);

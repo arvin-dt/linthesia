@@ -46,11 +46,14 @@ namespace Appearance {
 
   static string backdrop, backdrop_picture;
   static int backdrop_dim = 1;
+  static string note_style = "classic", hit_effect = "sparks";
 
   static void ResetBackdrop() {
     backdrop.clear();
     backdrop_picture.clear();
     backdrop_dim = 1;
+    note_style = "classic";
+    hit_effect = "sparks";
   }
 
   const static char *FileName = "appearance.ini";
@@ -174,6 +177,11 @@ namespace Appearance {
       };
       backdrop = text("backdrop");
       backdrop_picture = text("backdrop_picture");
+      const string notes = text("note_style"), effect = text("hit_effect");
+      if (!notes.empty())
+        note_style = notes;
+      if (!effect.empty())
+        hit_effect = effect;
       const int dim = g_key_file_get_integer(file, Group, "backdrop_dim", &error);
       if (!error && dim >= 0 && dim <= 2)
         backdrop_dim = dim;
@@ -196,6 +204,8 @@ namespace Appearance {
     g_key_file_set_string(file, Group, "backdrop", backdrop.c_str());
     g_key_file_set_string(file, Group, "backdrop_picture", backdrop_picture.c_str());
     g_key_file_set_integer(file, Group, "backdrop_dim", backdrop_dim);
+    g_key_file_set_string(file, Group, "note_style", note_style.c_str());
+    g_key_file_set_string(file, Group, "hit_effect", hit_effect.c_str());
 
     GError *error = nullptr;
     if (!g_key_file_save_to_file(file, ProfileSettings::WritePath(FileName).c_str(), &error))
@@ -265,6 +275,11 @@ namespace Appearance {
   void SetBackdropPicture(const string &path) { backdrop_picture = path; }
   int GetBackdropDim() { return backdrop_dim; }
   void SetBackdropDim(int dim) { backdrop_dim = max(0, min(2, dim)); }
+
+  const string &GetNoteStyle() { return note_style; }
+  void SetNoteStyle(const string &style) { note_style = style; }
+  const string &GetHitEffect() { return hit_effect; }
+  void SetHitEffect(const string &effect) { hit_effect = effect; }
 
   const Font &GetFont() { return font; }
   void SetFont(const Font &value) { font = value; }

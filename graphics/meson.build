@@ -5,8 +5,6 @@ install_data(
   ,'InterfaceButtons.tga'
   ,'play_KeyRail.tga'
   ,'play_KeyShadow.tga'
-  ,'play_NotesBlackShadow.tga'
-  ,'play_NotesWhiteShadow.tga'
   ,'title_EmptyBox.tga'
   ,'title_Icon.png'
   ,'instruments.png'

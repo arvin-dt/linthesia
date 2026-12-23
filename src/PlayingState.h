@@ -24,6 +24,7 @@
 #include "Streak.h"
 #include "StatIcons.h"
 #include "Fireworks.h"
+#include "HitEffects.h"
 #include "SheetView.h"
 #include "KeyboardDisplay.h"
 #include "MidiComm.h"
@@ -437,6 +438,7 @@ private:
 
   Streak m_streak;
   Fireworks m_fireworks;
+  HitEffects m_hit_effects;
   std::string m_praise;
   microseconds_t m_praise_left = 0;
   void countStreak(microseconds_t note_start);

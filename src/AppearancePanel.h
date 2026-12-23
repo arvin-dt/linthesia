@@ -64,6 +64,7 @@ private:
   ButtonState m_system;
   ButtonState m_font;
   ButtonState m_backdrop;
+  std::vector<ButtonState> m_styles, m_effects;
   std::vector<ButtonState> m_backdrops;
   std::vector<ButtonState> m_dims;
   ButtonState m_choose_picture;

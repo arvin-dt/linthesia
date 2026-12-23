@@ -2014,6 +2014,15 @@ void PlayingState::HandleNote(MidiEvent ev) {
 
     logPress(note_number, &*closest_match, false);
 
+    // Right on time, as the statistics count it
+    const long long off = static_cast<long long>(cur_time - closest_match->start) * 100 /
+                          max(1, m_state.song_speed) + m_wait_time;
+    int middle = 0, width = 0;
+    if (llabs(off) <= AttemptRecorder::OnTimeWindow && !isSheetFull() &&
+        m_keyboard->NoteColumn(Layout::ScreenMarginX, closest_match->note_id, middle, width))
+      m_hit_effects.Launch(Appearance::GetHitEffect(), middle, m_keyboard->KeysTop(m_notes_top), width,
+                           Track::ColorNoteWhite[note_color]);
+
     // Adjust our statistics
     recordHit(*closest_match);
     countStreak(closest_match->start);
@@ -2642,6 +2651,8 @@ void PlayingState::drawStreak(Renderer &renderer) const {
   const static int ShownFrom = 5;
 
   m_fireworks.Draw(renderer, m_keyboard->KeysTop(m_notes_top));
+  if (!isSheetFull())
+    m_hit_effects.Draw(renderer);
 
   // There's only music where they would be
   if (isSheetFull()) {
@@ -2726,6 +2737,7 @@ void PlayingState::Update() {
 
   const microseconds_t frame_time = static_cast<microseconds_t>(GetDeltaMicroseconds());
   m_fireworks.Advance(frame_time);
+  m_hit_effects.Advance(frame_time);
   m_praise_left = max<microseconds_t>(0, m_praise_left - frame_time);
   m_no_piano_left = max<microseconds_t>(0, m_no_piano_left - frame_time);
   m_together_message_left = max<microseconds_t>(0, m_together_message_left - frame_time);
@@ -3099,15 +3111,13 @@ void PlayingState::Draw(Renderer &renderer) const {
   const Tga *key_tex[2] = { GetTexture(PlayKeyRail),
                             GetTexture(PlayKeyShadow) };
 
-  const Tga *note_tex[2] = { GetTexture(PlayNotesWhiteShadow, true),
-                             GetTexture(PlayNotesBlackShadow, true) };
   renderer.ForceTexture(0);
 
   // Draw a keyboard, fallen keys and background for them. Not under the
   // sheet music alone.
   const static TranslatedNoteSet NoNotes;
   if (!(m_sheet.IsShown() && m_sheet.IsOnly()))
-    m_keyboard->Draw(renderer, key_tex, note_tex, Layout::ScreenMarginX, m_notes_top, isSheetFull() ? NoNotes : m_notes, m_show_duration,
+    m_keyboard->Draw(renderer, key_tex, Layout::ScreenMarginX, m_notes_top, isSheetFull() ? NoNotes : m_notes, m_show_duration,
                      m_state.midi->GetSongPositionInMicroseconds(), m_state.track_properties,
                      m_state.midi->GetBarLines());
 

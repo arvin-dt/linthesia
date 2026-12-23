@@ -24,7 +24,7 @@ using namespace std;
 
 // Labels on the left, controls on the right
 const static int PanelWidth = 340;
-const static int PanelHeight = 346;
+const static int PanelHeight = 426;
 const static int PanelPadding = 14;
 const static int LabelWidth = 84;
 const static int ControlWidth = PanelWidth - 2*PanelPadding - LabelWidth;
@@ -37,6 +37,12 @@ const static int ShadeCount = sizeof(Shades) / sizeof(Shades[0]);
 
 const static int SwatchHues[] = { Appearance::NoHue, 0, 30, 55, 120, 180, 220, 285 };
 const static int SwatchCount = sizeof(SwatchHues) / sizeof(SwatchHues[0]);
+
+// The falling notes, and what a note hit on time bursts into
+const static char *StyleKeys[4] = { "classic", "ice", "rock", "lava" };
+const static char *StyleNames[4] = { "Classic", "Ice", "Rock", "Lava" };
+const static char *EffectKeys[4] = { "off", "sparks", "fire", "drops" };
+const static char *EffectNames[4] = { "Off", "Sparks", "Fire", "Drops" };
 
 static SDL_Color Gray8(int v) {
   return Renderer::ToColor(v, v, v);
@@ -100,6 +106,13 @@ void AppearancePanel::Resize(int width, int height) {
   m_hue_bar = ButtonState(x, y + 164, ControlWidth, 20);
   m_font = ButtonState(x, y + 204, ControlWidth, 28);
   m_backdrop = ButtonState(x, y + 244, ControlWidth, 28);
+  m_styles.clear();
+  m_effects.clear();
+  const int quarter = (ControlWidth + 4) / 4;
+  for (int i = 0; i < 4; ++i) {
+    m_styles.push_back(ButtonState(x + i * quarter, y + 284, quarter - 4, 28));
+    m_effects.push_back(ButtonState(x + i * quarter, y + 324, quarter - 4, 28));
+  }
 
   // Font list
   const int button_y = height - 56;
@@ -194,6 +207,8 @@ void AppearancePanel::Update(const MouseInfo &mouse) {
     // Not from when it was last open
     for (ButtonState *b : { &m_dark, &m_light, &m_system, &m_font, &m_backdrop, &m_level_bar, &m_hue_bar })
       b->Update(mouse);
+    for (ButtonState &b : m_styles) b.Update(mouse);
+    for (ButtonState &b : m_effects) b.Update(mouse);
   }
 }
 
@@ -277,6 +292,21 @@ void AppearancePanel::UpdatePanel(const MouseInfo &mouse) {
   if (m_drag != NoDrag && !mouse.held.left) {
     m_drag = NoDrag;
     Appearance::Save();
+  }
+
+  for (int i = 0; i < 4; ++i) {
+    m_styles[i].Update(mouse);
+    m_effects[i].Update(mouse);
+    if (m_styles[i].hovering) m_tooltip = "What the falling notes look like.";
+    if (m_effects[i].hovering) m_tooltip = "For a note you hit right on time.";
+    if (can_click && m_styles[i].hit) {
+      Appearance::SetNoteStyle(StyleKeys[i]);
+      Appearance::Save();
+    }
+    if (can_click && m_effects[i].hit) {
+      Appearance::SetHitEffect(EffectKeys[i]);
+      Appearance::Save();
+    }
   }
 
   if (m_backdrop.hovering) m_tooltip = "What is behind the falling notes.";
@@ -457,6 +487,12 @@ void AppearancePanel::DrawPanel(Renderer &renderer) const {
   label("Any color", m_hue_bar);
   label("Font", m_font);
   label("Playing", m_backdrop);
+  label("Notes", m_styles[0]);
+  label("On time", m_effects[0]);
+  for (int i = 0; i < 4; ++i) {
+    DrawTextButton(renderer, m_styles[i], StyleNames[i], Appearance::GetNoteStyle() == StyleKeys[i]);
+    DrawTextButton(renderer, m_effects[i], EffectNames[i], Appearance::GetHitEffect() == EffectKeys[i]);
+  }
 
   DrawTextButton(renderer, m_dark, "Dark", Appearance::GetTheme() == Appearance::Dark);
   DrawTextButton(renderer, m_light, "Light", Appearance::GetTheme() == Appearance::Light);

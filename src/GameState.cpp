@@ -26,8 +26,6 @@ const static char* TextureResourceNames[_TextureEnumCount] = {
   "InterfaceButtons",
   "title_EmptyBox",
   "trackbox",
-  "play_NotesBlackShadow",
-  "play_NotesWhiteShadow",
   "play_KeyRail",
   "play_KeyShadow",
   "title_Icon",

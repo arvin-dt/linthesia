@@ -17,6 +17,7 @@
 #include <vector>
 #include "HomeButton.h"
 #include "FullscreenButton.h"
+#include "HitEffects.h"
 #include "MenuLayout.h"
 
 class StatsState : public GameState {
@@ -48,6 +49,14 @@ private:
   std::vector<Ensemble::Score> m_scores;
 
   std::string m_tooltip;
+
+  // For good timing, the bursts of play go off again: from 1 to 3 by the
+  // share of the song's notes hit on time, 0 below half of them
+  void Celebrate();
+  int m_timing_tier = 0;
+  int m_volleys_left = 0;
+  long long m_next_volley = 0;  // microseconds from now
+  HitEffects m_celebration;
 
   SharedState m_state;
   FullscreenButton m_fullscreen;

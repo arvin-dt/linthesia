@@ -71,6 +71,13 @@ namespace Appearance {
   int GetBackdropDim();
   void SetBackdropDim(int dim);
 
+  // "classic", "ice", "rock" or "lava"
+  const std::string &GetNoteStyle();
+  void SetNoteStyle(const std::string &style);
+  // What a note hit on time bursts into: "sparks", "fire", "drops" or "off"
+  const std::string &GetHitEffect();
+  void SetHitEffect(const std::string &effect);
+
   const Font &GetFont();
   void SetFont(const Font &font);
 

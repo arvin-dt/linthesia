@@ -29,7 +29,7 @@ public:
 
   KeyboardDisplay(const Keyboard& keyboard, int pixelWidth, int pixelHeight);
 
-  void Draw(Renderer &renderer, const Tga *key_tex[2], const Tga *note_tex[2],
+  void Draw(Renderer &renderer, const Tga *key_tex[2],
             int x, int y, const TranslatedNoteSet &notes, microseconds_t show_duration,
             microseconds_t current_time, const std::vector<Track::Properties> &track_properties,
             const MidiEventMicrosecondList &bar_line_usecs);
@@ -44,6 +44,9 @@ public:
   // Left edge of a key, or the end of the keyboard on its side. And the top of all keys.
   int KeyLeft(int x, int note) const;
   int KeysTop(int y) const;
+
+  // Middle and width of the notes falling on a key. False if it isn't shown.
+  bool NoteColumn(int x, int note, int &middle, int &width) const;
 
   void SetKeyActive(const std::string &key_name, bool active, Track::TrackColor color);
 
@@ -81,6 +84,10 @@ private:
 
     int heel_start;
     int heel_end;
+
+    // Of one made for its size: how much of the screen a row of it covers.
+    // 0 if the same as across.
+    double down;
   };
 
   const static NoteTexDimensions WhiteNoteDimensions;

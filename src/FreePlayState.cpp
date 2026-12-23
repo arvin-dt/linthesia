@@ -1511,8 +1511,6 @@ void FreePlayState::Draw(Renderer &renderer) const {
   const Tga *key_tex[2] = { GetTexture(PlayKeyRail),
                             GetTexture(PlayKeyShadow) };
 
-  const Tga *note_tex[2] = { GetTexture(PlayNotesWhiteShadow, true),
-                             GetTexture(PlayNotesBlackShadow, true) };
   renderer.ForceTexture(0);
 
   // What is being replaced isn't shown
@@ -1521,7 +1519,7 @@ void FreePlayState::Draw(Renderer &renderer) const {
   hands[0].color = Track::TangoChameleon;
   hands[1].color = Track::TangoOrange;
   const TranslatedNoteSet none;
-  m_keyboard->Draw(renderer, key_tex, note_tex, Layout::ScreenMarginX, 0, IsRecording() ? none : m_shown,
+  m_keyboard->Draw(renderer, key_tex, Layout::ScreenMarginX, 0, IsRecording() ? none : m_shown,
                    m_show_duration, m_position, hands, m_bar_lines);
 
   if (m_split_on) {

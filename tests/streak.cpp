@@ -123,6 +123,22 @@ static void TestFireworks() {
   CHECK(!large.Active());
 }
 
+static void TestHitEffects() {
+  HitEffects effects;
+  const SDL_Color color = { 10, 200, 90, 255 };
+  effects.Launch("off", 100, 100, 20, color);
+  CHECK(effects.Count() == 0);
+  for (const char *kind : { "sparks", "fire", "drops" })
+    effects.Launch(kind, 100, 100, 20, color);
+  CHECK(effects.Count() > 30);
+  for (int i = 0; i < 100; ++i)
+    effects.Launch("fire", 100, 100, 20, color);
+  CHECK(effects.Count() <= 700);
+  for (int i = 0; i < 100; ++i)
+    effects.Advance(16000);
+  CHECK(effects.Count() == 0);
+}
+
 // All at once, as the notes of a chord have to be held together
 static void Play(const vector<int> &notes) {
   for (int status : { 0x90, 0x80 })
@@ -157,6 +173,8 @@ static void TestPlaying() {
   CHECK(s_play->m_recorder.Get().hand == "both");
 
   PlayUntil(5);
+  // Each was played right on time
+  CHECK(s_play->m_hit_effects.Count() > 0);
   CHECK(s_play->m_fireworks.Active() && s_play->m_praise == "Nice!" && s_play->m_praise_left > 0);
   for (int i = 0; i < 12; ++i)
     s_play->m_fireworks.Advance(16000);
@@ -217,6 +235,17 @@ static void TestPlaying() {
   SharedState after = s_play->m_state;
   after.stats.attempt = s_play->m_recorder.Get();
   Start(new StatsState(after));
+  after.stats.attempt.on_time = 0;
+  Start(new StatsState(after));
+  CHECK(Is<StatsState>()->m_timing_tier == 0);
+  after.stats.attempt.on_time = after.stats.notes_user_could_have_played;
+  Start(new StatsState(after));
+  StatsState *page = Is<StatsState>();
+  CHECK(page->m_timing_tier == 3);
+  // Without waiting for it
+  page->m_next_volley = 0;
+  Frame();
+  CHECK(page->m_celebration.Count() > 0);
   Screenshot("streak-stats");
   Start(new TrackSelectionState(after));
   LeaveMouse();
@@ -645,6 +674,7 @@ int main(int argc, char **argv) {
   TestRewards();
   TestSaves();
   TestFireworks();
+  TestHitEffects();
   TestPlaying();
   TestModes();
   TestPianoKeys();

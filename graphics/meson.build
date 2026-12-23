@@ -10,6 +10,7 @@ install_data(
   ,'title_EmptyBox.tga'
   ,'title_Icon.png'
   ,'instruments.png'
+  ,'avatars.png'
   ,'title_Logo.tga'
   ,'trackbox.tga'
   ,install_dir: graphdir

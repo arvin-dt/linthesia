@@ -55,6 +55,7 @@ dependencies = platform_dependencies + [
 
 game_sources = files(
   'Appearance.cpp',
+  'Avatar.cpp',
   'Backdrop.cpp',
   'AppearancePanel.cpp',
   'ProfilePanel.cpp',

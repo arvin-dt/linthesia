@@ -6,6 +6,8 @@
 
 #include "ProfilePanel.h"
 #include "Appearance.h"
+#include "Avatar.h"
+#include "FilePicker.h"
 #include "Header.h"
 #include "ProfileSettings.h"
 #include "Renderer.h"
@@ -163,6 +165,10 @@ static void DrawTextButton(Renderer &renderer, const ButtonState &b, const strin
 void ProfilePanel::Refresh() {
   m_profiles = Progress::Profiles();
   m_current = Progress::Current();
+  m_pictures.clear();
+  for (const Progress::Profile &profile : m_profiles)
+    m_pictures.push_back(Avatar::Get(profile.id));
+  m_current_picture = Avatar::Get(m_current.id);
   m_page = max(0, min(m_page, PageCount() - 1));
 }
 
@@ -187,14 +193,28 @@ void ProfilePanel::Resize(int width, int height) {
     m_button.y = 12;
 
   const int y = height - 56;
-  m_new     = ButtonState(left + 24,  y, 110, 32);
-  m_save_as = ButtonState(left + 142, y, 110, 32);
-  m_rename  = ButtonState(left + 260, y, 90, 32);
-  m_prev   = ButtonState(left + 374, y, 90, 32);
-  m_next   = ButtonState(left + 472, y, 90, 32);
+  // Right of the Home button
+  m_new     = ButtonState(left + 56,  y, 110, 32);
+  m_save_as = ButtonState(left + 174, y, 110, 32);
+  m_rename  = ButtonState(left + 292, y, 90, 32);
+  m_prev   = ButtonState(left + 390, y, 90, 32);
+  m_next   = ButtonState(left + 488, y, 90, 32);
   m_close  = ButtonState(width - left - 134, y, 110, 32);
   m_ok     = ButtonState(width/2 - 120, height/2 + 30, 110, 32);
   m_cancel = ButtonState(width/2 + 10,  height/2 + 30, 110, 32);
+
+  m_picture = ButtonState(width - left - 180, 14, 180, 30);
+  m_from_file = ButtonState(left + 56, y, 190, 32);
+  m_back = m_close;
+
+  // Those to choose among, and none, in rows of six or so
+  const int across = width >= 1000 ? 9 : 6;
+  const int down = (Avatar::Count + 1 + across - 1) / across;
+  const int cell = max(48, min(104, min((width - 2*left) / across, (y - 90) / down)));
+  m_faces.clear();
+  for (int i = 0; i <= Avatar::Count; ++i)
+    m_faces.push_back(ButtonState((width - across * cell) / 2 + i % across * cell + 4,
+                                  76 + i / across * cell + 4, cell - 8, cell - 8));
 
   m_rows.clear();
   for (int row_y = 70; row_y + 34 < y - 10; row_y += 40)
@@ -213,13 +233,57 @@ void ProfilePanel::Edit(Editing editing) {
     TextInput::Begin(editing == Renaming ? m_current.name : editing == SavingAs ? TextInput::CopyName(m_current.name) : "");
 }
 
+void ProfilePanel::ChoosePicture(const string &picture) {
+  Avatar::Set(m_current.id, picture);
+  m_choosing = false;
+  Refresh();
+}
+
+void ProfilePanel::UpdatePictures(const MouseInfo &mouse) {
+  const string chosen = FilePicker::TakePicture();
+  if (!chosen.empty()) {
+    const string round = Avatar::FromFile(chosen);
+    if (!round.empty())
+      ChoosePicture(round);
+    else
+      m_error = "That file couldn't be read as a picture.";
+    return;
+  }
+
+  m_back.Update(mouse);
+  if (m_back.hit) {
+    m_choosing = false;
+    return;
+  }
+
+  m_from_file.Update(mouse);
+  if (m_from_file.hit && FilePicker::Available()) {
+    const char *home = g_get_home_dir();
+    m_error = FilePicker::StartPicture(home ? home : "/") ? "Choose it in the other window." : "";
+  }
+
+  // The first is none
+  for (size_t i = 0; i < m_faces.size(); ++i) {
+    m_faces[i].Update(mouse);
+    if (m_faces[i].hit) {
+      ChoosePicture(i == 0 ? "" : STRING(i));
+      return;
+    }
+  }
+}
+
 void ProfilePanel::Close() {
+  m_choosing = false;
   if (m_editing != NotEditing)
     Edit(NotEditing);
   m_open = false;
 }
 
 void ProfilePanel::OnEnter() {
+  if (m_choosing) {
+    m_choosing = false;
+    return;
+  }
   if (m_editing == NotEditing) {
     m_open = false;
     return;
@@ -240,7 +304,9 @@ void ProfilePanel::OnEnter() {
 }
 
 void ProfilePanel::OnEscape() {
-  if (m_editing != NotEditing)
+  if (m_choosing)
+    m_choosing = false;
+  else if (m_editing != NotEditing)
     Edit(NotEditing);
   else
     m_open = false;
@@ -272,6 +338,19 @@ void ProfilePanel::Update(const MouseInfo &mouse) {
       OnEnter();
     else if (m_cancel.hit)
       OnEscape();
+    return;
+  }
+
+  if (m_choosing) {
+    UpdatePictures(mouse);
+    return;
+  }
+
+  m_picture.Update(mouse);
+  if (m_picture.hit) {
+    m_choosing = true;
+    m_error.clear();
+    for (ButtonState &b : m_faces) b.Update(mouse);
     return;
   }
 
@@ -315,7 +394,41 @@ void ProfilePanel::Draw(Renderer &renderer) const {
   string name = Progress::IsOpen() ? ToLatin1(m_current.name) : "Unavailable";
   if (name.size() > 14)
     name = name.substr(0, 12) + "..";
-  Layout::DrawIconButton(renderer, m_button, Layout::IconProfile, name);
+  if (m_current_picture.empty()) {
+    Layout::DrawIconButton(renderer, m_button, Layout::IconProfile, name);
+    return;
+  }
+
+  // The picture where the icon is, with the name after it
+  Layout::DrawButtonBox(renderer, m_button);
+  const int face = m_button.h - 4, gap = 5;
+  int size = 14;
+  while (size > 9 && TextWriter::Width(name, size) > m_button.w - 8 - face - gap)
+    --size;
+  const int left = m_button.x + (m_button.w - face - gap - TextWriter::Width(name, size)) / 2;
+  Avatar::Draw(renderer, m_current_picture, m_current.name, left, m_button.y + 2, face);
+  TextWriter writer(left + face + gap, m_button.y + m_button.h/2 - size * 2 / 3, renderer, false, size);
+  writer << name;
+}
+
+void ProfilePanel::DrawPictures(Renderer &renderer) const {
+  TextWriter title(Header::TextX + 8, 16, renderer, false, Layout::TitleFontSize);
+  title << "Picture of " + ToLatin1(m_current.name);
+
+  for (size_t i = 0; i < m_faces.size(); ++i) {
+    const ButtonState &b = m_faces[i];
+    const string picture = i == 0 ? "" : STRING(i);
+    if (picture == m_current_picture || b.hovering)
+      Layout::DrawButtonBox(renderer, ButtonState(b.x - 4, b.y - 4, b.w + 8, b.h + 8), picture == m_current_picture);
+    Avatar::Draw(renderer, picture, m_current.name, b.x, b.y, b.w);
+  }
+
+  if (FilePicker::Available())
+    DrawTextButton(renderer, m_from_file, "Choose a picture...");
+  DrawTextButton(renderer, m_back, "Back");
+
+  TextWriter error(m_width / 2, m_back.y - 24, renderer, true, 14);
+  error << m_error;
 }
 
 void ProfilePanel::DrawList(Renderer &renderer) const {
@@ -323,6 +436,11 @@ void ProfilePanel::DrawList(Renderer &renderer) const {
   renderer.SetColor(Shade(0x40));
   renderer.DrawQuad(0, 0, m_width, m_height);
   renderer.SetColor(White);
+
+  if (m_choosing) {
+    DrawPictures(renderer);
+    return;
+  }
 
   if (m_editing != NotEditing) {
     TextWriter title(m_width/2, m_height/2 - 80, renderer, true, Layout::TitleFontSize);
@@ -350,8 +468,12 @@ void ProfilePanel::DrawList(Renderer &renderer) const {
 
     DrawTextButton(renderer, m_rows[i], ToLatin1(m_profiles[index].name),
                    m_profiles[index].id == m_current.id);
+    const int face = m_rows[i].h - 6;
+    Avatar::Draw(renderer, index < m_pictures.size() ? m_pictures[index] : "", m_profiles[index].name,
+                 m_rows[i].x + 6, m_rows[i].y + 3, face);
   }
 
+  DrawTextButton(renderer, m_picture, "Change picture");
   DrawTextButton(renderer, m_new, "New profile");
   DrawTextButton(renderer, m_save_as, "Save as...");
   DrawTextButton(renderer, m_rename, "Rename");

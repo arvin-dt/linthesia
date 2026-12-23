@@ -22,9 +22,14 @@ namespace ProfileSettings {
     return string(g_get_user_config_dir()) + "/linthesia";
   }
 
-  static string Dir() {
-    const long long id = Progress::Current().id;
+  static string Dir(long long id) {
     return id > 0 ? STRING(BaseDir() << "/profiles/" << id) : BaseDir();
+  }
+
+  static string Dir() { return Dir(Progress::Current().id); }
+
+  string PathOf(long long profile, const string &filename) {
+    return Dir(profile) + "/" + filename;
   }
 
   string ReadPath(const string &filename) {

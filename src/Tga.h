@@ -20,6 +20,8 @@ public:
 
   // name.tga, or name.png, in the folder of the graphics
   static Tga *Load(const std::string &resource_name);
+  // A PNG anywhere, as it is, whatever the theme. 0 if it can't be read.
+  static Tga *LoadPicture(const std::string &path);
   // RGBA, rows from the bottom up
   static Tga *FromPixels(const unsigned char *bottom_up_rgba, unsigned int width, unsigned int height);
   static void Release(Tga *tga);

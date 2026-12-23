@@ -47,6 +47,7 @@ public:
 
   // The list covers the screen, like the font list
   bool IsOpen() const { return m_open; }
+  bool IsChoosingPicture() const { return m_choosing; }
   void DrawList(Renderer &renderer) const;
 
   void Close();
@@ -70,9 +71,17 @@ private:
   void Refresh();
   void Edit(Editing editing);
   int PageCount() const;
+  void UpdatePictures(const MouseInfo &mouse);
+  void DrawPictures(Renderer &renderer) const;
+  void ChoosePicture(const std::string &picture);
 
   ButtonState m_button, m_new, m_save_as, m_rename, m_close, m_prev, m_next, m_ok, m_cancel;
   std::vector<ButtonState> m_rows;
+  ButtonState m_picture, m_from_file, m_back;
+  std::vector<ButtonState> m_faces;
+  std::vector<std::string> m_pictures;  // of m_profiles
+  std::string m_current_picture;
+  bool m_choosing = false;
   std::vector<Progress::Profile> m_profiles;
   Progress::Profile m_current;
 

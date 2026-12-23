@@ -69,6 +69,15 @@ static Tga *LoadPng(const string &path) {
   return tga;
 }
 
+Tga *Tga::LoadPicture(const string &path) {
+  try {
+    return LoadPng(path);
+  }
+  catch (const LinthesiaError &) {
+    return nullptr;
+  }
+}
+
 Tga *Tga::FromPixels(const unsigned char *bottom_up_rgba, unsigned int width, unsigned int height) {
   return BuildFromParameters(bottom_up_rgba, width, height, 32);
 }

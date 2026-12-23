@@ -17,6 +17,9 @@ namespace ProfileSettings {
   // it uses the ones from before there were profiles.
   std::string ReadPath(const std::string &filename);
 
+  // The file of any profile, which may not exist
+  std::string PathOf(long long profile, const std::string &filename);
+
   // Where to write it, in a directory that exists
   std::string WritePath(const std::string &filename);
 

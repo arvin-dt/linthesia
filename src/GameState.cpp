@@ -16,6 +16,7 @@
 
 // For FPS display
 #include "TextWriter.h"
+#include "Session.h"
 #include <iomanip>
 
 using namespace std;
@@ -290,6 +291,21 @@ void GameStateManager::Draw(Renderer &renderer) {
   Renderer::Clear(background);
 
   m_current_state->Draw(renderer);
+
+  // Trouble with the others shows wherever one is, on a dark box too
+  const string warning = Net::LocalSession().Warning();
+  if (!warning.empty()) {
+    const int size = 14;
+    const int width = TextWriter::Width(warning, size) + 24;
+    const int x = max(0, (GetStateWidth() - width) / 2);
+    renderer.ForceTexture(0);
+    renderer.SetColor(0, 0, 0, 0xD0);
+    renderer.DrawQuad(x, 4, width, size + 14);
+    renderer.SetColor(White);
+    TextWriter writer(x + 12, 10, renderer, false, size);
+    writer.keep_colors();
+    writer << warning;
+  }
 
   if (m_show_fps) {
     // On its own dark box, as it's over whatever is there

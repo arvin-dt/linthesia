@@ -38,6 +38,8 @@
 #include "Progress.h"
 #include "Network.h"
 #include "Session.h"
+#include "Invite.h"
+#include "NetworkPanel.h"
 #include "Ensemble.h"
 #ifdef __ANDROID__
 #include "AndroidFiles.h"
@@ -174,6 +176,7 @@ void DrawingArea::PollEvent(SDL_Event& event)
   // Android, the game then waits in SDL until it's back.
   if (event.type == SDL_APP_WILLENTERBACKGROUND) {
     state_manager->Interrupt();
+    Net::LocalSession().Aside();
     SetFocused(false);
     return;
   }
@@ -359,7 +362,7 @@ bool DrawingArea::on_key_press(SDL_KeyboardEvent& event) {
   // With Ctrl, before they can be notes. The theme changes anywhere, and the others lead from the library.
   if (event.keysym.mod & KMOD_CTRL) {
     const SDL_Keycode key = event.keysym.sym;
-    if (key == SDLK_f || key == SDLK_p || key == SDLK_r || key == SDLK_t) {
+    if (key == SDLK_f || key == SDLK_p || key == SDLK_r || key == SDLK_t || key == SDLK_n || key == SDLK_m) {
       if (event.repeat)
         return true;
       if (key == SDLK_t) {
@@ -370,7 +373,8 @@ bool DrawingArea::on_key_press(SDL_KeyboardEvent& event) {
         Appearance::Save();
       }
       else
-        state_manager->KeyPress(key == SDLK_f ? KeySearch : key == SDLK_p ? KeyProgress : KeySong);
+        state_manager->KeyPress(key == SDLK_f ? KeySearch : key == SDLK_p ? KeyProgress :
+                                key == SDLK_n ? KeyNetwork : key == SDLK_m ? KeyClick : KeySong);
       return true;
     }
   }
@@ -959,6 +963,8 @@ int main(int argc, char *argv[]) {
         for (const Net::Peer &peer : discovery.Peers())
           cout << "  " << peer.name << " (" << peer.platform << ") at " << peer.address << endl;
       }
+      Invite::Update();
+      NetworkPanel::TurnOffIfIdle(g_get_monotonic_time());
       if (session.Update()) {
         if (session.GetRole() == Net::Session::Joined)
           cout << "Session: joined " << session.HostName() << (session.Connected() ? "" : " (connecting)")
@@ -986,6 +992,8 @@ int main(int argc, char *argv[]) {
     // Closing the window in the middle of a song still saves it
     PlayingState::SaveActive();
     Progress::Close();
+    // Its library has threads of its own, to end before the program does
+    Invite::Local().Cancel();
     session.Close();
     discovery.Stop();
 

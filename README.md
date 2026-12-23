@@ -54,6 +54,41 @@ A better piano, by Alexander Holm (CC BY 3.0), is optional. It takes 1.4 GB of m
     $ make service PIANO=salamander  # or PIANO=none, or the path of another .sf2
     $ make salamander-uninstall
 
+## Playing together
+
+Linthesia on several devices can share songs and play them together. There's no server and no account: one device hosts, and the others join it. Turn **Network** on in each, with the button at the top right. It then tells others your device's name.
+
+| How | When | Encrypted | Comes back by itself after a drop |
+|---|---|---|---|
+| **Join**, in the list of devices | Same network (Wi-Fi) | No | Yes |
+| **Join by address** (under *Advanced*) | A VPN such as [Tailscale](https://tailscale.com); TCP port 47820 | By the VPN only | Yes |
+| **Invite** | Anywhere over the internet | Yes (DTLS) | No, send a new invite |
+
+The first two send everything as plain text and let anyone who can reach the host join, so use them on networks you trust, or over a VPN. Don't open the port to the internet on your router.
+
+### Invites
+
+1. On the host, press **Create invite**. The code is copied: send it by a chat or mail you trust. It starts with `LIN-C:`, or with your own name of up to 4 letters and digits, typed beside *code name* first.
+2. The guest copies it, presses **Paste invite**, and sends back the reply (`LIN-D:`), which is copied too.
+3. The host copies the reply and presses **Paste reply**.
+
+One invite is for one device. The codes hold your network addresses, so send them only to who you mean to play with. To learn its public address, each side asks a public STUN server (Google's). Some networks don't let two devices reach each other directly, and then an invite can't connect them: there's no relay server.
+
+Invites are for Linux and Android, not yet macOS. On Linux, build the library first (needs `libssl-dev` and `cmake`):
+
+    $ make datachannel
+    $ make build
+
+`make android` builds it by itself.
+
+### While playing
+
+- **Ctrl+N** opens the Network panel with the network on. Pressed again, it closes it, and turns the network off if nobody is connected. It also turns itself off after 30 minutes with nobody connected.
+- The Network button is grey when off, blue when on, green when connected, and flashes green while someone takes a break or the song is paused.
+- A banner tells when a connection goes quiet, and counts down: 10 seconds, or 25 by invite, before giving up. A phone that switched to another app is given 60 seconds.
+- **Taking a break**, in the Network panel, tells the others and allows 5 minutes of silence. It doesn't pause the song, and a locked phone may still be disconnected.
+- **Others one bar late** (Free Play) delays what the others play by a bar, so a slow connection doesn't pull the beat apart.
+
 ## Sheet music (optional)
 
 With [MuseScore](https://musescore.org) 4 installed, Linthesia can write songs and recordings as sheet music, and show it while you play (F7). Scores (`.musicxml`, `.mxl`, `.mscz`, `.mscx`) dropped onto the window become songs in My Music. Everything else works without it.

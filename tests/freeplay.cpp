@@ -658,6 +658,30 @@ static void TestLeaving() {
   CHECK(Is<SongLibState>()->IsHome());
 }
 
+// The metronome: Ctrl+M, or the lowest key held and the 4th white above it
+static void TestClickShortcuts() {
+  const bool on = s_free->m_metronome.on;
+  Key(KeyClick);
+  CHECK(s_free->m_metronome.on != on);
+  Key(KeyClick);
+  CHECK(s_free->m_metronome.on == on);
+
+  // A0, and E1
+  CHECK(!s_free->PianoCommand(21, true));
+  // Struck together, a chord
+  CHECK(!s_free->PianoCommand(28, true));
+  s_free->m_lowest_since -= FreePlayState::CommandHold;
+  CHECK(s_free->PianoCommand(28, true));
+  CHECK(s_free->PianoCommand(28, false));
+  s_free->UpdateButtons();
+  CHECK(s_free->m_metronome.on != on);
+  CHECK(!s_free->PianoCommand(26, true));
+  CHECK(!s_free->PianoCommand(21, false));
+  CHECK(!s_free->PianoCommand(28, true));
+  Key(KeyClick);
+  CHECK(s_free->m_metronome.on == on);
+}
+
 int main(int argc, char **argv) {
   StartGame(argc, argv);
   Start(new SongLibState(NewState(), true));
@@ -665,6 +689,7 @@ int main(int argc, char **argv) {
   OpenFreePlay();
   LeaveMouse();
 
+  TestClickShortcuts();
   TestRecord();
   TestErase();
   TestKeyPlaces();

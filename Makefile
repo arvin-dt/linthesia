@@ -98,6 +98,10 @@ build: ## Build into build/
 	@test -f '$(BUILD_DIR)/build.ninja' || $(MESON_ENV) meson setup --prefix '$(PREFIX)' '$(BUILD_DIR)'
 	ninja -C '$(BUILD_DIR)'
 
+datachannel: ## Build libdatachannel, for playing over the internet by invite (needs libssl-dev, cmake)
+	sh extra/datachannel.sh
+	@if test -f '$(BUILD_DIR)/build.ninja'; then meson setup --reconfigure '$(BUILD_DIR)' >/dev/null; fi
+
 clean: ## Remove build/, so the next build sets it up again
 	rm -rf '$(BUILD_DIR)'
 

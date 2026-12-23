@@ -34,6 +34,9 @@ ltmain.sh
 # make packages
 /build-release/
 
+# extra/datachannel.sh
+/build-datachannel/
+
 # make android
 /build-android/
 /android/.gradle/

@@ -134,7 +134,7 @@ public:
   // The piano's lowest key, by the size of the keyboard that was chosen
   static int LowestKey(const SharedState &state);
   // Holding it, which white key above it a note is: 1, 2, 3; else 0
-  static int WhiteAbove(int lowest, int note);
+  static int WhiteAbove(int lowest, int note, int most = 3);
 private:
 
   // Whether the note is part of a command, and then not played
@@ -172,7 +172,8 @@ private:
   microseconds_t sectionStart() const;
   microseconds_t sectionEnd() const;
   bool shownSection(microseconds_t &from, microseconds_t &to) const;
-  void drawMessage(Renderer &renderer, const std::string &message, int y) const;
+  // Returns where its box starts
+  int drawMessage(Renderer &renderer, const std::string &message, int y) const;
   void drawSheet(Renderer &renderer) const;
   mutable SheetView m_sheet;  // what it draws with is made when it's needed
   // It came with the game for these tracks, so MuseScore isn't needed

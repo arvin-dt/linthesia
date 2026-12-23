@@ -53,6 +53,24 @@ dependencies = platform_dependencies + [
   dependency('threads')
 ]
 
+# Invites (Invite.cpp), if extra/datachannel.sh built the library for them:
+# for Android it's with the other libraries, made by make android
+datachannel = meson.project_source_root() / 'build-datachannel' / 'prefix' / 'lib'
+if host_machine.system() == 'android'
+  datachannel = meson.get_external_property('libraries', [''])[0]
+endif
+if (host_machine.system() == 'linux' or host_machine.system() == 'android') and import('fs').is_file(datachannel / 'libdatachannel-static.a')
+  cpp = meson.get_compiler('cpp')
+  dependencies += declare_dependency(
+    compile_args: ['-DHAVE_DATACHANNEL', '-DRTC_STATIC', '-isystem', datachannel / '..' / 'include'],
+    dependencies: [
+      cpp.find_library('datachannel-static', dirs: datachannel, static: true),
+      cpp.find_library('juice-static', dirs: datachannel, static: true),
+      cpp.find_library('usrsctp', dirs: datachannel, static: true),
+      dependency('openssl'),
+    ])
+endif
+
 game_sources = files(
   'Appearance.cpp',
   'HitEffects.cpp',
@@ -92,6 +110,7 @@ game_sources = files(
   'NetworkPanel.cpp',
   'Session.cpp',
   'Ensemble.cpp',
+  'Invite.cpp',
   'SharePanel.cpp',
   'Learn.cpp',
   'LearnState.cpp',

@@ -99,7 +99,11 @@ enum GameKey {
 
   // The whole song as a section, repeated, or the section's repeat (R),
   // unless R is a note
-  KeyRepeatSong = 0x2000000000
+  KeyRepeatSong = 0x2000000000,
+
+  // Ctrl+N: the network's panel. Ctrl+M: Free Play's metronome.
+  KeyNetwork = 0x4000000000,
+  KeyClick = 0x8000000000
 };
 
 enum MouseButton {

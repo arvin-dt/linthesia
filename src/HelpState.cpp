@@ -144,7 +144,8 @@ static const vector<HelpTopic> &Topics() {
                 "like any song, with sections to repeat. The tape stays until you close the game." },
       { "Sheet music", "Writes the tape as a PDF in My Music, Sheet Music, and opens it. Record to the "
                        "metronome for the right rhythm. The tape isn't changed. See Sheet." },
-      { "Metronome", "Left and Right change its tempo, and the button beside it the beats of a bar. It keeps the beat in the background." },
+      { "Metronome", "Ctrl+M, or holding the piano's lowest key and then pressing the 4th white key above it, turns it on and off. "
+                     "Left and Right change its tempo, and the button beside it the beats of a bar. It keeps the beat in the background." },
       { "Speed", "At the bottom right. How fast the tape plays. It doesn't change the recording." },
       { "Sound", "The button left of the volume (beside Back, on a small screen) chooses the instrument, of both hands, "
                  "or of each alone while the split is on. Save keeps them in the recording. A voice chosen on the piano is the right hand's." },
@@ -153,6 +154,27 @@ static const vector<HelpTopic> &Topics() {
       { "Ensemble", "In a session of the network, others in Free Play see and hear you, if they chose to (the network button), "
                     "and you them. When the host opens Free Play the others come too, and keep its metronome. "
                     "A song the host opens then opens for all." } } },
+
+    { "Together", {
+      { "Network", "The button at the top right. Turn it On on each device: it then tells others the device's name. "
+                   "Grey is off, blue on, green connected, and it flashes while someone takes a break or the song is paused. "
+                   "Ctrl+N opens it, turned on; again, it closes and turns off if nobody is connected. It also turns off "
+                   "after 30 minutes with nobody." },
+      { "Join", "One device hosts, and the others press Join beside it in the list. The host chooses the song." },
+      { "By address", "Under Advanced: a host that isn't listed, over a VPN such as Tailscale. This and Join aren't encrypted: "
+                      "use them only on networks you trust." },
+#ifdef HAVE_DATACHANNEL
+      { "Invite", "Over the internet: the host presses Create invite and sends the copied code. The guest copies it, presses "
+                  "Paste invite, and sends the reply back, which the host copies and presses Paste reply. It's encrypted, "
+                  "and holds your network addresses." },
+      { "Code name", "Up to 4 letters or digits that your codes start with, LIN unless you type another." },
+#endif
+      { "Quiet", "A banner tells when somebody isn't heard from, and counts down before giving up: 10 seconds when joined "
+                 "from the list or by address, 25 by invite, 60 when the other device switched to another app, 5 minutes on a break. "
+                 "A lost invite needs a new one: the others come back by themselves." },
+      { "Break", "Taking a break, in the Network panel, tells the others, who then wait up to 5 minutes through silence. "
+                 "It doesn't pause the song." },
+      { "One bar late", "In Free Play, hears the others a bar later, so a slow connection doesn't pull the beat apart." } } },
 
     { "Library", {
       { "Drills", "Scales, arpeggios, chords, progressions and five finger exercises, in every key. Jazz has blues, bebop and pentatonic "
@@ -317,6 +339,10 @@ static const vector<HelpTopic> &Topics() {
       { "F11", "Full screen." },
       { "Ctrl+F, P, R", "In the song library: Search, Progress, and the song that was opened last." },
       { "Tab, Shift+Tab", "In Search: the next or the previous of how hard the songs are." },
+      { "Ctrl+N", "In the song library, a song's screen and Free Play: the network's panel, turned on. Again: closed, "
+                  "and off if nobody is connected." },
+      { "Ctrl+M", "In Free Play: the metronome on or off. On the piano, hold its lowest key, then press the 4th white "
+                  "key above it." },
       { "Ctrl+T", "Theme: dark, light, or like the desktop, in turn. From anywhere." },
       { "Ctrl+Q", "Quit, from anywhere. A song being played is saved, as when the window is closed." } } }
   };

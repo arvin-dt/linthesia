@@ -7,6 +7,7 @@
 #include "FreePlayState.h"
 #include "Synths.h"
 #include "Ensemble.h"
+#include "PlayingState.h"
 #include "Session.h"
 #include "SongInstrument.h"
 #include "InstrumentIcon.h"
@@ -497,12 +498,42 @@ void FreePlayState::Listen() {
     if (ev.Type() != MidiEventType_NoteOn && ev.Type() != MidiEventType_NoteOff)
       continue;
 
+    const bool down = ev.Type() == MidiEventType_NoteOn && ev.NoteVelocity() > 0;
+    if (PianoCommand(ev.NoteNumber(), down))
+      continue;
+
     const KeyId key(Piano, ev.NoteNumber());
-    if (ev.Type() == MidiEventType_NoteOn && ev.NoteVelocity() > 0)
+    if (down)
       HoldKey(key, ev.NoteNumber() + m_note_offset, ev.NoteVelocity());
     else
       ReleaseKey(key);
   }
+}
+
+bool FreePlayState::CanSwitchClick() const {
+  return !IsRecording() && !FollowsHost();
+}
+
+// The lowest key, held a moment by itself, and the 4th white key above it:
+// the metronome. Struck together they're a chord, and stay one.
+bool FreePlayState::PianoCommand(int note, bool down) {
+  const int lowest = PlayingState::LowestKey(m_state);
+  if (note == lowest) {
+    m_lowest_since = down ? g_get_monotonic_time() : 0;
+    return false;
+  }
+  if (!down)
+    return m_command_keys.erase(note) > 0;
+  if (!m_lowest_since || g_get_monotonic_time() - m_lowest_since < CommandHold ||
+      PlayingState::WhiteAbove(lowest, note, 4) != 4 || !CanSwitchClick())
+    return false;
+  // With other keys held too, it's playing
+  for (const auto &held : m_held)
+    if (held.first.first == Piano && held.first.second != lowest)
+      return false;
+  m_command_keys.insert(note);
+  m_piano_click = true;
+  return true;
 }
 
 void FreePlayState::HoldKey(const KeyId &id, int note, int velocity) {
@@ -1024,8 +1055,10 @@ void FreePlayState::CleanUp() {
   if (m_hosting)
     Ensemble::SetJam(Ensemble::Jam());
   m_hosting = false;
-  if (Together())
+  if (Together()) {
+    Ensemble::Left(true);
     Ensemble::ClearPart();
+  }
 
   // Held keys too
   if (m_state.midi_out)
@@ -1117,11 +1150,13 @@ void FreePlayState::UpdateButtons() {
 
   // The beat stays the same during a recording, which is counted by it.
   // Together, it's the host's.
-  if (!IsRecording() && !FollowsHost()) {
+  const bool by_piano = m_piano_click;
+  m_piano_click = false;
+  if (CanSwitchClick()) {
     const int bpm = m_metronome.bpm, beats = m_metronome.beats;
     const bool on = m_metronome.on;
 
-    if (m_click.hit) m_metronome.on = !on;
+    if (m_click.hit || IsKeyPressed(KeyClick) || by_piano) m_metronome.on = !on;
     if (m_slower.hit || IsKeyPressed(KeyLeft)) m_metronome.ChangeBpm(-5);
     if (m_faster.hit || IsKeyPressed(KeyRight)) m_metronome.ChangeBpm(5);
     if (m_beats.hit) m_metronome.NextBeats();
@@ -1211,6 +1246,8 @@ void FreePlayState::Update() {
   // Open, it takes every click: one outside closes it
   m_tooltip = "";
   const bool network_was_open = m_network.IsOpen();
+  if (IsKeyPressed(KeyNetwork))
+    m_network.Shortcut();
   m_network.Update(Mouse(), IsKeyPressed(KeyEnter));
   m_tooltip = m_network.Tooltip();
   if (network_was_open || m_network.IsOpen()) {

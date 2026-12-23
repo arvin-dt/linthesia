@@ -98,6 +98,8 @@ namespace Ensemble {
   int64_t Position();
   int Speed();
   bool IsPaused();
+  // The song of the session is under way, and paused
+  bool SongPaused();
   int Run();
 
   // Who paused it: "you", or a name
@@ -115,6 +117,10 @@ namespace Ensemble {
 
   // "right hand", "both hands", "2 tracks", or "listens"
   std::string PartName(const Midi &midi, const std::set<size_t> &tracks);
+
+  // Guest: left the song or Free Play before its end. The host is told,
+  // if it's still there.
+  void Left(bool free_play);
 
   // The others, with what they chose. No part: not at the song yet.
   struct Player {

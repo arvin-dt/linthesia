@@ -533,6 +533,9 @@ namespace Ensemble {
       s_jam_pending = true;
       // The host's next song comes again, also the one it had
       s_checksum = "";
+      // In Free Play it follows along, elsewhere it's only told
+      if (!s_own.free_play)
+        Session().Notice(HostName() + " is in Free Play.");
     }
     if (!jam.on)
       s_jam_pending = false;
@@ -808,6 +811,9 @@ namespace Ensemble {
     s_name = name;
     s_checksum = checksum;
     s_song_pending = true;
+    // In the middle of another, it isn't taken there
+    if (s_own.playing)
+      Session().Notice(HostName() + " opened another song: " + name);
   }
 
   // The song and, if it was made, its sheet: as a song of the session goes
@@ -974,6 +980,12 @@ namespace Ensemble {
           part.playing = Number(fields, "playing") != 0;
           part.free_play = Number(fields, "free") != 0;
           s_parts[message.from] = part;
+        } else if (message.verb == "left") {
+          const bool free_play = Number(fields, "free") != 0;
+          if (free_play ? s_own.free_play : s_own.playing)
+            for (const Player &player : Others())
+              if (player.id == message.from)
+                Session().Notice(player.name + " left " + (free_play ? "Free Play." : "the song."));
         } else if (message.verb == "press") {
           ReadPresses(message.from, Value(fields, "keys"));
           // And to the others. Theirs own come back to them, and are left out.
@@ -1075,6 +1087,7 @@ namespace Ensemble {
 
   bool IsOver() { return s_clock.over; }
   bool IsPaused() { return s_clock.paused; }
+  bool SongPaused() { return Session().Active() && s_clock.playing && s_clock.paused; }
   int Speed() { return s_clock.speed; }
   int Run() { return s_clock.run; }
 
@@ -1103,6 +1116,11 @@ namespace Ensemble {
   }
 
   void ClearPart() { SetPart({}, 0, "", false); }
+
+  void Left(bool free_play) {
+    if (Following() && Session().Connected())
+      Session().TellHost("left", { { "free", free_play ? "1" : "0" } });
+  }
 
   void SetRoles(const map<string, int> &roles) {
     if (Hosting() || Following())

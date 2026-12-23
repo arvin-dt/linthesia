@@ -114,8 +114,9 @@ namespace Layout {
   void DrawSmallIcon(Renderer &renderer, Icon icon, int middle_x, int middle_y);
 
   // Only the icon, lit: something is going on there. Green, brighter than
-  // the rest in the dark look and darker in the light one.
-  void DrawLitButton(Renderer &renderer, const ButtonState &button, Icon icon);
+  // the rest in the dark look and darker in the light one. Blue instead
+  // while it's only waiting for that.
+  void DrawLitButton(Renderer &renderer, const ButtonState &button, Icon icon, bool waiting = false);
 
   // A name on a color of its own, 18 high. Returns its width.
   int DrawTag(Renderer &renderer, int x, int y, const std::string &text, SDL_Color color, int widest);

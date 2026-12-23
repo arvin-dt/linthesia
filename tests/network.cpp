@@ -2,6 +2,7 @@
 // the Network panel of the header. Over the loopback instead of broadcasts.
 
 #include "harness.h"
+#include "Invite.h"
 #include "ProfilePanel.h"
 #include "Network.h"
 #include "Session.h"
@@ -195,6 +196,11 @@ static void TestPanel() {
 
   // One that isn't listed, by its address: typed, then Join
   Frame();
+  // Folded away, until asked for
+  CHECK(panel.m_address.w == 0);
+  Screenshot("network-folded");
+  Click(panel.m_advanced_button);
+  Frame();
   Click(panel.m_address);
   REQUIRE(TextInput::IsActive());
   const string address = "127.0.0.1:" + to_string(host.Port());
@@ -219,6 +225,66 @@ static void TestPanel() {
   Frame();
   Click(panel.m_address);
   CHECK(TextInput::IsActive());
+
+  // By invite, where it's built in: a code is made and put on the clipboard
+  if (Invite::Available()) {
+    Invite::Local().servers.clear();
+    Click(30, library->GetStateHeight() / 2);
+    Click(panel.m_button);
+    REQUIRE(panel.m_invite.size() == 2);
+    // What the codes start with, typed
+    Click(panel.m_prefix);
+    REQUIRE(TextInput::IsActive());
+    SDL_Event named = {};
+    named.type = SDL_TEXTINPUT;
+    SDL_strlcpy(named.text.text, "Jam", sizeof named.text.text);
+    CHECK(TextInput::HandleEvent(named));
+    Frame();
+    Screenshot("network-prefix");
+    SDL_SetClipboardText("hello");
+    Click(panel.m_invite[1].second);
+    CHECK(!panel.s_not_that.empty());
+    Click(panel.m_invite[0].second);
+    for (int i = 0; i < 400 && Invite::Local().GetState() != Invite::Exchange::Offered; ++i) {
+      Frame();
+      g_usleep(5000);
+    }
+    Frame();
+    CHECK(Invite::Local().GetState() == Invite::Exchange::Offered);
+    CHECK(panel.m_invite.size() == 3);
+    Screenshot("network-invite");
+    string sdp;
+    char *copied = SDL_GetClipboardText();
+    CHECK(Invite::Decode(copied, "offer", sdp));
+    CHECK_SAME(string(copied).substr(0, 6), "Jam-C:");
+    CHECK(!TextInput::IsActive());
+    SDL_free(copied);
+    Click(panel.m_invite[2].second);
+    CHECK(Invite::Local().GetState() == Invite::Exchange::Idle);
+  }
+
+  // Ctrl+N: opens with the network on; again, off while nobody's there
+  const auto ctrl_n = [&] {
+    state_manager->KeyPress(KeyNetwork);
+    Frame();
+    state_manager->m_key_presses = 0;
+    Frame();
+  };
+  ctrl_n();
+  CHECK(!panel.IsOpen() && !Net::Enabled());
+  ctrl_n();
+  CHECK(panel.IsOpen() && Net::Enabled());
+
+  // On for too long with nobody, it turns itself off
+  const int64_t start = g_get_monotonic_time();
+  NetworkPanel::TurnOffIfIdle(start);
+  NetworkPanel::TurnOffIfIdle(start + NetworkPanel::IdleOff - 1);
+  CHECK(Net::Enabled());
+  NetworkPanel::TurnOffIfIdle(start + NetworkPanel::IdleOff);
+  CHECK(!Net::Enabled());
+  CHECK(Net::LocalSession().Warning().find("Network turned off") == 0);
+  Net::SetEnabled(true);
+  Frame();
 
   // A click outside closes it, and does nothing else
   Click(20, library->GetStateHeight() / 2);

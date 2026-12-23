@@ -10,10 +10,12 @@
 #include <cstdint>
 #include <deque>
 #include <map>
+#include <memory>
 #include <string>
 #include <vector>
 
 #include "Network.h"
+#include "Pipe.h"
 
 typedef struct _GSocket GSocket;
 
@@ -30,12 +32,16 @@ namespace Net {
   // A connection, and what's known of the device at the other end
   struct Link {
     GSocket *socket = nullptr;
+    std::shared_ptr<Pipe> pipe;  // Or this: see Invite
+    bool Up() const { return socket || pipe; }
     bool connecting = false;   // TCP not up yet
     std::string id, name, address;
     std::string in, out;       // Lines not read yet, and not sent yet
     int64_t heard = 0;         // Last time anything came
     bool ended = false;        // Said bye (or busy): not coming back
     bool visit = false;        // Only brings something, and goes: not in the session
+    bool aside = false;        // Said it went to another app, and nothing since
+    bool resting = false;      // On a break
     std::string profile;       // Who plays there
   };
 
@@ -51,6 +57,12 @@ namespace Net {
 
     // Joins that one, which hosts. Not while hosting others.
     bool Join(const Peer &host);
+
+    // A connection made otherwise (see Invite): one that joins this host,
+    // or the way to the host. Lost, it can't be made again, so it isn't
+    // waited for. False if it can't be, and then it's closed.
+    bool Adopt(std::unique_ptr<Pipe> guest);
+    bool JoinPipe(std::unique_ptr<Pipe> host);
 
     // Leaves the host, or lets go of all that joined
     void Leave();
@@ -118,6 +130,24 @@ namespace Net {
     // How long a dropped one is waited for
     static const int64_t Patience;
 
+    // Silent this long, a connection is warned about, and then taken as
+    // gone. By invite there's no way back, so it's given longer.
+    static const int64_t Heed, Quiet, QuietInvited, QuietResting;
+
+    // What's wrong with the connection, to show wherever one is: gone
+    // quiet, being tried again, or just lost. Empty when all is well.
+    std::string Warning() const;
+    // Shown by Warning for a while, when nothing is wrong right now
+    void Notice(const std::string &what);
+    // This app is left for another: the others are told before it pauses
+    void Aside();
+    // On a break: the others are told, and wait much longer through
+    // silence, until it's over
+    void TakeBreak(bool on);
+    bool OnBreak() const { return resting; }
+    // This one, or one it's connected with
+    bool AnyoneOnBreak() const;
+
   private:
     struct Sample { int64_t round_trip, offset; };
 
@@ -131,6 +161,13 @@ namespace Net {
     void Drain(bool all);
     void Connect();
     void Hello(Link &link);
+    int64_t Limit(const Link &link, bool way_back) const;
+
+    bool resting = false;
+    int64_t updated = 0;    // the last Update
+
+    std::string notice;
+    int64_t notice_until = 0;
 
     GSocket *listener = nullptr;
     int port = 0;

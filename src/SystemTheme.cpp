@@ -9,9 +9,56 @@
 #include <gio/gio.h>
 #include <string>
 
+#ifdef __ANDROID__
+#include <SDL.h>
+#include <jni.h>
+#endif
+
 using namespace std;
 
 namespace SystemTheme {
+
+  // 0 is no preference, which is what GNOME calls its light style
+  Scheme FromPortal(guint32 value) { return value == 1 ? Dark : Light; }
+
+#ifdef __ANDROID__
+
+  // The phone's dark theme, from LinthesiaActivity
+  static Scheme Ask() {
+    JNIEnv *env = static_cast<JNIEnv *>(SDL_AndroidGetJNIEnv());
+    jobject activity = env ? static_cast<jobject>(SDL_AndroidGetActivity()) : 0;
+    if (!activity)
+      return Unknown;
+    jclass c = env->GetObjectClass(activity);
+    jmethodID dark = env->GetStaticMethodID(c, "darkTheme", "()Z");
+    Scheme answer = Unknown;
+    if (dark)
+      answer = env->CallStaticBooleanMethod(c, dark) ? Dark : Light;
+    else
+      env->ExceptionClear();
+    env->DeleteLocalRef(c);
+    env->DeleteLocalRef(activity);
+    return answer;
+  }
+
+  static Scheme scheme = Unknown;
+  static Uint32 asked = 0;
+
+  // It may change while the game runs, but needn't be asked every frame
+  void Poll() {
+    if (asked && SDL_GetTicks() - asked < 500)
+      return;
+    asked = SDL_GetTicks();
+    scheme = Ask();
+  }
+
+  Scheme Get() {
+    if (!asked)
+      Poll();
+    return scheme;
+  }
+
+#else
 
   const static char *Bus = "org.freedesktop.portal.Desktop";
   const static char *Path = "/org/freedesktop/portal/desktop";
@@ -27,8 +74,6 @@ namespace SystemTheme {
   static bool answered = false;
   static bool changed = false;
 
-  // 0 is no preference, which is what GNOME calls its light style
-  Scheme FromPortal(guint32 value) { return value == 1 ? Dark : Light; }
 
   // Read wraps the value in one more variant than the signal does
   static bool Take(GVariant *value) {
@@ -120,5 +165,7 @@ namespace SystemTheme {
       Listen();
     return scheme;
   }
+
+#endif
 
 }; // End namespace

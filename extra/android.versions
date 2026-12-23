@@ -28,6 +28,9 @@ PROXY_LIBINTL=0.5
 SQLITE=3550000
 SQLITE_YEAR=2026
 
+# For invites (extra/datachannel.sh, which says libdatachannel's commit)
+OPENSSL=3.5.10
+
 # The built-in synth: TinySoundFont (MIT, one header), and GeneralUser GS
 # v2.0.3 by S. Christian Collins (free to use and share) as its soundfont;
 # both are git commits

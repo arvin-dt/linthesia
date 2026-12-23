@@ -21,9 +21,16 @@ namespace Net {
 
   const int64_t Session::Patience = 60 * G_USEC_PER_SEC;
 
-  // Silent this long, a connection is taken as gone (the other device
-  // slept, or left the network without a word). Pings keep it busy.
-  static const int64_t Quiet = 6 * G_USEC_PER_SEC;
+  // Pings keep a connection busy, so silence means trouble: the other
+  // device slept, or left the network without a word
+  const int64_t Session::Heed = 2 * G_USEC_PER_SEC;
+  const int64_t Session::Quiet = 10 * G_USEC_PER_SEC;
+  // (under the 30 s after which the invite's library gives up itself)
+  const int64_t Session::QuietInvited = 25 * G_USEC_PER_SEC;
+
+  const int64_t Session::QuietResting = 5 * 60 * G_USEC_PER_SEC;
+
+  static const int64_t NoticeShown = 8 * G_USEC_PER_SEC;
 
   // Pings, all the time: a phone on mobile data lets its radio doze between
   // packets that are far apart, and what's played then waits for it
@@ -149,17 +156,29 @@ namespace Net {
   }
 
   void Session::Drop(Link &link) {
+    link.pipe.reset();
     if (link.socket) {
       g_socket_close(link.socket, nullptr);
       g_object_unref(link.socket);
       link.socket = nullptr;
     }
     link.connecting = false;
+    link.aside = link.resting = false;
     link.in.clear();
     link.out.clear();
   }
 
   void Session::Retire(Link &link) {
+    if (link.pipe) {
+      // Kept a moment, for the last words to go
+      Flush(link);
+      Link last;
+      last.pipe = link.pipe;
+      last.heard = g_get_monotonic_time();
+      closing.push_back(last);
+      Drop(link);
+      return;
+    }
     if (!link.socket)
       return;
     if (link.connecting) {
@@ -182,7 +201,7 @@ namespace Net {
       Link &link = closing[i];
       char buffer[1024];
       bool done = all || now - link.heard > Quiet / 3;
-      while (!done) {
+      while (!done && link.socket) {
         GError *error = nullptr;
         const gssize size = g_socket_receive(link.socket, buffer, sizeof buffer, nullptr, &error);
         if (size < 0) {
@@ -201,7 +220,7 @@ namespace Net {
   }
 
   void Session::Leave() {
-    if (joined && host.socket && !host.connecting)
+    if (joined && host.Up() && !host.connecting)
       Send(host, Line("bye", {}));
     Retire(host);
     host = Link();
@@ -213,6 +232,7 @@ namespace Net {
     offset = 0;
     clock_known = false;
     inbox.clear();
+    resting = false;
 
     for (Link &member : members) {
       Send(member, Line("bye", {}));
@@ -233,7 +253,7 @@ namespace Net {
   }
 
   bool Session::Connected() const {
-    return joined && host.socket && !host.connecting && !host.id.empty();
+    return joined && host.Up() && !host.connecting && !host.id.empty();
   }
 
   vector<Session::Member> Session::Members() const {
@@ -244,6 +264,79 @@ namespace Net {
     for (const auto &gone : away)
       list.push_back(gone.second);
     return list;
+  }
+
+  void Session::Notice(const string &what) {
+    notice = what;
+    notice_until = g_get_monotonic_time() + NoticeShown;
+  }
+
+  void Session::Aside() {
+    const string line = Line("aside", {});
+    if (joined && Connected()) {
+      Send(host, line);
+      Flush(host);
+    }
+    for (Link &link : members)
+      if (!link.id.empty() && !link.visit) {
+        Send(link, line);
+        Flush(link);
+      }
+  }
+
+  void Session::TakeBreak(bool on) {
+    resting = on;
+    const string line = Line("break", { { "on", on ? "1" : "0" } });
+    if (joined && Connected()) {
+      Send(host, line);
+      Flush(host);
+    }
+    for (Link &link : members)
+      if (!link.id.empty() && !link.visit) {
+        Send(link, line);
+        Flush(link);
+      }
+  }
+
+  bool Session::AnyoneOnBreak() const {
+    if (resting || (joined && host.resting))
+      return true;
+    for (const Link &link : members)
+      if (link.resting)
+        return true;
+    return false;
+  }
+
+  // How long this one may be silent. One that said it went to another app
+  // is likely to be back, if not at once.
+  int64_t Session::Limit(const Link &link, bool way_back) const {
+    return link.resting ? QuietResting : link.aside ? Patience : way_back ? Quiet : QuietInvited;
+  }
+
+  string Session::Warning() const {
+    const int64_t now = g_get_monotonic_time();
+    const auto silent = [&](const Link &link, const string &name) {
+      const int64_t limit = Limit(link, !link.pipe);
+      const int64_t left = max<int64_t>(1, (limit - (now - link.heard) + G_USEC_PER_SEC - 1) / G_USEC_PER_SEC);
+      const bool here = now - link.heard <= Heed && !link.aside;
+      const string what = link.resting ? name + " is taking a break." :
+                          link.aside ? name + " switched to another app." : "No word from " + name + ".";
+      // A break with the game open: nothing is running out
+      return link.resting && here ? what : what + " Giving up in " + to_string(left) + " s.";
+    };
+    if (joined) {
+      if (dropped)
+        return "Lost " + target.name + ". Trying to connect again...";
+      if (Connected() && (host.resting || host.aside || now - host.heard > Heed))
+        return silent(host, target.name);
+    } else {
+      for (const Link &link : members)
+        if (!link.id.empty() && !link.visit && (link.resting || link.aside || now - link.heard > Heed))
+          return silent(link, link.name);
+      if (!away.empty())
+        return away.begin()->second.name + " dropped off, and may come back.";
+    }
+    return now < notice_until ? notice : "";
   }
 
   int64_t Session::HostNow() const {
@@ -268,6 +361,12 @@ namespace Net {
   }
 
   void Session::Flush(Link &link) {
+    if (link.pipe) {
+      if (!link.out.empty())
+        link.pipe->Send(link.out);
+      link.out.clear();
+      return;
+    }
     while (link.socket && !link.connecting && !link.out.empty()) {
       GError *error = nullptr;
       const gssize sent = g_socket_send(link.socket, link.out.data(), link.out.size(), nullptr, &error);
@@ -286,7 +385,15 @@ namespace Net {
   bool Session::Read(Link &link) {
     char buffer[4096];
     bool open = true;
-    for (;;) {
+    if (link.pipe) {
+      const size_t before = link.in.size();
+      open = link.pipe->Receive(link.in);
+      if (link.in.size() != before)
+        link.heard = g_get_monotonic_time();
+      if (link.in.size() > MaxLine && link.in.find('\n') == string::npos)
+        return false;
+    }
+    while (link.socket) {
       GError *error = nullptr;
       const gssize size = g_socket_receive(link.socket, buffer, sizeof buffer, nullptr, &error);
       if (size < 0) {
@@ -306,7 +413,7 @@ namespace Net {
     }
 
     size_t end;
-    while (link.socket && (end = link.in.find('\n')) != string::npos) {
+    while (link.Up() && (end = link.in.find('\n')) != string::npos) {
       const string line = link.in.substr(0, end);
       link.in.erase(0, end + 1);
       if (!Handle(link, line))
@@ -326,6 +433,8 @@ namespace Net {
     if (visit)
       fields["visit"] = "1";
     Send(link, Line("hello", fields));
+    if (resting && !visit)
+      Send(link, Line("break", { { "on", "1" } }));
   }
 
   void Session::VisitWith(const Peer &peer, const string &verb, const Fields &fields) {
@@ -401,6 +510,14 @@ namespace Net {
     map<string, string> fields;
     if (!ParseLine(line, verb, fields))
       return true;
+    // Anything after it: back again
+    link.aside = verb == "aside";
+    if (link.aside)
+      return true;
+    if (verb == "break") {
+      link.resting = Field(fields, "on") == "1";
+      return true;
+    }
 
     if (verb == "hello") {
       const bool first = link.id.empty();
@@ -485,7 +602,7 @@ namespace Net {
 
   void Session::TellMember(const string &id, const string &verb, const Fields &fields) {
     for (Link &member : members)
-      if (member.id == id && member.socket) {
+      if (member.id == id && member.Up()) {
         Send(member, Line(verb, fields));
         Flush(member);
       }
@@ -525,6 +642,33 @@ namespace Net {
       Hello(link);
       members.push_back(link);
     }
+  }
+
+  bool Session::Adopt(unique_ptr<Pipe> guest) {
+    if (joined || !guest)
+      return false;
+    Link link;
+    link.pipe = move(guest);
+    link.address = "by invite";
+    link.heard = g_get_monotonic_time();
+    Hello(link);
+    members.push_back(link);
+    return true;
+  }
+
+  bool Session::JoinPipe(unique_ptr<Pipe> way) {
+    if (GetRole() == Hosting || !way)
+      return false;
+    Leave();
+    joined = true;
+    target.name = "the host";
+    target.address = "by invite";
+    host.pipe = move(way);
+    host.address = target.address;
+    host.heard = g_get_monotonic_time();
+    pings = 0;
+    Hello(host);
+    return true;
   }
 
   bool Session::Join(const Peer &peer) {
@@ -578,6 +722,14 @@ namespace Net {
   bool Session::Update() {
     bool changed = false;
     const int64_t now = g_get_monotonic_time();
+    // This app was stopped (in the background, say), so it wasn't
+    // listening: the others' silence only counts from now
+    if (updated && now - updated > Heed) {
+      host.heard = now;
+      for (Link &link : members)
+        link.heard = now;
+    }
+    updated = now;
     Drain(false);
     UpdateVisits();
 
@@ -591,9 +743,10 @@ namespace Net {
     for (size_t i = 0; i < members.size();) {
       Link &link = members[i];
       const string known = link.id;
-      bool alive = Read(link) && link.socket;
+      const bool invited = link.pipe != nullptr;
+      bool alive = Read(link) && link.Up();
       Flush(link);
-      alive = alive && link.socket && now - link.heard < Quiet;
+      alive = alive && link.Up() && now - link.heard < Limit(link, !invited);
       if (!link.id.empty() && known.empty() && !link.visit) {
         // Back in time: its place is its own again
         away.erase(link.id);
@@ -612,10 +765,11 @@ namespace Net {
         continue;
       }
       // Gone without a bye: kept for a while, in case it comes back
-      if (!link.id.empty() && !link.ended && !link.visit) {
+      if (!link.id.empty() && !link.ended && !link.visit && !invited) {
         away[link.id] = { link.id, link.name, link.address, true, link.profile };
         left_at[link.id] = now;
-      }
+      } else if (invited && !link.id.empty() && !link.ended)
+        Notice("The connection to " + link.name + " was lost. A new invite joins again.");
       changed |= !link.id.empty() && !link.visit;
       Drop(link);
       members.erase(members.begin() + i);
@@ -646,16 +800,16 @@ namespace Net {
         Drop(host);
     }
 
-    if (host.socket && !host.connecting) {
+    if (host.Up() && !host.connecting) {
       const bool had_id = !host.id.empty(), was_synced = Synced();
       bool alive = Read(host);
-      if (alive && host.socket && now - pinged >= (pings < FastPings ? FastEvery : SlowEvery)) {
+      if (alive && host.Up() && now - pinged >= (pings < FastPings ? FastEvery : SlowEvery)) {
         Send(host, Line("ping", { { "t", to_string(now) } }));
         pinged = now;
         ++pings;
       }
       Flush(host);
-      alive = alive && host.socket && now - host.heard < Quiet;
+      alive = alive && host.Up() && now - host.heard < Limit(host, target.port > 0);
       changed |= had_id != !host.id.empty() || was_synced != Synced();
       if (!alive && host.ended) {
         // A bye, or a busy host: that's the end of it
@@ -671,13 +825,21 @@ namespace Net {
       }
     }
 
-    if (!host.socket) {
+    if (!host.Up()) {
+      // By invite: there's no way back to it
+      if (target.port <= 0) {
+        Leave();
+        Notice("The connection to the host was lost. A new invite joins again.");
+        return true;
+      }
       if (!dropped) {
         dropped = now;
         changed = true;
       }
       if (now - dropped > Patience) {
+        const string name = target.name;
         Leave();
+        Notice("The connection to " + name + " was lost.");
         return true;
       }
       if (now >= retry) {

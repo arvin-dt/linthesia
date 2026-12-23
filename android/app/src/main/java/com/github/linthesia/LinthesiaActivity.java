@@ -14,6 +14,7 @@ import android.bluetooth.le.ScanFilter;
 import android.bluetooth.le.ScanResult;
 import android.bluetooth.le.ScanSettings;
 import android.content.Context;
+import android.content.res.Configuration;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.location.LocationManager;
@@ -62,6 +63,12 @@ public class LinthesiaActivity extends SDLActivity {
     protected void onDestroy() {
         super.onDestroy();
         android.os.Process.killProcess(android.os.Process.myPid());
+    }
+
+    // Whether the phone is in its dark theme (SystemTheme.cpp)
+    public static boolean darkTheme() {
+        int mode = SDL.getContext().getResources().getConfiguration().uiMode;
+        return (mode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
     }
 
     // Held while the game looks for others on the network (Network.cpp):

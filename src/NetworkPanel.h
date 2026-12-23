@@ -7,7 +7,9 @@
 #ifndef __NETWORK_PANEL_H
 #define __NETWORK_PANEL_H
 
+#include <cstdint>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "GameState.h"
@@ -37,6 +39,15 @@ public:
 
   const std::string &Tooltip() const { return m_tooltip; }
 
+  // Ctrl+N: turns the network on and opens the panel. Open, it closes it,
+  // and turns the network off if it isn't used.
+  void Shortcut();
+
+  // From main(): on this long with nobody connected, the network turns off,
+  // so the device isn't announced for days
+  static const int64_t IdleOff;
+  static void TurnOffIfIdle(int64_t now);
+
   // Where the button starts: what's beside it in the header ends before
   int Left() const { return m_button.x; }
 
@@ -53,18 +64,40 @@ private:
   void UpdateOptions(const MouseInfo &mouse);
   void DrawOptions(Renderer &renderer) const;
   int OptionsTop() const;
-  static int ShownRows();
+  int ShownRows() const;
+  // The parts below one another: the list, invites, then what's advanced
+  int ListBottom() const;
+  int InviteTop() const;
+  int AdvancedTop() const;
   Asking m_asking = Nothing;
-  ButtonState m_see_off, m_see_on, m_hear_off, m_hear_on, m_wrong_off, m_wrong_on, m_late_off, m_late_on, m_turn_on, m_cancel;
+  ButtonState m_see_off, m_see_on, m_hear_off, m_hear_on, m_wrong_off, m_wrong_on, m_late_off, m_late_on,
+              m_break_off, m_break_on, m_turn_on, m_cancel;
 
   // Alone: a host that isn't found, as over a VPN, joined by its address
   static bool AsksAddress();
   void UpdateAddress(const MouseInfo &mouse, bool enter);
   void DrawAddress(Renderer &renderer, int y) const;
   void StopTyping();
-  ButtonState m_address, m_join;
+  ButtonState m_address, m_join, m_advanced_button;
+  bool m_advanced = false;   // The address box is shown
   bool m_typing = false;
   bool m_bad_address = false;
+
+  // Joining over the internet by codes (Invite): made here, or one pasted
+  static bool ShowsInvite();
+  static std::string InviteLine();
+  void UpdateInvite(const MouseInfo &mouse, bool enter);
+  // What the host's codes start with, typed beside the invite's line
+  static bool AsksPrefix();
+  ButtonState m_prefix;
+  bool m_typing_prefix = false;
+  void DrawInvite(Renderer &renderer, int y) const;
+  // Those that make sense now
+  enum InviteAction { CreateInvite, PasteInvite, PasteReply, CopyCode, CancelInvite };
+  static std::vector<InviteAction> InviteActions();
+  std::vector<std::pair<InviteAction, ButtonState> > m_invite;
+  std::string m_copied;      // The code last put on the clipboard
+  static std::string s_not_that;  // Pasted, and it wasn't one
 
   int RowsTop() const;
   int PanelHeight() const;

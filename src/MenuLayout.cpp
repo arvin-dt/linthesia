@@ -362,10 +362,12 @@ namespace Layout {
     DrawIcon(renderer, icon, static_cast<float>(middle_x), static_cast<float>(middle_y), Shade(0xD8), Shade(0x48));
   }
 
-  void DrawLitButton(Renderer &renderer, const ButtonState &b, Icon icon) {
+  void DrawLitButton(Renderer &renderer, const ButtonState &b, Icon icon, bool waiting) {
     const bool light = Appearance::IsLight();
-    const SDL_Color fill = light ? Renderer::ToColor(0x15, 0x80, 0x3D) : Renderer::ToColor(0x4A, 0xDE, 0x80);
-    const SDL_Color hovered = light ? Renderer::ToColor(0x1C, 0x9A, 0x4B) : Renderer::ToColor(0x86, 0xEF, 0xAC);
+    const SDL_Color fill = waiting ? (light ? Renderer::ToColor(0x1D, 0x4E, 0xD8) : Renderer::ToColor(0x60, 0xA5, 0xFA))
+                                   : (light ? Renderer::ToColor(0x15, 0x80, 0x3D) : Renderer::ToColor(0x4A, 0xDE, 0x80));
+    const SDL_Color hovered = waiting ? (light ? Renderer::ToColor(0x25, 0x63, 0xEB) : Renderer::ToColor(0x93, 0xC5, 0xFD))
+                                      : (light ? Renderer::ToColor(0x1C, 0x9A, 0x4B) : Renderer::ToColor(0x86, 0xEF, 0xAC));
     const SDL_Color ink = light ? Renderer::ToColor(0xFF, 0xFF, 0xFF) : Renderer::ToColor(0x10, 0x20, 0x16);
     renderer.ForceTexture(0);
     renderer.SetColor(Appearance::Map(Renderer::ToColor(0xF0, 0xF0, 0xF0)));

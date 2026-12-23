@@ -459,6 +459,8 @@ void TrackSelectionState::Update() {
 
   // Open, it takes every click: one outside closes it
   const bool network_was_open = m_network.IsOpen();
+  if (IsKeyPressed(KeyNetwork))
+    m_network.Shortcut();
   m_network.Update(MouseInfo(Mouse()), IsKeyPressed(KeyEnter));
   if (!started && (network_was_open || m_network.IsOpen())) {
     if (IsKeyPressed(KeyEscape))

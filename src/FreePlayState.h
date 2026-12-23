@@ -67,6 +67,14 @@ private:
   typedef std::pair<Source, long long> KeyId;
 
   void Listen();
+  // Keys of the piano that switch the metronome. True if the note is one of
+  // them, and then not played.
+  bool PianoCommand(int note, bool down);
+  bool CanSwitchClick() const;
+  const static int64_t CommandHold = 300000;
+  int64_t m_lowest_since = 0;    // held since, 0 while it isn't
+  std::set<int> m_command_keys;  // until they're released
+  bool m_piano_click = false;
   void UpdatePointers();
   void HoldKey(const KeyId &id, int note, int velocity);
   void ReleaseKey(const KeyId &id);

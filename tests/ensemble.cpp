@@ -410,6 +410,8 @@ static void TestGuest() {
   For(host, 0.1);
   CHECK(playing->m_paused);
   CHECK_SAME(Ensemble::PausedBy(), "Kim");
+  CHECK(Ensemble::SongPaused());
+  Screenshot("together-paused");
   by["by"] = Net::DeviceId();
   host.TellAll("clock", by);
   For(host, 0.1);

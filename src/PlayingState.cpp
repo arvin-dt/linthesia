@@ -1647,6 +1647,8 @@ PlayingState::~PlayingState() {
   silenceOthers();
   if (m_together == Host)
     Ensemble::End(m_song_over);
+  else if (m_together == Guest && !m_song_over)
+    Ensemble::Left(false);
   Ensemble::ClearPart();
 
   if (s_active == this)
@@ -1672,8 +1674,14 @@ const static char *ControlsFile = "controls.ini", *ControlsGroup = "controls";
 
 void PlayingState::loadCollapsed() {
   GKeyFile *file = g_key_file_new();
-  m_collapsed = ProfileSettings::ReadOwn(file, ControlsFile) &&
-                g_key_file_get_boolean(file, ControlsGroup, "collapsed", nullptr);
+  // A phone's screen is small: there it starts with fewer
+#ifdef __ANDROID__
+  m_collapsed = true;
+#else
+  m_collapsed = false;
+#endif
+  if (ProfileSettings::ReadOwn(file, ControlsFile) && g_key_file_has_key(file, ControlsGroup, "collapsed", nullptr))
+    m_collapsed = g_key_file_get_boolean(file, ControlsGroup, "collapsed", nullptr);
   g_key_file_free(file);
 }
 
@@ -1862,14 +1870,14 @@ int PlayingState::lowestKey() const {
   return LowestKey(m_state);
 }
 
-int PlayingState::WhiteAbove(int lowest, int note) {
+int PlayingState::WhiteAbove(int lowest, int note, int most) {
   const static bool White[12] = { true, false, true, false, true, true, false, true, false, true, false, true };
   if (note <= lowest || !White[note % 12])
     return 0;
   int white = 0;
   for (int n = lowest + 1; n <= note; ++n)
     white += White[n % 12];
-  return white <= 3 ? white : 0;
+  return white <= most ? white : 0;
 }
 
 bool PlayingState::pianoCommand(const MidiEvent &ev) {
@@ -2425,7 +2433,7 @@ void PlayingState::drawHints(Renderer &renderer, int y) const {
     drawMessage(renderer, m_hint_text, y);
 }
 
-void PlayingState::drawMessage(Renderer &renderer, const string &message, int y) const {
+int PlayingState::drawMessage(Renderer &renderer, const string &message, int y) const {
   int size = 14;
   const string text = Layout::Fit(message, GetStateWidth() - 4*Layout::ScreenMarginX, size);
   const int width = TextWriter::Width(text, size) + 2*Layout::LabelPadding, x = GetStateWidth() / 2;
@@ -2435,6 +2443,7 @@ void PlayingState::drawMessage(Renderer &renderer, const string &message, int y)
   renderer.SetColor(White);
   TextWriter writer(x, y + 4, renderer, true, size);
   writer.keep_colors() << Text(text, White);
+  return x - width / 2;
 }
 
 void PlayingState::updateCursor() {
@@ -3227,8 +3236,15 @@ void PlayingState::Draw(Renderer &renderer) const {
   drawPlayers(renderer);
 
   // Above the title and the keys listed while paused
-  if (m_together != Solo && m_paused && Ensemble::IsPaused() && !m_hand_editing && !isSheetFull())
-    drawMessage(renderer, "Paused by " + Ensemble::PausedBy(), notesTop() + 40);
+  if (m_together != Solo && m_paused && Ensemble::IsPaused() && !m_hand_editing && !isSheetFull()) {
+    const int left = drawMessage(renderer, "Paused by " + Ensemble::PausedBy(), notesTop() + 40);
+    // The network's button isn't on this screen: beside the words, flashing
+    const ButtonState icon(left - 32, notesTop() + 40, 26, 26);
+    if (SDL_GetTicks() / 600 % 2)
+      Layout::DrawIconButton(renderer, icon, Layout::IconNetwork, "");
+    else
+      Layout::DrawLitButton(renderer, icon, Layout::IconNetwork);
+  }
   else if (m_together != Solo && m_together_message_left > 0 && !isSheetFull())
     drawMessage(renderer, m_together == Host ? "Playing together: the others follow this device" :
                           "Playing together with " + Ensemble::HostName(), notesTop() + 40);

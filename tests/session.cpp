@@ -106,6 +106,53 @@ static void TestComingBack() {
   CHECK(host.Members().empty());
 }
 
+// Gone quiet: warned about first, and given up on only later
+static void TestSilence() {
+  Net::Session host, guest;
+  REQUIRE(host.Listen());
+  REQUIRE(guest.Join(HostAt(host)));
+  REQUIRE(Until(host, guest, [&] { return guest.Connected() && !host.Members().empty(); }));
+  CHECK(host.Warning().empty() && guest.Warning().empty());
+
+  host.members[0].heard -= Net::Session::Heed + 1;
+  guest.host.heard -= Net::Session::Heed + 1;
+  CHECK(host.Warning().find("No word from") == 0);
+  CHECK(guest.Warning().find("No word from") == 0);
+  // Heard again, all is well
+  CHECK(Until(host, guest, [&] { return host.Warning().empty() && guest.Warning().empty(); }));
+
+  // Gone to another app: said at once, and waited for longer
+  guest.Aside();
+  CHECK(Until(host, host, [&] { return host.Warning().find("switched to another app") != std::string::npos; }));
+  host.members[0].heard -= Net::Session::Quiet + 1;
+  CHECK(host.Warning().find("switched to another app") != std::string::npos);
+  CHECK(Until(host, guest, [&] { return host.Warning().empty(); }));
+  CHECK(host.Members().size() == 1 && !host.Members()[0].away);
+
+  // On a break: told, and waited for much longer
+  guest.TakeBreak(true);
+  CHECK(Until(host, guest, [&] { return host.Warning().find("is taking a break.") != std::string::npos; }));
+  host.members[0].heard -= Net::Session::Patience + 1;
+  CHECK(host.Warning().find("Giving up in") != std::string::npos);
+  CHECK(Until(host, guest, [&] { return host.Members().size() == 1 && !host.Members()[0].away; }));
+  CHECK(host.AnyoneOnBreak() && guest.AnyoneOnBreak());
+  guest.TakeBreak(false);
+  CHECK(Until(host, guest, [&] { return host.Warning().empty(); }));
+  CHECK(!host.AnyoneOnBreak() && !guest.AnyoneOnBreak());
+
+  // This app was stopped: the others' silence until then doesn't count
+  host.members[0].heard -= Net::Session::Quiet + 1;
+  host.updated -= Net::Session::Heed + 1;
+  host.Update();
+  CHECK(!host.Members().empty() && !host.Members()[0].away);
+
+  // Silent for good, as far as the host can tell
+  host.members[0].heard -= Net::Session::Quiet + 1;
+  host.Update();
+  CHECK(!host.Members().empty() && host.Members()[0].away);
+  CHECK(host.Warning().find("dropped off") != std::string::npos);
+}
+
 static void TestHostEnds() {
   Net::Session host, guest;
   REQUIRE(host.Listen());
@@ -164,6 +211,7 @@ int main() {
   TestJoin();
   TestByAddress();
   TestComingBack();
+  TestSilence();
   TestHostEnds();
   TestNoHost();
   Finish();

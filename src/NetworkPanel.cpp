@@ -10,12 +10,15 @@
 #include "Network.h"
 #include "Session.h"
 #include "Ensemble.h"
+#include "Invite.h"
 #include "ProfilePanel.h"
 #include "UserSettings.h"
 #include "Renderer.h"
 #include "TextWriter.h"
 
 #include <algorithm>
+#include <SDL.h>
+#include <glib.h>
 
 using namespace std;
 
@@ -24,11 +27,16 @@ const static int PanelPadding = 14;
 const static int SwitchWidth = 70;
 const static int LineHeight = 20;
 const static int RowHeight = 46;
-const static int OptionHeight = 32, OptionsHeight = 4*OptionHeight + 8;
+const static int OptionHeight = 32, OptionsHeight = 5*OptionHeight + 8;
 const static int AddressHeight = LineHeight + 4 + 28 + 4;
 const static int JoinWidth = 70;
+const static int AdvancedHeight = 24 + 6;
+const static int InviteHeight = LineHeight + 4 + 28 + 8;
 const static size_t MaxAddressLength = 21;
 const static char *AddressKey = "network_address";
+const static int PrefixWidth = 70;
+const static size_t MaxPrefixLength = 4;
+const static char *PrefixKey = "invite_prefix";
 
 // Switch, two lines about it, the heading of the list
 const static int TopHeight = 28 + 10 + 2*LineHeight + 12 + LineHeight + 6;
@@ -104,8 +112,26 @@ static string ProfileOf(const Net::Peer &peer) {
 }
 
 int NetworkPanel::RowsTop() const {
-  return m_panel.y + PanelPadding + TopHeight + (HasStatus() ? LineHeight + 4 + OptionsHeight : 0) +
-         (AsksAddress() ? AddressHeight : 0);
+  return m_panel.y + PanelPadding + TopHeight + (HasStatus() ? LineHeight + 4 + OptionsHeight : 0);
+}
+
+// The list first: most need nothing else. A line takes its place when it's
+// empty.
+int NetworkPanel::ListBottom() const {
+  const int peers = static_cast<int>(Rows().size());
+  const int rows = !Net::Enabled() ? 0 :
+    max(1, min(peers, ShownRows()) + (peers > ShownRows() ? 1 : 0));
+  return RowsTop() + rows * RowHeight;
+}
+
+// Then, for those elsewhere, by invite
+int NetworkPanel::InviteTop() const {
+  return ListBottom() + 4;
+}
+
+// And last, what needs an address
+int NetworkPanel::AdvancedTop() const {
+  return InviteTop() + (ShowsInvite() ? InviteHeight : 0);
 }
 
 // Below the line on how it goes
@@ -114,21 +140,24 @@ int NetworkPanel::OptionsTop() const {
 }
 
 // Fewer, to leave room for the options
-int NetworkPanel::ShownRows() { return HasStatus() ? MaxRows - 3 : MaxRows - 1; }
+int NetworkPanel::ShownRows() const {
+  return (HasStatus() ? MaxRows - 4 : MaxRows - 1) - (ShowsInvite() ? 1 : 0) -
+         (AsksAddress() && m_advanced ? 1 : 0);
+}
 
 bool NetworkPanel::AsksAddress() { return Net::Enabled() && !HasStatus(); }
 
 void NetworkPanel::StopTyping() {
-  if (m_typing)
+  if (m_typing || m_typing_prefix)
     TextInput::End();
-  m_typing = false;
+  m_typing = m_typing_prefix = false;
 }
 
 int NetworkPanel::PanelHeight() const {
-  const size_t peers = Rows().size();
-  const int rows = !Net::Enabled() ? 0 :
-    max(1, min(static_cast<int>(peers), ShownRows()) + (static_cast<int>(peers) > ShownRows() ? 1 : 0));
-  return RowsTop() - m_panel.y + rows * RowHeight + PanelPadding - 4;
+  int bottom = AdvancedTop();
+  if (AsksAddress())
+    bottom += AdvancedHeight + (m_advanced ? AddressHeight : 0);
+  return bottom - m_panel.y + PanelPadding - 4;
 }
 
 // What a device's row offers: joining it, leaving it, or only what it is
@@ -209,11 +238,14 @@ void NetworkPanel::Update(const MouseInfo &mouse, bool enter) {
 
   if (m_on.hit && !Net::Enabled())
     Net::SetEnabled(true);
-  if (m_off.hit && Net::Enabled())
+  if (m_off.hit && Net::Enabled()) {
+    Invite::Local().Cancel();
     Net::SetEnabled(false);
+  }
 
   UpdateOptions(mouse);
   UpdateAddress(mouse, enter);
+  UpdateInvite(mouse, enter);
 
   // Join or Leave, on the rows
   m_actions.clear();
@@ -240,13 +272,23 @@ void NetworkPanel::Update(const MouseInfo &mouse, bool enter) {
 }
 
 void NetworkPanel::UpdateAddress(const MouseInfo &mouse, bool enter) {
-  if (!AsksAddress()) {
-    StopTyping();
+  m_advanced_button = m_address = m_join = ButtonState();
+  const int x = m_panel.x + PanelPadding, width = m_panel.w - 2*PanelPadding;
+  if (AsksAddress()) {
+    m_advanced_button = ButtonState(x, AdvancedTop(), width, 24);
+    m_advanced_button.Update(mouse);
+    if (m_advanced_button.hovering)
+      m_tooltip = "Join by an IP address, such as over a VPN. The others don't need it.";
+    if (m_advanced_button.hit)
+      m_advanced = !m_advanced;
+  }
+  if (!AsksAddress() || !m_advanced) {
+    if (m_typing)
+      StopTyping();
     m_bad_address = false;
     return;
   }
-  const int x = m_panel.x + PanelPadding, width = m_panel.w - 2*PanelPadding;
-  const int y = RowsTop() - AddressHeight - LineHeight - 6 - 12 + LineHeight + 4;
+  const int y = AdvancedTop() + AdvancedHeight + LineHeight + 4;
   m_address = ButtonState(x, y, width - JoinWidth - 6, 28);
   m_join = ButtonState(x + width - JoinWidth, y, JoinWidth, 28);
   m_address.Update(mouse);
@@ -257,6 +299,7 @@ void NetworkPanel::UpdateAddress(const MouseInfo &mouse, bool enter) {
   if (m_address.hit && !m_typing) {
     TextInput::Begin(UserSetting::Get(AddressKey, ""), MaxAddressLength, true);
     m_typing = true;
+    m_typing_prefix = false;
   }
   if (!m_join.hit && !(enter && m_typing))
     return;
@@ -274,7 +317,7 @@ void NetworkPanel::DrawAddress(Renderer &renderer, int y) const {
   const int x = m_panel.x + PanelPadding, width = m_panel.w - 2*PanelPadding;
   {
     TextWriter label(x, y, renderer, false, 13);
-    label << Text(m_bad_address ? "That isn't an address, such as 100.64.0.5" : "Or join by address, as over a VPN:",
+    label << Text(m_bad_address ? "That isn't an address, such as 100.64.0.5" : "The host's address, as over a VPN:",
                   m_bad_address ? White : Gray);
   }
   const ButtonState box(x, y + LineHeight + 4, width - JoinWidth - 6, 28);
@@ -286,6 +329,185 @@ void NetworkPanel::DrawAddress(Renderer &renderer, int y) const {
     writer << Shorten(address, box.w - 16, 14);
   }
   Layout::DrawTextButton(renderer, ButtonState(x + width - JoinWidth, box.y, JoinWidth, 28), "Join");
+  renderer.ForceTexture(0);
+}
+
+string NetworkPanel::s_not_that;
+
+// Nobody connected, and no invite on its way
+static bool Unused() {
+  const Invite::Exchange::State invite = Invite::Local().GetState();
+  return !Net::LocalSession().Active() &&
+         (invite == Invite::Exchange::Idle || invite == Invite::Exchange::Failed);
+}
+
+void NetworkPanel::Shortcut() {
+  if (!m_open) {
+    m_open = true;
+    if (!Net::Enabled())
+      Net::SetEnabled(true);
+    return;
+  }
+  if (Net::Enabled() && Unused()) {
+    Invite::Local().Cancel();
+    Net::SetEnabled(false);
+  }
+  Close();
+}
+
+const int64_t NetworkPanel::IdleOff = 30 * 60 * G_USEC_PER_SEC;
+
+void NetworkPanel::TurnOffIfIdle(int64_t now) {
+  static int64_t idle_since = 0;
+  if (!Net::Enabled() || !Unused()) {
+    idle_since = 0;
+    return;
+  }
+  if (!idle_since)
+    idle_since = now;
+  if (now - idle_since < IdleOff)
+    return;
+  idle_since = 0;
+  Invite::Local().Cancel();
+  Net::SetEnabled(false);
+  Net::LocalSession().Notice("Network turned off: nobody was connected for 30 minutes.");
+}
+
+// Who joined can't invite: only a host has others
+bool NetworkPanel::ShowsInvite() {
+  return Invite::Available() && Net::Enabled() && Net::LocalSession().GetRole() != Net::Session::Joined;
+}
+
+vector<NetworkPanel::InviteAction> NetworkPanel::InviteActions() {
+  switch (Invite::Local().GetState()) {
+  case Invite::Exchange::Idle:
+  case Invite::Exchange::Failed:
+    if (Net::LocalSession().Active())
+      return { CreateInvite };
+    return { CreateInvite, PasteInvite };
+  case Invite::Exchange::Offered:
+    return { CopyCode, PasteReply, CancelInvite };
+  case Invite::Exchange::Answered:
+    return { CopyCode, CancelInvite };
+  default:
+    return { CancelInvite };
+  }
+}
+
+// While there's no code yet
+bool NetworkPanel::AsksPrefix() {
+  return ShowsInvite() && s_not_that.empty() && Invite::Local().GetState() == Invite::Exchange::Idle;
+}
+
+string NetworkPanel::InviteLine() {
+  if (!s_not_that.empty())
+    return s_not_that;
+  switch (Invite::Local().GetState()) {
+  case Invite::Exchange::Idle: return "Someone elsewhere? Code name:";
+  case Invite::Exchange::Making: return "Making the code...";
+  case Invite::Exchange::Offered: return "Invite copied: send it, then paste the reply.";
+  case Invite::Exchange::Answered: return "Reply copied: send it back to the host.";
+  case Invite::Exchange::Failed: return Invite::Local().Why();
+  default: return "Connecting...";
+  }
+}
+
+static string Pasted() {
+  char *text = SDL_GetClipboardText();
+  const string pasted = text ? text : "";
+  SDL_free(text);
+  return pasted;
+}
+
+void NetworkPanel::UpdateInvite(const MouseInfo &mouse, bool enter) {
+  m_invite.clear();
+  if (!AsksPrefix() && m_typing_prefix)
+    StopTyping();
+  if (!ShowsInvite())
+    return;
+  Invite::Exchange &invite = Invite::Local();
+  const Invite::Exchange::State state = invite.GetState();
+
+  // Ready to be sent
+  if ((state == Invite::Exchange::Offered || state == Invite::Exchange::Answered) && m_copied != invite.Code()) {
+    m_copied = invite.Code();
+    SDL_SetClipboardText(m_copied.c_str());
+  }
+
+  const vector<InviteAction> actions = InviteActions();
+  const int x = m_panel.x + PanelPadding, width = m_panel.w - 2*PanelPadding;
+  const int y = InviteTop() + LineHeight + 4;
+  m_prefix = ButtonState();
+  if (AsksPrefix()) {
+    m_prefix = ButtonState(x + width - PrefixWidth, y - LineHeight - 6, PrefixWidth, 22);
+    m_prefix.Update(mouse);
+    if (m_prefix.hovering)
+      m_tooltip = "What your invite codes start with, such as the name of your jam.";
+    if (m_prefix.hit && !m_typing_prefix) {
+      TextInput::Begin(Invite::CleanPrefix(UserSetting::Get(PrefixKey, "")), MaxPrefixLength, true);
+      m_typing_prefix = true;
+      m_typing = false;
+    } else if (m_typing_prefix) {
+      UserSetting::Set(PrefixKey, TextInput::Text());
+      if (enter || (mouse.released.left && !m_prefix.hovering))
+        StopTyping();
+    }
+  }
+  const int each = (width - 6*(static_cast<int>(actions.size()) - 1)) / static_cast<int>(actions.size());
+  for (size_t i = 0; i < actions.size(); ++i) {
+    m_invite.push_back(make_pair(actions[i], ButtonState(x + static_cast<int>(i) * (each + 6), y, each, 28)));
+    m_invite.back().second.Update(mouse);
+  }
+  for (const auto &button : m_invite) {
+    if (button.second.hovering)
+      m_tooltip = "Play with someone elsewhere: you each send the other a code.";
+    if (!button.second.hit)
+      continue;
+    s_not_that.clear();
+    switch (button.first) {
+    case CreateInvite:
+      m_copied.clear();
+      StopTyping();
+      invite.prefix = UserSetting::Get(PrefixKey, "");
+      invite.Offer();
+      break;
+    case PasteInvite:
+      m_copied.clear();
+      if (!invite.Answer(Pasted()))
+        s_not_that = "No invite there: copy all of it.";
+      break;
+    case PasteReply:
+      if (!invite.Accept(Pasted()))
+        s_not_that = "No reply there: copy all of it.";
+      break;
+    case CopyCode:
+      SDL_SetClipboardText(invite.Code().c_str());
+      break;
+    case CancelInvite:
+      invite.Cancel();
+      break;
+    }
+  }
+}
+
+void NetworkPanel::DrawInvite(Renderer &renderer, int y) const {
+  const int x = m_panel.x + PanelPadding, width = m_panel.w - 2*PanelPadding;
+  {
+    const bool plain = s_not_that.empty() && Invite::Local().GetState() == Invite::Exchange::Idle;
+    TextWriter label(x, y, renderer, false, 13);
+    label << Text(Shorten(InviteLine(), width - (AsksPrefix() ? PrefixWidth + 6 : 0), 13), plain ? Gray : White);
+  }
+  if (AsksPrefix()) {
+    const ButtonState box(x + width - PrefixWidth, y - 2, PrefixWidth, 22);
+    Layout::DrawButtonBox(renderer, box, m_typing_prefix && TextInput::IsSelected());
+    const string prefix = m_typing_prefix ? TextInput::Text() + (TextInput::IsSelected() ? "" : "_")
+                                          : Invite::CleanPrefix(UserSetting::Get(PrefixKey, ""));
+    TextWriter writer(box.x + 8, box.y + 3, renderer, false, 13);
+    writer << Shorten(prefix, box.w - 16, 13);
+  }
+  static const char *Labels[] = { "Create invite", "Paste invite", "Paste reply", "Copy again", "Cancel" };
+  for (const auto &button : m_invite)
+    Layout::DrawTextButton(renderer, button.second, Labels[button.first]);
   renderer.ForceTexture(0);
 }
 
@@ -323,6 +545,13 @@ void NetworkPanel::UpdateOptions(const MouseInfo &mouse) {
   if (m_wrong_on.hit && Ensemble::Hears())
     Ensemble::SetHearsWrong(true);
   place(m_late_off, m_late_on, y + 3*OptionHeight);
+  place(m_break_off, m_break_on, y + 4*OptionHeight);
+  if (m_break_off.hovering || m_break_on.hovering)
+    m_tooltip = "The others are told, and wait up to 5 minutes if this device goes quiet.";
+  if (m_break_off.hit)
+    Net::LocalSession().TakeBreak(false);
+  if (m_break_on.hit)
+    Net::LocalSession().TakeBreak(true);
   if (m_late_off.hovering || m_late_on.hovering)
     m_tooltip = "In Free Play, the others a bar after they play: in time with the metronome.";
   if (m_late_off.hit)
@@ -373,13 +602,20 @@ void NetworkPanel::DrawOptions(Renderer &renderer) const {
   text("Others one bar late", y + 3*OptionHeight + 4, 14, White);
   Layout::DrawTextButton(renderer, m_late_off, "Off", !Ensemble::BarLate());
   Layout::DrawTextButton(renderer, m_late_on, "On", Ensemble::BarLate());
+  text("Taking a break", y + 4*OptionHeight + 4, 14, White);
+  Layout::DrawTextButton(renderer, m_break_off, "Off", !Net::LocalSession().OnBreak());
+  Layout::DrawTextButton(renderer, m_break_on, "On", Net::LocalSession().OnBreak());
 }
 
 void NetworkPanel::Draw(Renderer &renderer) const {
   renderer.ForceTexture(0);
-  // Lit while it's together with others
-  if (Net::LocalSession().Active())
-    Layout::DrawLitButton(renderer, m_button, Layout::IconNetwork);
+  // Lit while on: blue by itself, green together with others, and
+  // flashing while one of them takes a break, or the song is paused
+  const Net::Session &session = Net::LocalSession();
+  const bool together = session.Active();
+  const bool unlit = (session.AnyoneOnBreak() || Ensemble::SongPaused()) && SDL_GetTicks() / 600 % 2;
+  if ((together || Net::Enabled()) && !unlit)
+    Layout::DrawLitButton(renderer, m_button, Layout::IconNetwork, !together);
   else
     Layout::DrawIconButton(renderer, m_button, Layout::IconNetwork, "", m_open);
 }
@@ -452,12 +688,6 @@ void NetworkPanel::DrawPanel(Renderer &renderer) const {
     renderer.ForceTexture(0);
     y += OptionsHeight;
   }
-  if (AsksAddress()) {
-    y += 4;
-    DrawAddress(renderer, y);
-    y += AddressHeight - 4;
-  }
-
   y += 12;
   {
     TextWriter heading(x, y, renderer, false, 14);
@@ -468,8 +698,7 @@ void NetworkPanel::DrawPanel(Renderer &renderer) const {
   const vector<Net::Peer> peers = Rows();
   if (peers.empty()) {
     TextWriter writer(x, y + 8, renderer, false, 13);
-    writer << Text("Nothing yet: open Linthesia on another device.", dim);
-    return;
+    writer << Text(Shorten("Nobody yet. On the same Wi-Fi, turn Network on there.", width, 13), dim);
   }
 
   for (size_t i = 0; i < peers.size() && static_cast<int>(i) < ShownRows(); ++i, y += RowHeight) {
@@ -506,5 +735,15 @@ void NetworkPanel::DrawPanel(Renderer &renderer) const {
   if (static_cast<int>(peers.size()) > ShownRows()) {
     TextWriter more(x, y + 8, renderer, false, 13);
     more << Text("and " + to_string(peers.size() - ShownRows()) + " more", dim);
+  }
+
+  if (ShowsInvite())
+    DrawInvite(renderer, InviteTop());
+  if (AsksAddress()) {
+    Layout::DrawTextButton(renderer, ButtonState(x, AdvancedTop(), width, 24),
+                           m_advanced ? "Advanced: join by address  \u2212" : "Advanced: join by address  +");
+    renderer.ForceTexture(0);
+    if (m_advanced)
+      DrawAddress(renderer, AdvancedTop() + AdvancedHeight);
   }
 }

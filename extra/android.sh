@@ -284,6 +284,38 @@ libraries() {
     done_ "tinysoundfont-$TINYSOUNDFONT"
   fi
 
+  # For invites: libdatachannel, and the OpenSSL it encrypts with
+  if ! built "openssl-$OPENSSL"; then
+    say "OpenSSL $OPENSSL"
+    ssl=https://github.com/openssl/openssl/releases/download/openssl-$OPENSSL/openssl-$OPENSSL.tar.gz
+    fetch "$ssl" "$dl/openssl-$OPENSSL.tar.gz"
+    fetch "$ssl.sha256" "$dl/openssl-$OPENSSL.tar.gz.sha256"
+    sum=$( (sha256sum "$dl/openssl-$OPENSSL.tar.gz" 2>/dev/null || shasum -a 256 "$dl/openssl-$OPENSSL.tar.gz") | cut -d' ' -f1)
+    grep -qi "^$sum" "$dl/openssl-$OPENSSL.tar.gz.sha256" || { echo "OpenSSL's checksum doesn't match."; exit 1; }
+    unpack "$dl/openssl-$OPENSSL.tar.gz" "$work/src/openssl"
+    (cd "$work/src/openssl" &&
+     export ANDROID_NDK_ROOT="$ndk" PATH="$toolchain:$PATH" &&
+     ./Configure android-arm64 -D__ANDROID_API__="$MIN_SDK" no-shared no-tests no-apps no-docs \
+       --prefix="$prefix" --libdir=lib >/dev/null &&
+     make -j "$jobs" build_libs >/dev/null &&
+     make install_dev >/dev/null)
+    done_ "openssl-$OPENSSL"
+  fi
+
+  # Again when the script that builds it changed
+  datachannel=datachannel-$(cksum < "$src/extra/datachannel.sh" | awk '{ print $1 }')-openssl-$OPENSSL
+  if ! built "$datachannel"; then
+    say "libdatachannel"
+    CMAKE_PROGRAM=$cmake NINJA_PROGRAM=$ANDROID_HOME/cmake/$CMAKE/bin/ninja \
+      sh "$src/extra/datachannel.sh" "$work/datachannel" \
+      -DCMAKE_TOOLCHAIN_FILE="$ndk/build/cmake/android.toolchain.cmake" \
+      -DANDROID_ABI="$ABI" -DANDROID_PLATFORM="android-$MIN_SDK" -DANDROID_STL=c++_static \
+      -DCMAKE_FIND_ROOT_PATH="$prefix" -DOPENSSL_ROOT_DIR="$prefix" -DOPENSSL_USE_STATIC_LIBS=ON
+    cp "$work/datachannel/prefix/lib"/*.a "$prefix/lib/"
+    cp -R "$work/datachannel/prefix/include/rtc" "$prefix/include/"
+    done_ "$datachannel"
+  fi
+
   # Not built, only packed into the APK
   gu=$dl/GeneralUser-GS-$GENERALUSER_GS
   gu_url=https://raw.githubusercontent.com/mrbumpy409/GeneralUser-GS/$GENERALUSER_GS
@@ -300,6 +332,9 @@ build() {
   say "Linthesia $version"
   if [ ! -f "$work/game/build.ninja" ]; then
     meson setup "$work/game" "$src" --cross-file "$work/cross.ini" --buildtype debugoptimized
+  else
+    # A library it can do without may be there now
+    meson setup --reconfigure "$work/game" >/dev/null
   fi
   ninja -C "$work/game"
 
@@ -319,7 +354,8 @@ build() {
   cp -R "$work/src/SDL2/android-project/app/src/main/java/org" "$apk/java/"
   cp "$prefix/lib/libSDL2.so" "$apk/jniLibs/$ABI/"
   cp "$work/game/src/libmain.so" "$apk/jniLibs/$ABI/"
-  cp "$src/graphics/linthesia.png" "$apk/res/mipmap/ic_launcher.png"
+  # What the icon shows, in the shape the launcher gives icons (ic_launcher.xml)
+  cp "$src/graphics/linthesia.png" "$apk/res/mipmap/ic_launcher_art.png"
   # The built-in synth's, read from the APK (not unpacked, as linthesia/ is)
   mkdir -p "$apk/assets/soundfonts"
   cp "$gu/GeneralUser-GS.sf2" "$apk/assets/soundfonts/"
@@ -343,7 +379,8 @@ devices() {
 }
 
 # One to install on: ANDROID_SERIAL if it's set, or the only one there is.
-# Over Wi-Fi it's connected again first: ANDROID_DEVICE=address:port, or
+# Of several, the address ANDROID_DEVICE gives, or else the only one on USB
+# (the same phone is often there over USB and Wi-Fi both). Over Wi-Fi it's connected again first: ANDROID_DEVICE=address:port, or
 # else what announces itself (Wireless debugging, once paired).
 pick_device() {
   if [ -n "${ANDROID_DEVICE:-}" ]; then
@@ -372,9 +409,19 @@ pick_device() {
     exit 1
   fi
   if [ "$count" -gt 1 ]; then
+    if [ -n "${ANDROID_DEVICE:-}" ] && devices | grep -qx "$ANDROID_DEVICE"; then
+      chosen=$ANDROID_DEVICE
+    else
+      # Only those on USB say where they're plugged in
+      chosen=$("$adb" devices -l | awk '$2 == "device" && / usb:/ { print $1 }')
+    fi
+    if [ -n "$chosen" ] && [ "$(printf '%s\n' "$chosen" | wc -l)" -eq 1 ]; then
+      echo "Installing on $chosen"
+      export ANDROID_SERIAL="$chosen"
+      return 0
+    fi
     echo "More than one device: choose one with ANDROID_SERIAL=..." >&2
     devices | sed 's/^/  /' >&2
-    echo "(the same device over USB and Wi-Fi counts twice: unplug it, or choose)" >&2
     exit 1
   fi
 }

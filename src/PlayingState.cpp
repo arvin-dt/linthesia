@@ -3096,14 +3096,11 @@ void PlayingState::Draw(Renderer &renderer) const {
     return;
   }
 
-  const Tga *key_tex[3] = { GetTexture(PlayKeyRail),
-                            GetTexture(PlayKeyShadow),
-                            GetTexture(PlayKeysBlack, true) };
+  const Tga *key_tex[2] = { GetTexture(PlayKeyRail),
+                            GetTexture(PlayKeyShadow) };
 
-  const Tga *note_tex[4] = { GetTexture(PlayNotesWhiteShadow, true),
-                             GetTexture(PlayNotesBlackShadow, true),
-                             GetTexture(PlayNotesWhiteColor, true),
-                             GetTexture(PlayNotesBlackColor, true) };
+  const Tga *note_tex[2] = { GetTexture(PlayNotesWhiteShadow, true),
+                             GetTexture(PlayNotesBlackShadow, true) };
   renderer.ForceTexture(0);
 
   // Draw a keyboard, fallen keys and background for them. Not under the

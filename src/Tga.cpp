@@ -27,9 +27,6 @@ using namespace std;
 static set<Tga*> themed;
 
 static bool IsThemed(const string &name) {
-  if (name.compare(0, 11, "play_Status") == 0)
-    return true;
-
   // The icon is a picture, which would look wrong recolored
   return name.compare(0, 5, "play_") != 0 &&
     name != "trackbox" && name != "InterfaceButtons" && name != "title_Icon";

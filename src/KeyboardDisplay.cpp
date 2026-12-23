@@ -9,6 +9,8 @@
 #include "KeyboardDisplay.h"
 #include "TrackProperties.h"
 #include "TrackStore.h"
+#include "KeyArt.h"
+#include "CompatibleSystem.h"
 #include "LinthesiaError.h"
 #include "StringUtil.h"
 
@@ -170,7 +172,7 @@ int KeyboardDisplay::KeyLeft(int x, int note) const {
   return right;
 }
 
-void KeyboardDisplay::Draw(Renderer &renderer, const Tga *key_tex[3], const Tga *note_tex[4], int x, int y,
+void KeyboardDisplay::Draw(Renderer &renderer, const Tga *key_tex[2], const Tga *note_tex[2], int x, int y,
                            const TranslatedNoteSet &notes, microseconds_t show_duration, microseconds_t current_time,
                            const vector<Track::Properties> &track_properties,
                            const MidiEventMicrosecondList &bar_line_usecs) {
@@ -187,7 +189,7 @@ void KeyboardDisplay::Draw(Renderer &renderer, const Tga *key_tex[3], const Tga 
   const int y_roll_under = white_height*3/4;
 
   // Symbolic names for the arbitrary array passed in here
-  enum { Rail, Shadow, BlackKey };
+  enum { Rail, Shadow };
 
   // Draw background for falling notes
   DrawGuides(renderer, white_key_count, white_width, white_space, x + x_offset, y, y_offset);
@@ -201,10 +203,24 @@ void KeyboardDisplay::Draw(Renderer &renderer, const Tga *key_tex[3], const Tga 
   // on top of notes.
   renderer.SetColor(Renderer::ToColor(255, 255, 255));
   DrawNotePass(renderer, note_tex[0], note_tex[1], x + x_offset, y, notes, show_duration,
-               current_time, track_properties);
+               current_time, track_properties, WhiteNoteDimensions, BlackNoteDimensions);
 
-  DrawNotePass(renderer, note_tex[2], note_tex[3], x + x_offset, y, notes, show_duration,
-               current_time, track_properties);
+  // The notes themselves and the black keys are made at the size they're
+  // shown, in pixels of the screen
+  const double ui_scale = Compatible::GetUIScale();
+  const auto sized = [&](const NoteTexDimensions &d, int width, NoteTexDimensions &out) {
+    const double k = min(8.0, max(1.0, ui_scale * width / (d.right - d.left)));
+    const auto n = [k](int v) { return static_cast<int>(lround(v * k)); };
+    out = { n(d.tex_width), n(d.tex_height), n(d.left), n(d.right),
+            n(d.crown_start), n(d.crown_end), n(d.heel_start), n(d.heel_end) };
+    return KeyArt::Notes(&d == &BlackNoteDimensions, out.tex_width, out.tex_height,
+                         out.left, out.right, out.crown_start, out.heel_end);
+  };
+  NoteTexDimensions white_art, black_art;
+  const Tga *white_tex = sized(WhiteNoteDimensions, white_width + 2, white_art);
+  const Tga *black_tex = sized(BlackNoteDimensions, black_width + 2, black_art);
+  DrawNotePass(renderer, white_tex, black_tex, x + x_offset, y, notes, show_duration,
+               current_time, track_properties, white_art, black_art);
 
   const int ActualKeyboardWidth = white_width*white_key_count + white_space*(white_key_count-1);
 
@@ -214,7 +230,7 @@ void KeyboardDisplay::Draw(Renderer &renderer, const Tga *key_tex[3], const Tga 
 
   DrawShadow(renderer, key_tex[Shadow], x+x_offset, y+y_offset+white_height - 10, ActualKeyboardWidth);
   DrawWhiteKeys(renderer, false, white_key_count, white_width, white_height, white_space, x+x_offset, y+y_offset);
-  DrawBlackKeys(renderer, key_tex[BlackKey], false, white_key_count, white_width,
+  DrawBlackKeys(renderer, false, white_key_count, white_width,
                 black_width, black_height, white_space, x+x_offset, y+y_offset, black_offset);
   DrawShadow(renderer, key_tex[Shadow], x+x_offset, y+y_offset, ActualKeyboardWidth);
   DrawRail(renderer, key_tex[Rail], x+x_offset, y+y_offset, ActualKeyboardWidth);
@@ -291,9 +307,20 @@ void KeyboardDisplay::DrawBlackKey(Renderer &renderer, const Tga *tex, const Key
   renderer.DrawStretchedTga(tex, dest_x, dest_y, dest_w, dest_h, src_x, 0, d.tex_width, d.tex_height);
 }
 
-void KeyboardDisplay::DrawBlackKeys(Renderer &renderer, const Tga *tex, bool active_only, int white_key_count,
+void KeyboardDisplay::DrawBlackKeys(Renderer &renderer, bool active_only, int white_key_count,
                                     int white_width, int black_width, int black_height, int key_space,
                                     int x_offset, int y_offset, int black_offset) const {
+
+  // Made to measure, a cell for each color
+  const KeyTexDimensions &base = BlackKeyDimensions;
+  const double ui_scale = Compatible::GetUIScale();
+  const double kx = min(8.0, max(1.0, ui_scale * black_width / (base.right - base.left)));
+  const double ky = min(8.0, max(1.0, ui_scale * black_height / (base.bottom - base.top)));
+  const auto nx = [kx](int v) { return static_cast<int>(lround(v * kx)); };
+  const auto ny = [ky](int v) { return static_cast<int>(lround(v * ky)); };
+  const KeyTexDimensions art = { nx(base.tex_width), ny(base.tex_height), nx(base.left), nx(base.right),
+                                 ny(base.top), ny(base.bottom) };
+  const Tga *tex = KeyArt::BlackKeys(art.tex_width, art.tex_height, art.left, art.right, art.top, art.bottom);
 
   char current_white = m_keyboard.GetStartingNote();
   int current_octave = m_keyboard.GetStartingOctave();
@@ -323,7 +350,7 @@ void KeyboardDisplay::DrawBlackKeys(Renderer &renderer, const Tga *tex, bool act
 
       if (!active_only || (active_only && active)) {
         const int start_x = i * (white_width + key_space) + x_offset + black_offset;
-        DrawBlackKey(renderer, tex, BlackKeyDimensions, start_x, y_offset, black_width, black_height, c);
+        DrawBlackKey(renderer, tex, art, start_x, y_offset, black_width, black_height, c);
       }
     }
 
@@ -604,7 +631,9 @@ const TranslatedNote *KeyboardDisplay::FallingNoteAt(int x, int y, const Transla
 void KeyboardDisplay::DrawNotePass(Renderer &renderer, const Tga *tex_white, const Tga *tex_black,
                                    int x_offset, int y, const TranslatedNoteSet &notes, microseconds_t show_duration,
                                    microseconds_t current_time,
-                                   const vector<Track::Properties> &track_properties) const {
+                                   const vector<Track::Properties> &track_properties,
+                                   const NoteTexDimensions &white_dimensions,
+                                   const NoteTexDimensions &black_dimensions) const {
 
   const KeySizes sizes = GetKeySizes();
 
@@ -633,7 +662,7 @@ void KeyboardDisplay::DrawNotePass(Renderer &renderer, const Tga *tex_white, con
       const int &brush_id = (((i->state == UserMissed) || (i->retry_state == UserMissed)) ? Track::MissedNote : color);
 
       DrawNote(renderer, (drawing_black ? tex_black : tex_white),
-               (drawing_black ? BlackNoteDimensions : WhiteNoteDimensions), box.x, box.y, box.w, box.h, brush_id);
+               (drawing_black ? black_dimensions : white_dimensions), box.x, box.y, box.w, box.h, brush_id);
 
       //const SDL_Color text_color (Renderer::ToColor(0x90,0x90,0x90));
       //TextWriter note_text(left + 3, y + height - 20, renderer, false, 11);

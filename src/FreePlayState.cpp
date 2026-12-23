@@ -1507,14 +1507,11 @@ string FreePlayState::StatusText() const {
 }
 
 void FreePlayState::Draw(Renderer &renderer) const {
-  const Tga *key_tex[3] = { GetTexture(PlayKeyRail),
-                            GetTexture(PlayKeyShadow),
-                            GetTexture(PlayKeysBlack, true) };
+  const Tga *key_tex[2] = { GetTexture(PlayKeyRail),
+                            GetTexture(PlayKeyShadow) };
 
-  const Tga *note_tex[4] = { GetTexture(PlayNotesWhiteShadow, true),
-                             GetTexture(PlayNotesBlackShadow, true),
-                             GetTexture(PlayNotesWhiteColor, true),
-                             GetTexture(PlayNotesBlackColor, true) };
+  const Tga *note_tex[2] = { GetTexture(PlayNotesWhiteShadow, true),
+                             GetTexture(PlayNotesBlackShadow, true) };
   renderer.ForceTexture(0);
 
   // What is being replaced isn't shown

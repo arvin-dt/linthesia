@@ -117,6 +117,7 @@ game_sources = files(
   'TextWriter.cpp',
   'PlayingState.cpp',
   'KeyboardDisplay.cpp',
+  'KeyArt.cpp',
   'TrackSelectionState.cpp',
   'GameState.cpp',
   'Keyboard.cpp',

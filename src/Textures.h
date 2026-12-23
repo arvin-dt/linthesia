@@ -12,52 +12,17 @@
 enum Texture {
 
   // TextureResourceNames should have the same order
-  TitleLogo, //0
-  InterfaceButtons, //1
-  GameMusicThemes, //2
+  TitleLogo,
+  InterfaceButtons,
+  EmptyBox,
+  TrackPanel,
+  PlayNotesBlackShadow,
+  PlayNotesWhiteShadow,
+  PlayKeyRail,
+  PlayKeyShadow,
+  TitleIcon,
 
-  ButtonRetrySong, //3
-  ButtonChooseTracks, //4
-  ButtonExit, //5
-  ButtonBackToTitle, //6
-  ButtonPlaySong, //7
-
-  ButtonNotPlayed, //8
-  ButtonPlayedAuto, //9
-  ButtonYouPlay, //10
-  ButtonYouPlaySilent, //11
-  ButtonLearning, //12
-  ButtonLearningSilent, //13
-  ButtonPlayedHidden, //14
-  
-  InputBox, //15
-  OutputBox, //16
-  EmptyBox, //17
-  SongBox, //18
-  DirBox, //19
-  ButtonDirBack, //20
-  ButtonPageBack, //21
-  ButtonPageNext, //22
-
-  TrackPanel, //23
-
-  StatsText, //24
-
-  PlayStatus, //25
-  PlayStatus2, //26
-
-  PlayNotesBlackColor, //27
-  PlayNotesBlackShadow, //28
-  PlayNotesWhiteColor, //29
-  PlayNotesWhiteShadow, //30
-
-  PlayKeyRail, //31
-  PlayKeyShadow, //32
-  PlayKeysBlack, //33
-
-  TitleIcon, //34
-
-  _TextureEnumCount //35
+  _TextureEnumCount
 };
 
 #endif // __TEXTURES_H

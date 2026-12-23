@@ -29,7 +29,7 @@ public:
 
   KeyboardDisplay(const Keyboard& keyboard, int pixelWidth, int pixelHeight);
 
-  void Draw(Renderer &renderer, const Tga *key_tex[3], const Tga *note_tex[4],
+  void Draw(Renderer &renderer, const Tga *key_tex[2], const Tga *note_tex[2],
             int x, int y, const TranslatedNoteSet &notes, microseconds_t show_duration,
             microseconds_t current_time, const std::vector<Track::Properties> &track_properties,
             const MidiEventMicrosecondList &bar_line_usecs);
@@ -103,7 +103,7 @@ private:
   void DrawWhiteKeys(Renderer &renderer, bool active_only, int key_count, int key_width,
                      int key_height, int key_space, int x_offset, int y_offset) const;
 
-  void DrawBlackKeys(Renderer &renderer, const Tga *tex, bool active_only, int white_key_count,
+  void DrawBlackKeys(Renderer &renderer, bool active_only, int white_key_count,
                      int white_width, int black_width, int black_height, int key_space,
                      int x_offset, int y_offset, int black_offset) const;
 
@@ -124,7 +124,8 @@ private:
 
   void DrawNotePass(Renderer &renderer, const Tga *tex_white, const Tga *tex_black, int x_offset, int y,
                     const TranslatedNoteSet &notes, microseconds_t show_duration,
-                    microseconds_t current_time, const std::vector<Track::Properties> &track_properties) const;
+                    microseconds_t current_time, const std::vector<Track::Properties> &track_properties,
+                    const NoteTexDimensions &white_dimensions, const NoteTexDimensions &black_dimensions) const;
 
   // This takes the rectangle where the actual note block should appear and transforms
   // it to the multi-quad (with relatively complicated texture coordinates) using the

@@ -10,6 +10,8 @@
 #include "TrackProperties.h"
 #include "TrackStore.h"
 #include "KeyArt.h"
+#include "Backdrop.h"
+#include "Appearance.h"
 #include "CompatibleSystem.h"
 #include "LinthesiaError.h"
 #include "StringUtil.h"
@@ -390,11 +392,15 @@ void KeyboardDisplay::DrawGuides(Renderer &renderer, int key_count, int key_widt
 
   // Fill the background of the note-falling area
   renderer.ForceTexture(0);
-  renderer.SetColor(0x60, 0x60, 0x60);
-  renderer.DrawQuad(x_offset, y, keyboard_width, y_offset - PixelsOffKeyboard);
+  const bool backdrop = Backdrop::Draw(renderer, x_offset, y, keyboard_width, y_offset - PixelsOffKeyboard);
+  if (!backdrop) {
+    renderer.SetColor(0x60, 0x60, 0x60);
+    renderer.DrawQuad(x_offset, y, keyboard_width, y_offset - PixelsOffKeyboard);
+  }
 
-  const SDL_Color thick(Renderer::ToColor(0x48,0x48,0x48));
-  const SDL_Color thin(Renderer::ToColor(0x50,0x50,0x50));
+  // Over a picture they're faint and light, to be seen on any of it
+  const SDL_Color thick(backdrop ? Renderer::ToColor(255, 255, 255, 46) : Renderer::ToColor(0x48,0x48,0x48));
+  const SDL_Color thin(backdrop ? Renderer::ToColor(255, 255, 255, 30) : Renderer::ToColor(0x50,0x50,0x50));
 
   char current_white = m_keyboard.GetStartingNote() - 1;
   for (int i = 0; i < key_count + 1; ++i) {
@@ -442,8 +448,9 @@ void KeyboardDisplay::DrawBars(Renderer &renderer, int x, int y, int y_offset,
         const MidiEventMicrosecondList &bar_line_usecs) const {
    int i=0;
    MidiEventMicrosecondList::const_iterator j = bar_line_usecs.begin();
-   const SDL_Color bar_color (Renderer::ToColor(0x50,0x50,0x50));
-   const SDL_Color text_color (Renderer::ToColor(0x50,0x50,0x50));
+   const bool plain = Appearance::GetBackdrop().empty();
+   const SDL_Color bar_color (plain ? Renderer::ToColor(0x50,0x50,0x50) : Renderer::ToColor(255, 255, 255, 40));
+   const SDL_Color text_color (plain ? Renderer::ToColor(0x50,0x50,0x50) : Renderer::ToColor(0xC0,0xC0,0xC0));
    for (; j != bar_line_usecs.end(); ++j, ++i) {
       renderer.SetColor(bar_color);
       microseconds_t bar_usec = *j;

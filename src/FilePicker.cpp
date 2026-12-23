@@ -23,6 +23,7 @@ namespace FilePicker {
   struct Shared {
     mutex lock;
     bool open = false;
+    bool picture = false;
     vector<string> chosen;
   };
 
@@ -39,7 +40,7 @@ namespace FilePicker {
     return found;
   }
 
-  static vector<string> Command(const string &folder) {
+  static vector<string> Command(const string &folder, bool picture = false) {
     const char *Patterns = "*.mid *.midi *.musicxml *.mxl *.xml *.mscz *.mscx *.jpg *.jpeg *.png *.mp3 *.wav *.flac *.ogg "
                            "*.MID *.MIDI *.JPG *.JPEG *.PNG *.XML *.MXL *.MP3 *.WAV *.FLAC *.OGG";
     const char *chosen = getenv("LINTHESIA_PICKER");
@@ -47,6 +48,16 @@ namespace FilePicker {
       return *chosen ? vector<string>(1, chosen) : vector<string>();
 
     string program = Find("zenity");
+    if (picture) {
+      const char *Pictures = "*.jpg *.jpeg *.png *.bmp *.webp *.JPG *.JPEG *.PNG";
+      if (!program.empty())
+        return { program, "--file-selection", "--title=Choose a picture", "--filename=" + folder + "/",
+                 string("--file-filter=Pictures | ") + Pictures };
+      program = Find("kdialog");
+      if (!program.empty())
+        return { program, "--title", "Choose a picture", "--getopenfilename", folder, string(Pictures) + "|Pictures" };
+      return vector<string>();
+    }
     if (!program.empty())
       return { program, "--file-selection", "--multiple", "--separator=\n", "--title=Add music",
                "--filename=" + folder + "/", string("--file-filter=Songs, scores, photos and audio | ") + Patterns };
@@ -61,8 +72,8 @@ namespace FilePicker {
     return !Command("/").empty();
   }
 
-  bool Start(const string &folder) {
-    const vector<string> command = Command(folder);
+  static bool Show(const string &folder, bool picture) {
+    const vector<string> command = Command(folder, picture);
     if (command.empty())
       return false;
 
@@ -71,6 +82,8 @@ namespace FilePicker {
       return true;
 
     State().open = true;
+    State().picture = picture;
+    State().chosen.clear();
     thread([=] {
       string text;
       const bool ok = SheetMusic::Run(command, Timeout, &text);
@@ -84,6 +97,9 @@ namespace FilePicker {
     return true;
   }
 
+  bool Start(const string &folder) { return Show(folder, false); }
+  bool StartPicture(const string &folder) { return Show(folder, true); }
+
   bool IsOpen() {
     lock_guard<mutex> guard(State().lock);
     return State().open;
@@ -92,7 +108,17 @@ namespace FilePicker {
   vector<string> Take() {
     lock_guard<mutex> guard(State().lock);
     vector<string> taken;
-    taken.swap(State().chosen);
+    if (!State().picture)
+      taken.swap(State().chosen);
     return taken;
+  }
+
+  string TakePicture() {
+    lock_guard<mutex> guard(State().lock);
+    if (!State().picture || State().chosen.empty())
+      return "";
+    const string path = State().chosen.front();
+    State().chosen.clear();
+    return path;
   }
 };

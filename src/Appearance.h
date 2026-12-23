@@ -62,6 +62,15 @@ namespace Appearance {
   int GetHue();
   void SetHue(int hue);
 
+  // Behind the falling notes, see Backdrop: which, the file of the user's
+  // picture, and how much it's dimmed (0 to 2)
+  const std::string &GetBackdrop();
+  void SetBackdrop(const std::string &key);
+  const std::string &GetBackdropPicture();
+  void SetBackdropPicture(const std::string &path);
+  int GetBackdropDim();
+  void SetBackdropDim(int dim);
+
   const Font &GetFont();
   void SetFont(const Font &font);
 

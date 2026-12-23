@@ -19,10 +19,13 @@ namespace FilePicker {
 
   // False if there's no program for it. Only one at a time is shown.
   bool Start(const std::string &folder);
+  // One picture instead, which TakePicture gives
+  bool StartPicture(const std::string &folder);
   bool IsOpen();
 
   // What was chosen, once
   std::vector<std::string> Take();
+  std::string TakePicture();
 };
 
 #endif // __FILE_PICKER_H

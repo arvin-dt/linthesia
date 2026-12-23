@@ -44,6 +44,15 @@ namespace Appearance {
   static int hue = NoHue;
   static Font font = BundledFont;
 
+  static string backdrop, backdrop_picture;
+  static int backdrop_dim = 1;
+
+  static void ResetBackdrop() {
+    backdrop.clear();
+    backdrop_picture.clear();
+    backdrop_dim = 1;
+  }
+
   const static char *FileName = "appearance.ini";
 
   // Opens a font to check we can draw ordinary text with it
@@ -105,6 +114,7 @@ namespace Appearance {
     ResetLevels();
     hue = NoHue;
     font = BundledFont;
+    ResetBackdrop();
     Tga::RecolorAll();
   }
 
@@ -121,6 +131,7 @@ namespace Appearance {
   void Load() {
 
     font = BundledFont;
+    ResetBackdrop();
     GKeyFile *file = g_key_file_new();
     if (g_key_file_load_from_file(file, ProfileSettings::ReadPath(FileName).c_str(), G_KEY_FILE_NONE, nullptr)) {
 
@@ -154,6 +165,19 @@ namespace Appearance {
       if (path && *path && ReadFont(path, saved, style))
         font = saved;
       g_free(path);
+
+      const auto text = [&](const char *key) {
+        char *value = g_key_file_get_string(file, Group, key, nullptr);
+        const string result = value ? value : "";
+        g_free(value);
+        return result;
+      };
+      backdrop = text("backdrop");
+      backdrop_picture = text("backdrop_picture");
+      const int dim = g_key_file_get_integer(file, Group, "backdrop_dim", &error);
+      if (!error && dim >= 0 && dim <= 2)
+        backdrop_dim = dim;
+      g_clear_error(&error);
     }
     g_key_file_free(file);
   }
@@ -168,6 +192,10 @@ namespace Appearance {
     g_key_file_set_integer(file, Group, "hue", hue);
     g_key_file_set_string(file, Group, "font", font.path.c_str());
     g_key_file_set_integer(file, Group, "scale", static_cast<int>(lround(Compatible::GetUIScaleOverride() * 100)));
+
+    g_key_file_set_string(file, Group, "backdrop", backdrop.c_str());
+    g_key_file_set_string(file, Group, "backdrop_picture", backdrop_picture.c_str());
+    g_key_file_set_integer(file, Group, "backdrop_dim", backdrop_dim);
 
     GError *error = nullptr;
     if (!g_key_file_save_to_file(file, ProfileSettings::WritePath(FileName).c_str(), &error))
@@ -230,6 +258,13 @@ namespace Appearance {
     hue = value;
     Tga::RecolorAll();
   }
+
+  const string &GetBackdrop() { return backdrop; }
+  void SetBackdrop(const string &key) { backdrop = key; }
+  const string &GetBackdropPicture() { return backdrop_picture; }
+  void SetBackdropPicture(const string &path) { backdrop_picture = path; }
+  int GetBackdropDim() { return backdrop_dim; }
+  void SetBackdropDim(int dim) { backdrop_dim = max(0, min(2, dim)); }
 
   const Font &GetFont() { return font; }
   void SetFont(const Font &value) { font = value; }

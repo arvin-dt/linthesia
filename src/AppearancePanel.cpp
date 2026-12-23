@@ -6,6 +6,8 @@
 
 #include "AppearancePanel.h"
 #include "Appearance.h"
+#include "Backdrop.h"
+#include "FilePicker.h"
 #include "Header.h"
 #include "FullscreenButton.h"
 #include "CompatibleSystem.h"
@@ -16,11 +18,13 @@
 #include <algorithm>
 #include <cmath>
 
+#include <glib.h>
+
 using namespace std;
 
 // Labels on the left, controls on the right
 const static int PanelWidth = 340;
-const static int PanelHeight = 306;
+const static int PanelHeight = 346;
 const static int PanelPadding = 14;
 const static int LabelWidth = 84;
 const static int ControlWidth = PanelWidth - 2*PanelPadding - LabelWidth;
@@ -95,6 +99,7 @@ void AppearancePanel::Resize(int width, int height) {
   row(m_swatches, SwatchCount, y + 124);
   m_hue_bar = ButtonState(x, y + 164, ControlWidth, 20);
   m_font = ButtonState(x, y + 204, ControlWidth, 28);
+  m_backdrop = ButtonState(x, y + 244, ControlWidth, 28);
 
   // Font list
   const int button_y = height - 56;
@@ -115,6 +120,21 @@ void AppearancePanel::Resize(int width, int height) {
     for (int r = 0; r < rows; ++r)
       m_font_rows.push_back(ButtonState(left + 24 + c * column_width, 70 + r * RowHeight,
                                         column_width - 8, RowHeight - 4));
+
+  // What can be behind the notes, in rows of four
+  const int across = 4, down = static_cast<int>(Backdrop::Choices().size() + across - 1) / across;
+  const int tile = min(240, (width - 2*left - 3*12) / across);
+  const int tall = max(60, min(150, (height - 70 - 120) / down - 12));
+  const int start = (width - across*tile - 3*12) / 2;
+  m_backdrops.clear();
+  for (size_t i = 0; i < Backdrop::Choices().size(); ++i)
+    m_backdrops.push_back(ButtonState(start + static_cast<int>(i % across) * (tile + 12),
+                                      60 + static_cast<int>(i / across) * (tall + 12), tile, tall));
+  const int dim_y = height - 100;
+  m_dims.clear();
+  for (int i = 0; i < 3; ++i)
+    m_dims.push_back(ButtonState(start + 110 + i * 112, dim_y, 106, 30));
+  m_choose_picture = ButtonState(left + 64, button_y, 190, 32);  // right of Home
 
   if (m_list_open)
     m_page = min(m_page, PageCount() - 1);
@@ -138,11 +158,12 @@ void AppearancePanel::Close() {
   m_pressed_outside = false;
   m_open = false;
   m_list_open = false;
+  m_backdrop_open = false;
 }
 
 void AppearancePanel::OnEscape() {
-  if (m_list_open)
-    m_list_open = false;
+  if (m_list_open || m_backdrop_open)
+    m_list_open = m_backdrop_open = false;
   else
     Close();
 }
@@ -153,6 +174,10 @@ void AppearancePanel::Update(const MouseInfo &mouse) {
 
   if (m_list_open) {
     UpdateFontList(mouse);
+    return;
+  }
+  if (m_backdrop_open) {
+    UpdateBackdrops(mouse);
     return;
   }
 
@@ -167,7 +192,7 @@ void AppearancePanel::Update(const MouseInfo &mouse) {
     m_tooltip = "";
 
     // Not from when it was last open
-    for (ButtonState *b : { &m_dark, &m_light, &m_system, &m_font, &m_level_bar, &m_hue_bar })
+    for (ButtonState *b : { &m_dark, &m_light, &m_system, &m_font, &m_backdrop, &m_level_bar, &m_hue_bar })
       b->Update(mouse);
   }
 }
@@ -192,6 +217,7 @@ void AppearancePanel::UpdatePanel(const MouseInfo &mouse) {
   m_light.Update(mouse);
   m_system.Update(mouse);
   m_font.Update(mouse);
+  m_backdrop.Update(mouse);
   m_level_bar.Update(mouse);
   m_hue_bar.Update(mouse);
 
@@ -253,6 +279,18 @@ void AppearancePanel::UpdatePanel(const MouseInfo &mouse) {
     Appearance::Save();
   }
 
+  if (m_backdrop.hovering) m_tooltip = "What is behind the falling notes.";
+  if (can_click && m_backdrop.hit) {
+    m_backdrop_open = true;
+    m_backdrop_message.clear();
+    m_tooltip = "";
+    for (ButtonState &b : m_backdrops) b.Update(mouse);
+    for (ButtonState &b : m_dims) b.Update(mouse);
+    m_close.Update(mouse);
+    m_choose_picture.Update(mouse);
+    return;
+  }
+
   if (can_click && m_font.hit) {
     m_list_open = true;
     m_tooltip = "";
@@ -299,6 +337,89 @@ void AppearancePanel::UpdateFontList(const MouseInfo &mouse) {
   }
 }
 
+void AppearancePanel::UpdateBackdrops(const MouseInfo &mouse) {
+  const string picture = FilePicker::TakePicture();
+  if (!picture.empty()) {
+    if (Backdrop::UsePicture(picture)) {
+      Appearance::Save();
+      m_backdrop_message.clear();
+    }
+    else
+      m_backdrop_message = "That file couldn't be read as a picture.";
+  }
+
+  m_close.Update(mouse);
+  if (m_close.hit)
+    m_backdrop_open = false;
+
+  const bool can_pick = FilePicker::Available();
+  const auto pick = [&]() {
+    const char *home = g_get_home_dir();
+    m_backdrop_message = FilePicker::StartPicture(home ? home : "/") ? "Choose it in the other window." : "";
+  };
+  m_choose_picture.Update(mouse);
+  if (can_pick && m_choose_picture.hit)
+    pick();
+
+  const vector<Backdrop::Choice> &choices = Backdrop::Choices();
+  for (size_t i = 0; i < m_backdrops.size() && i < choices.size(); ++i) {
+    m_backdrops[i].Update(mouse);
+    if (!m_backdrops[i].hit)
+      continue;
+    if (choices[i].key == Backdrop::Picture && Appearance::GetBackdropPicture().empty()) {
+      if (can_pick)
+        pick();
+      continue;
+    }
+    Appearance::SetBackdrop(choices[i].key);
+    Appearance::Save();
+  }
+
+  for (int i = 0; i < 3; ++i) {
+    m_dims[i].Update(mouse);
+    if (m_dims[i].hit) {
+      Appearance::SetBackdropDim(i);
+      Appearance::Save();
+    }
+  }
+}
+
+void AppearancePanel::DrawBackdrops(Renderer &renderer) const {
+  renderer.ForceTexture(0);
+  renderer.SetColor(Appearance::Map(Gray8(0x40)));
+  renderer.DrawQuad(0, 0, m_width, m_height);
+  renderer.SetColor(White);
+
+  TextWriter title(Header::TextX + 8, 16, renderer, false, Layout::TitleFontSize);
+  title << "Behind the falling notes";
+
+  // Without a way to choose a file, there's no picture to offer
+  const bool can_pick = FilePicker::Available();
+  const vector<Backdrop::Choice> &choices = Backdrop::Choices();
+  for (size_t i = 0; i < m_backdrops.size() && i < choices.size(); ++i) {
+    const ButtonState &b = m_backdrops[i];
+    if (choices[i].key == Backdrop::Picture && !can_pick && Appearance::GetBackdropPicture().empty())
+      continue;
+    const bool chosen = choices[i].key == Appearance::GetBackdrop();
+    DrawBox(renderer, b, Appearance::Map(Gray8(0x50)),
+            Appearance::Map(Gray8(chosen ? 0xF0 : b.hovering ? 0xA0 : 0x38)));
+    Backdrop::DrawThumbnail(renderer, choices[i].key, b.x + 3, b.y + 3, b.w - 6, b.h - 28);
+    Layout::DrawFitted(renderer, choices[i].name, b.x + 4, b.x + b.w - 4, b.y + b.h - 13, 14);
+  }
+
+  TextWriter dim(m_dims[0].x - 110, m_dims[0].y + 6, renderer, false, 14);
+  dim << "Dim it";
+  const char *Dims[3] = { "Not at all", "A little", "A lot" };
+  for (int i = 0; i < 3; ++i)
+    DrawTextButton(renderer, m_dims[i], Dims[i], Appearance::GetBackdropDim() == i);
+
+  if (can_pick)
+    DrawTextButton(renderer, m_choose_picture, "Choose a picture...", false);
+  DrawTextButton(renderer, m_close, "Close", false);
+  Layout::DrawFitted(renderer, m_backdrop_message, m_choose_picture.x + m_choose_picture.w + 12, m_close.x - 12,
+                     m_close.y + 16, 14);
+}
+
 void AppearancePanel::SetScale(double scale) {
   Compatible::SetUIScaleOverride(scale);
   Appearance::Save();
@@ -335,6 +456,7 @@ void AppearancePanel::DrawPanel(Renderer &renderer) const {
   label("Color", m_swatches[0]);
   label("Any color", m_hue_bar);
   label("Font", m_font);
+  label("Playing", m_backdrop);
 
   DrawTextButton(renderer, m_dark, "Dark", Appearance::GetTheme() == Appearance::Dark);
   DrawTextButton(renderer, m_light, "Light", Appearance::GetTheme() == Appearance::Light);
@@ -374,12 +496,21 @@ void AppearancePanel::DrawPanel(Renderer &renderer) const {
   renderer.SetColor(White);
 
   DrawTextButton(renderer, m_font, Shorten(Appearance::GetFont().name, 22), false);
+  string behind = "Background";
+  for (const Backdrop::Choice &choice : Backdrop::Choices())
+    if (choice.key == Appearance::GetBackdrop())
+      behind = choice.name + " background";
+  DrawTextButton(renderer, m_backdrop, behind, false);
 
   Layout::DrawFitted(renderer, m_tooltip, m_panel.x + PanelPadding, m_panel.x + m_panel.w - PanelPadding,
                      m_panel.y + m_panel.h - 24, 14);
 }
 
 void AppearancePanel::DrawFontList(Renderer &renderer) const {
+  if (m_backdrop_open) {
+    DrawBackdrops(renderer);
+    return;
+  }
 
   renderer.ForceTexture(0);
   renderer.SetColor(Appearance::Map(Gray8(0x40)));

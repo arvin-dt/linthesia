@@ -31,14 +31,15 @@ public:
   void DrawPanel(Renderer &renderer) const;
 
   // While the panel or the font list is open, nothing else should react to input
-  bool IsOpen() const { return m_open || m_list_open; }
+  bool IsOpen() const { return m_open || m_list_open || m_backdrop_open; }
   void Close();
 
   // From the font list back to the panel, or out of that
   void OnEscape();
 
   // The font list covers the screen
-  bool IsFontListOpen() const { return m_list_open; }
+  // (and so does the chooser of what is behind the notes)
+  bool IsFontListOpen() const { return m_list_open || m_backdrop_open; }
   void TurnPage(int delta);
   void DrawFontList(Renderer &renderer) const;
 
@@ -49,6 +50,8 @@ private:
 
   void UpdatePanel(const MouseInfo &mouse);
   void UpdateFontList(const MouseInfo &mouse);
+  void UpdateBackdrops(const MouseInfo &mouse);
+  void DrawBackdrops(Renderer &renderer) const;
   size_t PageSize() const { return m_font_rows.size(); }
   int PageCount() const;
 
@@ -60,6 +63,12 @@ private:
   ButtonState m_light;
   ButtonState m_system;
   ButtonState m_font;
+  ButtonState m_backdrop;
+  std::vector<ButtonState> m_backdrops;
+  std::vector<ButtonState> m_dims;
+  ButtonState m_choose_picture;
+  bool m_backdrop_open = false;
+  std::string m_backdrop_message;
   ButtonState m_hue_bar;
   std::vector<ButtonState> m_swatches;
 

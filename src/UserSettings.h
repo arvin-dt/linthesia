@@ -19,6 +19,8 @@
 #define OUTPUT_DEVICE_KEY "last-output-device"
 #define INPUT_DEVICE_KEY "last-input-device"
 #define KEYBOARD_SIZE_KEY "keyboard-size"
+// The input whose size was chosen by its name, once (Synths::KeysOf)
+#define KEYBOARD_SIZE_FOR_KEY "keyboard-size-for"
 #define SQLITE_DB_KEY "sqlite-db"
 #define REFRESH_RATE_KEY "refresh-rate"
 #define SONG_LIB_DIR_SETTINGS_KEY "song-lib-last-dir"

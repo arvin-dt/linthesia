@@ -55,6 +55,18 @@ namespace Devices {
     return new MidiCommOut(devices[0].id);
   }
 
+  bool SizeOfInput(const string &input) {
+    const int keys = Synths::KeysOf(input);
+    if (!keys || UserSetting::Get(KEYBOARD_SIZE_FOR_KEY, "") == input)
+      return false;
+    UserSetting::Set(KEYBOARD_SIZE_FOR_KEY, input);
+    const string size = KeyboardSize(std::to_string(keys)).GetValue();
+    if (UserSetting::Get(KEYBOARD_SIZE_KEY, "") == size)
+      return false;
+    UserSetting::Set(KEYBOARD_SIZE_KEY, size);
+    return true;
+  }
+
   bool IsSilent(const string &output) { return output.compare(0, 12, "Midi Through") == 0; }
 
   MidiCommDescriptionList OutputList() { return Outputs(); }
@@ -128,6 +140,8 @@ namespace Devices {
     }
     if (!state.midi_in)
       state.midi_in = OpenLastInput();
+    if (state.midi_in)
+      SizeOfInput(state.midi_in->GetDeviceDescription().name);
 
     state.keyboard = Keyboard::GetKeyboardDefaults(KeyboardSize(UserSetting::Get(KEYBOARD_SIZE_KEY, "")));
   }
@@ -148,8 +162,10 @@ void DeviceStrip::Open(SharedState &state) {
     state.midi_in = Devices::OpenLastInput();
   if (state.midi_out)
     state.midi_out->Reset();
-  if (state.midi_in)
+  if (state.midi_in) {
     state.midi_in->Reset();
+    Devices::SizeOfInput(state.midi_in->GetDeviceDescription().name);
+  }
 
   m_size = KeyboardSize(UserSetting::Get(KEYBOARD_SIZE_KEY, ""));
   m_outputs = Devices::Outputs();
@@ -378,6 +394,11 @@ void DeviceStrip::Update(const MouseInfo &mouse, SharedState &state, microsecond
       try {
         state.midi_in = new MidiCommIn(m_inputs[input].id);
         UserSetting::Set(INPUT_DEVICE_KEY, m_inputs[input].name);
+        // As many keys as it has, if it's known
+        if (Devices::SizeOfInput(m_inputs[input].name)) {
+          m_size = KeyboardSize(UserSetting::Get(KEYBOARD_SIZE_KEY, ""));
+          m_tooltip = m_inputs[input].name + " has " + m_size.GetValue() + " keys.";
+        }
       }
       catch (MidiErrorCode) {
         state.midi_in = 0;

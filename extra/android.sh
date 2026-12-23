@@ -356,7 +356,14 @@ pick_device() {
     done
     sleep 1
   fi
-  [ -n "${ANDROID_SERIAL:-}" ] && return 0
+  if [ -n "${ANDROID_SERIAL:-}" ]; then
+    devices | grep -qx "$ANDROID_SERIAL" && return 0
+    echo "$ANDROID_SERIAL isn't connected. adb sees:" >&2
+    devices | sed 's/^/  /' >&2
+    echo "Over USB: a cable that carries data, and on the phone Developer options >" >&2
+    echo "USB debugging, then allow this computer when it asks." >&2
+    exit 1
+  fi
   count=$(devices | wc -l)
   if [ "$count" -eq 0 ]; then
     echo "No Android device found. Connect it with USB, or over Wi-Fi: turn on" >&2

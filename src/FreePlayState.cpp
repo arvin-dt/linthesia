@@ -124,12 +124,7 @@ void FreePlayState::Resize() {
 
 // A smaller one than the piano's 88 keys moves with the octave it's played in
 Keyboard FreePlayState::ShownKeyboard() const {
-  const Keyboard &k = m_state.keyboard;
-  if (k.GetSize() == KeyboardSize::Size88)
-    return k;
-  const int octaves = max(-k.GetMinPlayableNote() / 12, min((127 - k.GetMaxPlayableNote()) / 12, m_note_offset / 12));
-  return Keyboard(k.GetSize(), k.GetStartingOctave() + octaves, k.GetStartingNote(), k.GetWhiteKeyCount(),
-                  k.GetMinPlayableNote() + 12*octaves, k.GetMaxPlayableNote() + 12*octaves, k.GetKeyboardTypeOffset());
+  return m_state.keyboard.Shifted(m_note_offset / 12);
 }
 
 void FreePlayState::PlaceControls() {

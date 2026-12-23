@@ -47,6 +47,10 @@ public:
 
   void SetKeyActive(const std::string &key_name, bool active, Track::TrackColor color);
 
+  // A dot on each of those keys, near its front, in that color. Takes the
+  // position given to Draw.
+  void DrawMarks(Renderer &renderer, int x, int y, const std::map<int, Track::TrackColor> &marks) const;
+
   // The keys stay as they are
   void SetHeight(int height) { m_height = height; }
 

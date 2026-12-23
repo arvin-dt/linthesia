@@ -7,6 +7,7 @@
 // See COPYING for license information
 
 #include "Keyboard.h"
+#include <algorithm>
 #include "LinthesiaError.h"
 #include "StringUtil.h"
 
@@ -225,6 +226,20 @@ Keyboard Keyboard::GetKeyboardDefaults(KeyboardSize size)
   }
 }
 
+
+int Keyboard::ShiftedOctaves(int octaves) const
+{
+  if (m_size == KeyboardSize::Size88)
+    return 0;
+  return std::max(-m_min_playable_note / 12, std::min((127 - m_max_playable_note) / 12, octaves));
+}
+
+Keyboard Keyboard::Shifted(int octaves) const
+{
+  const int by = ShiftedOctaves(octaves);
+  return Keyboard(m_size, m_starting_octave + by, m_starting_note, m_white_key_count,
+                  m_min_playable_note + 12*by, m_max_playable_note + 12*by, m_keyboard_type_offset);
+}
 
 static const KeyboardSize::Value Sizes[] = { KeyboardSize::Size25, KeyboardSize::Size37, KeyboardSize::Size49, KeyboardSize::Size61,
                                              KeyboardSize::Size76, KeyboardSize::Size88 };

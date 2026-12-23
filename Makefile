@@ -212,7 +212,8 @@ INSTALL_LIST := $(PREFIX)/share/linthesia/install-log.txt
 # build/ is given back, or an install without sudo couldn't write it.
 # Android: the tools in ANDROID_HOME (~/Android/Sdk if it isn't set), the
 # libraries in build-android/, the versions in extra/android.versions
-ANDROID := sh extra/android.sh
+# SERIAL=... chooses the device, when adb sees more than one
+ANDROID := $(if $(SERIAL),ANDROID_SERIAL='$(SERIAL)' )sh extra/android.sh
 SHEETS_SH := sh extra/sheets.sh
 
 sheets: linux-only build ## (Linux only) Make the sheet music of all songs with MuseScore, for the packages (JOBS=4; takes a while)
@@ -236,7 +237,7 @@ android: sheets-fetch ## Android: build the APK, into build/packages/ (the libra
 android-install: android ## Android: build it, install it on the phone that adb sees, and start it
 	$(ANDROID) install '$(PACKAGES)'
 
-android-deploy: ## Android: install the APK that was built last, and start it, without building (ANDROID_DEVICE=address:port over Wi-Fi)
+android-deploy: ## Android: install the APK that was built last, and start it, without building (SERIAL=... to choose one, ANDROID_DEVICE=address:port over Wi-Fi)
 	$(ANDROID) install '$(PACKAGES)'
 
 android-status: ## Android: show which of the tools are there

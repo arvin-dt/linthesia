@@ -115,6 +115,45 @@ int KeyboardDisplay::NoteAt(int x, int y, int point_x, int point_y) const {
   return note(white);
 }
 
+void KeyboardDisplay::DrawMarks(Renderer &renderer, int x, int y, const map<int, Track::TrackColor> &marks) const {
+  const static bool Black[12] = { false, true, false, true, false, false, true, false, true, false, true, false };
+  const KeySizes s = GetKeySizes();
+  const int start = x + s.x_offset, end = start + (s.white_width + s.white_space) * m_keyboard.GetWhiteKeyCount();
+  for (const auto &mark : marks) {
+    const int note = mark.first;
+    if (note < m_keyboard.GetMinPlayableNote() || note > m_keyboard.GetMaxPlayableNote())
+      continue;
+    const bool black = Black[note % 12];
+    // Across the key where only it is: the front of a white one
+    const int scan_y = y + s.y_offset + (black ? s.black_height / 2 : s.white_height - 6);
+    int left = -1, right = -1;
+    for (int kx = start; kx < end; ++kx) {
+      if (NoteAt(x, y, kx, scan_y) == note) {
+        if (left < 0)
+          left = kx;
+        right = kx;
+      }
+      else if (left >= 0)
+        break;
+    }
+    if (left < 0)
+      continue;
+    // A white key's above its name, and below the black keys if there's room
+    const int keys_top = y + s.y_offset;
+    const int name_top = keys_top + s.white_height - GetNoteNameFontSize(s.white_width) - 12;
+    const int bottom = black ? keys_top + s.black_height - 6 : name_top - 4;
+    const int room = black ? s.black_height - 8 : bottom - (keys_top + s.black_height + 4);
+    const int size = max(4, min(min(16, right - left - 3), room > 4 ? room : 16));
+    const int dot_x = (left + right + 1 - size) / 2, dot_y = bottom - size;
+    renderer.ForceTexture(0);
+    renderer.SetColor(Renderer::ToColor(0x18, 0x18, 0x18));
+    renderer.DrawQuad(dot_x - 2, dot_y - 2, size + 4, size + 4);
+    renderer.SetColor(Track::ColorNoteWhite[mark.second]);
+    renderer.DrawQuad(dot_x, dot_y, size, size);
+  }
+  renderer.SetColor(White);
+}
+
 int KeyboardDisplay::KeysTop(int y) const {
   return y + GetKeySizes().y_offset;
 }

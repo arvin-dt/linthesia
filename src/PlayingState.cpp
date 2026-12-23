@@ -17,6 +17,7 @@
 #include "SectionStore.h"
 #include "SheetMusic.h"
 #include "TrackStore.h"
+#include "Notation.h"
 #include "Appearance.h"
 #include "TrackSelectionState.h"
 #include "StatsState.h"
@@ -162,10 +163,77 @@ void PlayingState::SetupNoteState() {
     }
     m_notes.insert(n);
   }
+
+  // Where your hands go is shown until then
+  m_first_own_note = 0;
+  for (const TranslatedNote &n : m_notes)
+    if (n.state == UserPlayable) {
+      m_first_own_note = n.start;
+      break;
+    }
+}
+
+// As the file has it, or else by how its notes are spread
+static string SongKey(const Midi &midi) {
+  const static char *Major[15] = { "Cb", "Gb", "Db", "Ab", "Eb", "Bb", "F", "C", "G", "D", "A", "E", "B", "F#", "C#" };
+  const static char *Minor[15] = { "Ab", "Eb", "Bb", "F", "C", "G", "D", "A", "E", "B", "F#", "C#", "G#", "D#", "A#" };
+  const Notation::Score score = Notation::FromMidi(midi, "");
+  if (score.keys.empty())
+    return "";
+  const Notation::Key &key = score.keys.front();
+  const int sharps = max(-7, min(7, key.sharps));
+  const string name = string(key.minor ? Minor[sharps + 7] : Major[sharps + 7]) + (key.minor ? " minor" : " major");
+  const int count = abs(sharps);
+  return name + (count == 0 ? "" : STRING(", " << count << (sharps > 0 ? " sharp" : " flat") << (count > 1 ? "s" : "")));
 }
 
 bool PlayingState::isNoteInPlayableRange(int note_number) {
-  return note_number >= m_state.keyboard.GetMinPlayableNote() && note_number <= m_state.keyboard.GetMaxPlayableNote();
+  return note_number >= m_shown_keyboard.GetMinPlayableNote() && note_number <= m_shown_keyboard.GetMaxPlayableNote();
+}
+
+void PlayingState::rebuildKeyboard() {
+  delete m_keyboard;
+  m_shown_octaves = m_state.keyboard.ShiftedOctaves(m_note_offset / 12);
+  m_shown_keyboard = m_state.keyboard.Shifted(m_note_offset / 12);
+  m_keyboard = new KeyboardDisplay(m_shown_keyboard, GetStateWidth() - Layout::ScreenMarginX*2, CalcKeyboardHeight() - m_notes_top);
+}
+
+// The octave was slid: a smaller keyboard moves with it, and the notes still
+// to come are asked for, or played for you, by the keys there are now
+void PlayingState::followOctave() {
+  if (m_state.keyboard.ShiftedOctaves(m_note_offset / 12) == m_shown_octaves)
+    return;
+  rebuildKeyboard();
+  const microseconds_t now = m_state.midi->GetSongPositionInMicroseconds();
+  TranslatedNoteSet old = m_notes;
+  m_notes.clear();
+  for (TranslatedNote n : old) {
+    if (n.start > now && isUserPlayableTrack(n.track_id) && (n.state == UserPlayable || n.state == AutoPlayed))
+      n.state = n.retry_state = isNoteInPlayableRange(n.note_id) ? UserPlayable : AutoPlayed;
+    m_notes.insert(n);
+  }
+}
+
+// Where the most of your part's notes are, on a smaller keyboard: nearest
+// to where it is, if several have as many
+int PlayingState::bestOctaves() {
+  const Keyboard &k = m_state.keyboard;
+  if (k.GetSize() == KeyboardSize::Size88)
+    return 0;
+  int best = 0, most = -1;
+  for (const int o : { 0, -1, 1, -2, 2, -3, 3, -4, 4 }) {
+    if (k.ShiftedOctaves(o) != o)
+      continue;
+    const int low = k.GetMinPlayableNote() + 12*o, high = k.GetMaxPlayableNote() + 12*o;
+    int count = 0;
+    for (const TranslatedNote &n : m_state.midi->Notes())
+      count += isUserPlayableTrack(n.track_id) && static_cast<int>(n.note_id) >= low && static_cast<int>(n.note_id) <= high;
+    if (count > most) {
+      most = count;
+      best = o;
+    }
+  }
+  return best;
 }
 
 void PlayingState::ResetSong() {
@@ -194,6 +262,10 @@ void PlayingState::ResetSong() {
 
   m_notes = m_state.midi->Notes();
   m_notes_history.clear();
+
+  // A smaller keyboard where most of your part is
+  m_note_offset = 12 * bestOctaves();
+  rebuildKeyboard();
   SetupNoteState();
 
   m_state.stats = SongStatistics();
@@ -203,7 +275,6 @@ void PlayingState::ResetSong() {
   m_streak = Streak();
   m_praise_left = 0;
 
-  m_note_offset = 0;
   m_max_allowed_title_alpha = 1.0;
 
   m_should_retry = false;
@@ -488,6 +559,7 @@ void PlayingState::restartWithoutScore() {
 
 void PlayingState::restart() {
   m_paused = false;
+  m_resume_left = 0;
   m_section_done = false;
   m_section_dragging = false;
 
@@ -506,6 +578,7 @@ void PlayingState::restart() {
     const int octave = m_note_offset;
     ResetSong();
     m_note_offset = octave;
+    followOctave();
 
     // The time until now isn't part of it
     m_first_update = true;
@@ -710,11 +783,32 @@ int PlayingState::countInBeat() const {
   if (m_together != Solo)
     if (const int beat = Ensemble::CountedBeat())
       return beat;
+  if (m_together == Solo && m_resume_left > 0 && m_resume_beat > 0)
+    return m_resume_beats - static_cast<int>((m_resume_left - 1) / m_resume_beat);
   const microseconds_t left = m_state.midi->GetDeadAirStartOffsetMicroseconds() -
                               m_state.midi->GetSongPositionInMicroseconds();
-  if (m_together == Solo || left <= 0 || left > m_count_beats * m_count_length)
+  if (left <= 0 || left > m_count_beats * m_count_length)
     return 0;
   return m_count_beats - static_cast<int>((left - 1) / m_count_length);
+}
+
+// Alone, as the host does for all: a bar of the beat where it goes on, as
+// fast as it's played. Not before the first note, which is counted anyway.
+void PlayingState::countResume() {
+  const static microseconds_t Longest = 4000000;
+  m_resume_left = 0;
+  const Midi &midi = *m_state.midi;
+  const microseconds_t position = midi.GetSongPositionInMicroseconds();
+  if (position < midi.GetDeadAirStartOffsetMicroseconds() || m_state.song_speed <= 0)
+    return;
+  double beat = 0;
+  while (beat < 100000 && midi.TimeOfBeat(beat + 1) <= position)
+    ++beat;
+  const microseconds_t length = max<microseconds_t>(150000, (midi.TimeOfBeat(beat + 1) - midi.TimeOfBeat(beat)) *
+                                                            100 / m_state.song_speed);
+  m_resume_beat = min(length, Longest / 2);
+  m_resume_beats = max(2, min(max(2, m_count_beats), static_cast<int>(Longest / m_resume_beat)));
+  m_resume_left = m_resume_beats * m_resume_beat;
 }
 
 // Clicks, as of the metronome in Free Play, on every device
@@ -971,6 +1065,7 @@ void PlayingState::Init() {
   m_show_duration = DefaultShowDurationMicroseconds;
 
   m_sheet.Load(*m_state.midi);
+  m_song_key = SongKey(*m_state.midi);
   m_sheet_bundled = SheetView::IsThere(*m_state.midi, m_state.track_properties);
   loadCollapsed();
   Resize();
@@ -1248,6 +1343,7 @@ static const vector<Binding> &Bindings() {
     { "F2, F3", "Start or end a section here", false, ByHost },
     { "F4", "Repeat the section, or once", false, ByHost },
     { "F5", "The whole song again", false, ByHost },
+    { "R", "Repeat the whole song, as a section", false, Alone },
     { "Enter", "To the start of the section", false, ByHost },
     { "M", "Remember the section", false, ByHost },
     { "", "", false },
@@ -2004,10 +2100,9 @@ void PlayingState::HandleNote(MidiEvent ev) {
 }
 
 void PlayingState::Resize() {
-    delete  m_keyboard;
     placeSheet();
     m_notes_top = notesTop();
-    m_keyboard = new KeyboardDisplay(m_state.keyboard, GetStateWidth() - Layout::ScreenMarginX*2, CalcKeyboardHeight() - m_notes_top);
+    rebuildKeyboard();
 }
 
 // Below the buttons, which would cover it
@@ -2254,6 +2349,71 @@ void PlayingState::drawHands(Renderer &renderer) const {
   Layout::DrawTextButton(renderer, m_hands_button, "Hands", m_hand_editing);
   if (m_hand_editing && HandEdit::HasBackup(m_state.song_path))
     Layout::DrawTextButton(renderer, m_hands_undo, "Undo all");
+}
+
+bool PlayingState::showsHints() const {
+  if (m_hand_editing || isSheetFull() || m_bindings_shown)
+    return false;
+  return m_paused || m_state.midi->GetSongPositionInMicroseconds() < m_first_own_note;
+}
+
+// Your next notes, a little more than the first of them: the keys they're
+// on, and from where to where each hand goes
+void PlayingState::updateHints() {
+  const static microseconds_t Phrase = 1500000;
+  m_hint_keys.clear();
+  m_hint_text.clear();
+  if (!showsHints())
+    return;
+
+  const microseconds_t now = m_state.midi->GetSongPositionInMicroseconds();
+  microseconds_t first = -1;
+  map<size_t, pair<int, int> > ranges;   // by track: lowest, highest
+  for (const TranslatedNote &n : m_notes) {
+    if (n.start < now || n.state != UserPlayable)
+      continue;
+    if (first < 0)
+      first = n.start;
+    if (n.start > first + Phrase)
+      break;
+    const int note = static_cast<int>(n.note_id);
+    m_hint_keys[note] = m_state.track_properties[n.track_id].color;
+    auto range = ranges.find(n.track_id);
+    if (range == ranges.end())
+      ranges[n.track_id] = make_pair(note, note);
+    else
+      range->second = make_pair(min(range->second.first, note), max(range->second.second, note));
+  }
+
+  // The left hand first, as on the keys
+  vector<pair<int, string> > parts;
+  for (const auto &range : ranges) {
+    const MidiTrack &track = m_state.midi->Tracks()[range.first];
+    const string from = MidiEvent::NoteName(range.second.first), to = MidiEvent::NoteName(range.second.second);
+    const string name = track.Hand() == HandLeft ? "Left hand" : track.Hand() == HandRight ? "Right hand" :
+                        STRING("Track " << range.first + 1);
+    parts.push_back(make_pair(range.second.first, name + ": " + (from == to ? from : from + " to " + to)));
+  }
+  sort(parts.begin(), parts.end());
+
+  string text = m_song_key.empty() ? "" : "Key of " + m_song_key;
+  for (const auto &part : parts)
+    text += (text.empty() ? "" : "   \u00B7   ") + part.second;
+  // Where a smaller keyboard is
+  if (m_state.keyboard.GetSize() != KeyboardSize::Size88)
+    text += STRING("   \u00B7   Your keys: " << MidiEvent::NoteName(m_shown_keyboard.GetMinPlayableNote()) << " to "
+                   << MidiEvent::NoteName(m_shown_keyboard.GetMaxPlayableNote())
+                   << (m_note_offset ? STRING(" (Octave " << (m_note_offset > 0 ? "+" : "") << m_note_offset / 12 << ")") : ""));
+  m_hint_text = text;
+}
+
+void PlayingState::drawHints(Renderer &renderer, int y) const {
+  if (!showsHints())
+    return;
+  if (!(m_sheet.IsShown() && m_sheet.IsOnly()))
+    m_keyboard->DrawMarks(renderer, Layout::ScreenMarginX, m_notes_top, m_hint_keys);
+  if (!m_hint_text.empty())
+    drawMessage(renderer, m_hint_text, y);
 }
 
 void PlayingState::drawMessage(Renderer &renderer, const string &message, int y) const {
@@ -2600,6 +2760,12 @@ void PlayingState::Update() {
   if (m_paused)
     delta_microseconds = 0;
 
+  // Counted in after a pause: the song waits
+  if (m_resume_left > 0) {
+    m_resume_left = m_paused ? 0 : max<microseconds_t>(0, m_resume_left - static_cast<microseconds_t>(GetDeltaMicroseconds()));
+    delta_microseconds = 0;
+  }
+
   // By the clock instead, whatever the frames here take
   if (m_together != Solo && !m_first_update) {
     delta_microseconds = togetherDelta();
@@ -2717,6 +2883,8 @@ void PlayingState::Update() {
 
   if (m_octave_box.hit)
     m_note_offset = 0;
+  followOctave();
+  updateHints();
 
   const microseconds_t MinShowDuration = 250000, MaxShowDuration = 10000000;
   // These scroll the sheet music while it can be read
@@ -2847,6 +3015,9 @@ void PlayingState::Update() {
   else if (pause)
   {
     m_paused = !m_paused;
+    m_resume_left = 0;
+    if (!m_paused && m_together == Solo)
+      countResume();
     m_section_done = false;
     m_state.dpms_thread->pauseScreensaver(!m_any_learning_track && !m_paused);
   }
@@ -2964,8 +3135,9 @@ void PlayingState::Draw(Renderer &renderer) const {
     if (m_hand_editing)
       alpha = 0;
     else if (m_paused) {
+      // Dimmed, so the notes can still be seen under what's said
       renderer.ForceTexture(0);
-      renderer.SetColor(0, 0, 0, 0xF0);
+      renderer.SetColor(0, 0, 0, 0xB0);
       renderer.DrawQuad(0, top, GetStateWidth(), bottom - top);
       if (m_sheet.IsShown() && !m_section_done)
         title_text += ": scroll, click or drag over the sheet music";
@@ -2985,8 +3157,10 @@ void PlayingState::Draw(Renderer &renderer) const {
       title.keep_colors() << Text(text, c);
 
       // While we're at it, show the key legend
-      const int keys_top = middle + band + 4, legend_width = GetStateWidth() - 2 * Layout::ScreenMarginX;
-      if (top == 0)
+      // Below where your hands go, between them and the keys
+      const bool hints = showsHints();
+      const int keys_top = middle + band + 4 + (hints ? 32 : 0), legend_width = GetStateWidth() - 2 * Layout::ScreenMarginX;
+      if (top == 0 && !hints)
         drawKeyLegend(renderer, GetStateWidth() / 2, GetStateHeight() / 2, legend_width, GetStateHeight() / 3, alpha);
       else if (bottom - keys_top > 40)
         drawKeyLegend(renderer, GetStateWidth() / 2, (keys_top + bottom) / 2, legend_width, bottom - keys_top - 8, alpha);
@@ -3051,6 +3225,9 @@ void PlayingState::Draw(Renderer &renderer) const {
   else if (m_together != Solo && m_together_message_left > 0 && !isSheetFull())
     drawMessage(renderer, m_together == Host ? "Playing together: the others follow this device" :
                           "Playing together with " + Ensemble::HostName(), notesTop() + 40);
+
+  // Below the title
+  drawHints(renderer, top > 0 ? top + 50 : GetStateHeight() / 3 + 44);
 
   if (m_no_piano_left > 0 && !isSheetFull())
     drawMessage(renderer, "No piano connected: playing automatically", bottom - 34);
@@ -3339,8 +3516,15 @@ size_t PlayingState::barAtX(int x) const
                static_cast<microseconds_t>(position * m_state.midi->GetSongLengthInMicroseconds()));
 }
 
+bool PlayingState::isWholeSong() const {
+  return m_state.section.active && m_state.section.measures == 0 && m_state.section.first == 0 &&
+         !m_bars.empty() && m_state.section.last == m_bars.size() - 1;
+}
+
 string PlayingState::sectionText(size_t first, size_t last) const
 {
+  if (first == 0 && !m_bars.empty() && last == m_bars.size() - 1)
+    return "Whole song";
   // Numbered like the lines between the falling notes
   if (first == last)
     return STRING("Bar " << first + 1);
@@ -3463,6 +3647,7 @@ void PlayingState::playFromBar(size_t bar)
   m_streak.NewPass();
 
   m_paused = false;
+  m_resume_left = 0;
   m_section_done = false;
   m_state.dpms_thread->pauseScreensaver(!m_any_learning_track);
 }
@@ -3781,8 +3966,25 @@ void PlayingState::updateSection()
     clearSection();
   else if (section.active && IsKeyPressed(KeyEnter)) {
     m_paused = false;
+    m_resume_left = 0;
     m_section_done = false;
     goToSectionStart();
+  }
+
+  // The whole song as a section, repeated, as one that's dragged over the
+  // bars is. With a section, its repeat.
+  if (IsKeyPressed(KeyRepeatSong) && m_together == Solo && !m_bars.empty()) {
+    if (!section.active) {
+      section.repeat = true;
+      selectSection(0, m_bars.size() - 1);
+    }
+    else {
+      section.repeat = !section.repeat;
+      saveSection();
+    }
+    m_trim_message = isWholeSong() ? (section.repeat ? "The whole song is repeated" : "The whole song is played once") :
+                     section.repeat ? "The section is repeated" : "The section is played once";
+    m_trim_message_left = 3000000;
   }
 
   if (section.active && (IsKeyPressed(KeySectionRepeat) || m_repeat_button.hit)) {

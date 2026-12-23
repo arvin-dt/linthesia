@@ -67,6 +67,11 @@ static const vector<HelpTopic> &Topics() {
       { "Play", "Press each key when its note reaches the keyboard. Afterwards you see your grade, "
                 "your timing and the wrong notes." },
       { "Bottom line", "While playing, shows how each hand or track is played, next to the color of its notes." },
+      { "Hands", "Before your first note, and while paused, the keys of your next notes are marked in their colors, "
+                 "with the key of the song and where each hand goes." },
+      { "Small keyboard", "A controller known by its name (MiniLab, Launchkey 37, MPK249...) sets the size of the keys. "
+                          "A song starts in the octave where most of your notes are; the others are played for you. "
+                          ", and . move it, and the keys shown move along." },
       { "Piano keys", "While playing, hold the piano's lowest key and press the next white key to pause or go on, the second "
                       "to start again, the third to go back. These two keep the time played, but not the score. On the results, "
                       "the second plays it again and the third goes back." },
@@ -291,6 +296,8 @@ static const vector<HelpTopic> &Topics() {
       { "Page Up, Down", "Go back or forward 5 seconds. In the song library and Progress, turn the page." },
       { "F2, F3", "Start or end a section at the bar being played. In Free Play, move the split a key down or up." },
       { "F4, F5", "Repeat the section or play it once, and go back to the whole song." },
+      { "R", "The whole song as a section, repeated, as if you dragged over all of its bars. With a section, repeat it or "
+             "play it once. Not while the computer's keyboard plays notes, where R is one." },
       { "F7", "Show the sheet music above the falling notes, instead of them, alone without the keys, or not at all." },
       { "F10", "Less, at the bottom right, keeps only one row of controls below the keys, for more falling notes. More brings back the rest." },
       { "? or F1", "Shows these keys while playing, and pauses the song. So does Keys, at the bottom left. In the song library, "

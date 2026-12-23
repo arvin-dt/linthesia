@@ -390,6 +390,15 @@ bool DrawingArea::on_key_press(SDL_KeyboardEvent& event) {
     return true;
   }
 
+  // R repeats the song, unless the computer's keyboard plays notes, where
+  // it's one
+  if (event.keysym.sym == SDLK_r && !(event.keysym.mod & (KMOD_CTRL | KMOD_ALT | KMOD_GUI)) &&
+      !TextInput::IsActive() && !state_manager->TypesNotes()) {
+    if (!event.repeat)
+      state_manager->KeyPress(KeyRepeatSong);
+    return true;
+  }
+
   // if is a note...
   int note = keyToNote(event);
   if (note >= 0) {

@@ -48,6 +48,31 @@ namespace Synths {
     return false;
   }
 
+  int KeysOf(const string &input) {
+    if (!IsController(input))
+      return 0;
+    const string name = Lower(input);
+    // The number of keys, alone or after MPK2 (MPK225, MPK249)
+    for (size_t i = 0; i < name.size(); ++i) {
+      if (!isdigit(static_cast<unsigned char>(name[i])) || (i > 0 && isdigit(static_cast<unsigned char>(name[i - 1])) &&
+                                                             !(i >= 4 && name.compare(i - 4, 4, "mpk2") == 0)))
+        continue;
+      size_t end = i;
+      while (end < name.size() && isdigit(static_cast<unsigned char>(name[end])))
+        ++end;
+      const int n = atoi(name.substr(i, end - i).c_str());
+      // KeyStep 32 and others between: the next size up
+      for (const int keys : { 25, 37, 49, 61, 76, 88 })
+        if (n >= keys - 7 && n <= keys)
+          return keys;
+    }
+    // Those that come in one size
+    for (const char *small : { "minilab", "mpk mini", "nanokey", "lpk25", "xkey", "launchkey mini", "keystep" })
+      if (Has(name, small))
+        return Has(name, "keystep") ? 37 : 25;
+    return 0;
+  }
+
   bool MakesSound(const string &input) {
     // The computer's keyboard, and ALSA's loop for other programs
     if (input == "Linthesia Keyboard" || input.compare(0, 12, "Midi Through") == 0)

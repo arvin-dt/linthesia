@@ -5,6 +5,7 @@
 #include "LearnState.h"
 #include "MyMusic.h"
 #include "Uploads.h"
+#include "Synths.h"
 
 #include <algorithm>
 #include <dirent.h>
@@ -132,9 +133,13 @@ static void TestOnce() {
     Step();
   CHECK(s_play->m_paused && s_play->m_section_done && Position() < s_play->barStart(4));
 
+  // Again, after a bar is counted
   Move(310, 310);
   Key(KeySpace);
   const microseconds_t last = Position();
+  CHECK(!s_play->m_paused && s_play->countInBeat() == 1 && Position() == last);
+  for (int i = 0; i < 400 && s_play->m_resume_left > 0; ++i)
+    Step();
   Step();
   CHECK(!s_play->m_paused && Position() > last);
 }
@@ -535,6 +540,193 @@ static void TestLearnPage() {
         Is<PlayingState>()->m_state.section.measures == 0);
 }
 
+static SharedState YouPlay(KeyboardSize size) {
+  SharedState state = NewState();
+  state.midi = new Midi(Midi::ReadFromFile(Song(Clementi)));
+  state.track_properties = TrackStore::Load(*state.midi, true);
+  for (size_t i = 0; i < state.track_properties.size(); ++i)
+    state.track_properties[i].mode = state.midi->Tracks()[i].hasNotes() ? Track::ModeYouPlay : Track::ModeNotPlayed;
+  state.keyboard = Keyboard::GetKeyboardDefaults(size);
+  // From the start, not a section remembered by the tests before
+  state.section = Section();
+  state.section.profile = Progress::Current().id;
+  return state;
+}
+
+// Before the first note, and while paused: the keys of your next notes,
+// from where to where each hand goes, and the key of the song
+static void TestHints() {
+  Open(YouPlay(KeyboardSize::Size88));
+  CHECK(s_play->showsHints());
+  CHECK(s_play->m_song_key == "C major");
+  CHECK(!s_play->m_hint_keys.empty());
+  CHECK(s_play->m_hint_text.find("Key of C major") == 0);
+  CHECK(s_play->m_hint_text.find("hand: ") != string::npos || s_play->m_hint_text.find("Track ") != string::npos);
+  CHECK(s_play->m_hint_text.find("Your keys") == string::npos);
+  LeaveMouse();
+  Screenshot("play-hints");
+
+  // Gone as the first one comes, back while paused, for what comes next
+  for (int i = 0; i < 2000 && s_play->showsHints(); ++i)
+    Step();
+  CHECK(!s_play->showsHints() && s_play->m_hint_keys.empty());
+  for (int i = 0; i < 60; ++i)
+    Step();
+  Key(KeySpace);
+  REQUIRE(s_play->m_paused);
+  Step();
+  CHECK(s_play->showsHints() && !s_play->m_hint_keys.empty());
+  Screenshot("play-hints-paused");
+}
+
+// Alone too: a bar counted before the first note, and after a pause,
+// while the song waits
+static void TestCountIn() {
+  Open(YouPlay(KeyboardSize::Size88));
+  REQUIRE(s_play->m_together == PlayingState::Solo);
+  vector<int> beats;
+  for (int i = 0; i < 2000 && Position() < s_play->m_state.midi->GetDeadAirStartOffsetMicroseconds(); ++i) {
+    Step();
+    const int beat = s_play->countInBeat();
+    if (beat && (beats.empty() || beats.back() != beat))
+      beats.push_back(beat);
+  }
+  REQUIRE(!beats.empty());
+  CHECK(beats.front() == 1 && beats.back() == s_play->m_count_beats && beats.size() == static_cast<size_t>(s_play->m_count_beats));
+  Screenshot("play-count-in");
+
+  for (int i = 0; i < 100; ++i)
+    Step();
+  Key(KeySpace);
+  REQUIRE(s_play->m_paused);
+  Key(KeySpace);
+  const microseconds_t held = Position();
+  CHECK(!s_play->m_paused && s_play->m_resume_left > 0 && s_play->countInBeat() == 1);
+  beats.clear();
+  for (int i = 0; i < 400 && s_play->m_resume_left > 0; ++i) {
+    CHECK(Position() == held);
+    const int beat = s_play->countInBeat();
+    if (beat && (beats.empty() || beats.back() != beat))
+      beats.push_back(beat);
+    Step();
+  }
+  CHECK(beats.size() >= 2 && beats.front() == 1 && beats.back() == s_play->m_resume_beats);
+  Step();
+  CHECK(Position() > held);
+
+  // Paused again while counting, it's forgotten
+  Key(KeySpace);
+  Key(KeySpace);
+  CHECK(s_play->m_resume_left > 0);
+  Key(KeySpace);
+  CHECK(s_play->m_paused && s_play->m_resume_left == 0);
+}
+
+// R: the whole song as a section, repeated, as one dragged over all the
+// bars; with a section, its repeat
+static void TestRepeatSong() {
+  Open(YouPlay(KeyboardSize::Size88));
+  for (int i = 0; i < 100; ++i)
+    Step();
+  Key(KeyRepeatSong);
+  const Section &section = s_play->m_state.section;
+  CHECK(section.active && section.repeat && section.first == 0 && section.last == s_play->m_bars.size() - 1);
+  CHECK(s_play->isWholeSong() && s_play->sectionText(section.first, section.last) == "Whole song");
+  CHECK(s_play->m_trim_message == "The whole song is repeated");
+  LeaveMouse();
+  Screenshot("play-repeat-song");
+
+  // Over at the end, it starts again
+  s_play->seekTo(s_play->sectionEnd() - 300000);
+  bool again = false;
+  for (int i = 0; i < 400 && !again && !state_manager->m_next_state; ++i) {
+    const microseconds_t before = Position();
+    Step();
+    again = Position() < before;
+  }
+  CHECK(again && !state_manager->m_next_state && !s_play->m_paused);
+
+  // Then once, and back to the whole song as it was
+  Key(KeyRepeatSong);
+  CHECK(section.active && !section.repeat && s_play->m_trim_message == "The whole song is played once");
+  s_play->clearSection();
+  CHECK(!section.active);
+
+  // A section's own repeat
+  s_play->selectSection(2, 3);
+  const bool repeat = section.repeat;
+  Key(KeyRepeatSong);
+  CHECK(section.active && section.first == 2 && section.last == 3 && section.repeat != repeat);
+  s_play->clearSection();
+}
+
+// A smaller keyboard is shown where most of your part is, and follows the
+// octave; what's beyond it is played for you
+static void TestSmallKeyboard() {
+  Open(YouPlay(KeyboardSize::Size25));
+  const int offset = s_play->m_note_offset;
+  CHECK(offset % 12 == 0 && offset / 12 == s_play->bestOctaves());
+  const Keyboard &shown = s_play->m_shown_keyboard;
+  CHECK(shown.GetMinPlayableNote() == 48 + offset && shown.GetMaxPlayableNote() == 72 + offset);
+  CHECK(s_play->m_hint_text.find("Your keys: ") != string::npos);
+
+  // As many of your notes as anywhere else
+  const auto inside = [&](int low) {
+    int count = 0;
+    for (const TranslatedNote &n : s_play->m_state.midi->Notes())
+      count += s_play->isUserPlayableTrack(n.track_id) && static_cast<int>(n.note_id) >= low && static_cast<int>(n.note_id) <= low + 24;
+    return count;
+  };
+  for (int o = -4; o <= 4; ++o)
+    CHECK(inside(48 + 12*o) <= inside(48 + offset));
+
+  const auto asked = [&](const TranslatedNote &n) {
+    return s_play->isUserPlayableTrack(n.track_id) && n.state == UserPlayable;
+  };
+  bool right = true;
+  for (const TranslatedNote &n : s_play->m_notes)
+    if (s_play->isUserPlayableTrack(n.track_id))
+      right &= asked(n) == (static_cast<int>(n.note_id) >= 48 + offset && static_cast<int>(n.note_id) <= 72 + offset);
+  CHECK(right);
+  LeaveMouse();
+  Screenshot("play-25-keys");
+
+  // An octave up: the keys move, and so do the notes asked for
+  Key(offset < 36 ? KeyGreater : KeyLess);
+  const int now = s_play->m_note_offset;
+  CHECK(now != offset && s_play->m_shown_keyboard.GetMinPlayableNote() == 48 + now);
+  right = true;
+  for (const TranslatedNote &n : s_play->m_notes)
+    if (s_play->isUserPlayableTrack(n.track_id) && n.start > Position())
+      right &= asked(n) == (static_cast<int>(n.note_id) >= 48 + now && static_cast<int>(n.note_id) <= 72 + now);
+  CHECK(right);
+}
+
+// How many keys a controller has, by its name, and chosen once for it
+static void TestControllerSizes() {
+  CHECK(Synths::KeysOf("Arturia MiniLab 3 MIDI 1") == 25);
+  CHECK(Synths::KeysOf("MiniLab3 MIDI") == 25);
+  CHECK(Synths::KeysOf("Launchkey Mini MK3 MIDI 1") == 25);
+  CHECK(Synths::KeysOf("Launchkey MK3 49 LKMK3 MIDI Port") == 49);
+  CHECK(Synths::KeysOf("KeyStep 32") == 37);
+  CHECK(Synths::KeysOf("Arturia KeyStep 37 MIDI 1") == 37);
+  CHECK(Synths::KeysOf("MPK225") == 25 && Synths::KeysOf("MPK249 MIDI") == 49 && Synths::KeysOf("MPK261") == 61);
+  CHECK(Synths::KeysOf("microKEY2-37 KEYBOARD") == 37);
+  CHECK(Synths::KeysOf("Keystation 88 MK3") == 88);
+  CHECK(Synths::KeysOf("Komplete Kontrol S61 MK2") == 61);
+  // Pianos say their model, not their keys
+  CHECK(Synths::KeysOf("Digital Piano MIDI 1") == 0 && Synths::KeysOf("P-125") == 0 && Synths::KeysOf("USB Midi MIDI 1") == 0);
+
+  UserSetting::Set(KEYBOARD_SIZE_KEY, "88");
+  CHECK(Devices::SizeOfInput("MiniLab3 MIDI"));
+  CHECK_SAME(UserSetting::Get(KEYBOARD_SIZE_KEY, ""), "25");
+  // Then what the user chooses stays
+  UserSetting::Set(KEYBOARD_SIZE_KEY, "37");
+  CHECK(!Devices::SizeOfInput("MiniLab3 MIDI"));
+  CHECK_SAME(UserSetting::Get(KEYBOARD_SIZE_KEY, ""), "37");
+  UserSetting::Set(KEYBOARD_SIZE_KEY, "88");
+}
+
 int main(int argc, char **argv) {
   StartGame(argc, argv);
 
@@ -556,5 +748,10 @@ int main(int argc, char **argv) {
   TestRemember(state);
   TestLearn();
   TestLearnPage();
+  TestHints();
+  TestCountIn();
+  TestRepeatSong();
+  TestSmallKeyboard();
+  TestControllerSizes();
   Finish();
 }

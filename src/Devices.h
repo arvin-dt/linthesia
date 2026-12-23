@@ -35,6 +35,11 @@ namespace Devices {
   void ChooseOutput(SharedState &state, int index);
   // Passes the notes on, without sound of its own (Midi Through)
   bool IsSilent(const std::string &output);
+
+  // A controller whose size is known by its name has that many keys, the
+  // first time it's used: after that, what the user chooses. True if the
+  // size was changed.
+  bool SizeOfInput(const std::string &input);
 };
 
 // Rows of buttons above the tracks of a song: what it's heard on, what's

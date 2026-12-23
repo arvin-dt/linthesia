@@ -332,6 +332,24 @@ private:
   int MaxPlayableNote = 120;
 
   KeyboardDisplay *m_keyboard;
+  // A smaller keyboard than 88 keys is shown where it's played: by the
+  // octave it's slid to, which a song starts with where most of your part is
+  Keyboard m_shown_keyboard;
+  int m_shown_octaves = 0;
+  void rebuildKeyboard();
+  void followOctave();
+  int bestOctaves();
+
+  // Before your first note, and while paused: where your hands go (the
+  // keys of your next notes, in their colors), and the key of the song
+  void updateHints();
+  void drawHints(Renderer &renderer, int y) const;
+  bool showsHints() const;
+  std::map<int, Track::TrackColor> m_hint_keys;
+  std::string m_hint_text;
+  std::string m_song_key;
+  microseconds_t m_first_own_note = 0;
+
   microseconds_t m_show_duration;
   TranslatedNoteSet m_notes;
   TranslatedNoteSet m_notes_history;
@@ -393,6 +411,13 @@ private:
   bool m_together_paused = false;
   bool m_song_over = false;
   int m_count_beats = 0, m_counted = 0;     // Before the first note
+  // Alone, going on after a pause: a bar is counted first, while the song
+  // waits. By the clock, left of it.
+  microseconds_t m_resume_left = 0, m_resume_beat = 0;
+  int m_resume_beats = 0;
+  void countResume();
+  // The section is all of the bars (R)
+  bool isWholeSong() const;
   microseconds_t m_count_length = 0;
   microseconds_t m_together_position = 0;   // Host: where the clock left it
   microseconds_t m_together_message_left = 0;
@@ -425,7 +450,7 @@ private:
   double m_max_allowed_title_alpha;
 
   // For octave sliding
-  int m_note_offset;
+  int m_note_offset = 0;
 
   // For retries
   bool m_should_retry;

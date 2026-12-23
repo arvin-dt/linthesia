@@ -95,7 +95,11 @@ enum GameKey {
   KeyBackTab   = 0x800000000,
 
   // Fewer or all controls below the keys, while playing
-  KeyControls  = 0x1000000000
+  KeyControls  = 0x1000000000,
+
+  // The whole song as a section, repeated, or the section's repeat (R),
+  // unless R is a note
+  KeyRepeatSong = 0x2000000000
 };
 
 enum MouseButton {

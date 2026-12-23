@@ -89,6 +89,12 @@ public:
 
   static Keyboard GetKeyboardDefaults(KeyboardSize size);
 
+  // A smaller one than 88 keys, by whole octaves: as far as there are notes
+  // (0 to 127). The same for 88 keys, which have room for all of them.
+  Keyboard Shifted(int octaves) const;
+  // How far it can go, or would go by that many
+  int ShiftedOctaves(int octaves) const;
+
   KeyboardSize GetSize() const;
 
 private:

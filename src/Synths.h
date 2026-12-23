@@ -30,6 +30,10 @@ namespace Synths {
   // the game plays every key, the wrong ones too.
   bool MakesSound(const std::string &input);
 
+  // How many keys a controller has, by its name ("Launchkey 37", "MPK249",
+  // MiniLab: 25), as one of the sizes the game knows. 0 if it isn't known.
+  int KeysOf(const std::string &input);
+
   // How a device is asked for an instrument: bank select (MSB and LSB, -1
   // for none) and a program change. General MIDI's own, unless it has voices
   // of its own, such as Yamaha's P-155.

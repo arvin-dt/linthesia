@@ -418,7 +418,7 @@ void AppearancePanel::DrawFontList(Renderer &renderer) const {
 
     // Each name is a preview of its own font
     TextWriter name(row.x + 10, row.y + 5, renderer, false, 16,
-                    f.path.empty() ? "FreeSans.ttf" : f.path);
+                    f.path.empty() ? "Roboto-Regular.ttf" : f.path);
     name << Shorten(f.name, 28);
   }
 

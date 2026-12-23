@@ -1,6 +1,7 @@
 install_data(
   'linthesia.png'
-  ,'FreeSans.ttf'
+  ,'Roboto-Regular.ttf'
+  ,'Roboto-LICENSE.txt'
   ,'InterfaceButtons.tga'
   ,'play_KeyRail.tga'
   ,'play_KeyShadow.tga'

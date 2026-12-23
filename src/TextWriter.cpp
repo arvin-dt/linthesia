@@ -37,10 +37,10 @@ static TTF_Font* get_font(int size, string fontname) {
     std::string font_path = bundled ? DataPaths::Graphics() + "/" + fontname : fontname;
     font = TTF_OpenFont(font_path.c_str(), size);
 
-    // The layout is sized for FreeSans, so shrink system fonts to match it
+    // The layout is sized for Roboto, so shrink system fonts to match it
     if (font && !bundled) {
       const char *sample = "The quick brown fox jumps over 0123456789";
-      TTF_Font *reference = get_font(size, "FreeSans.ttf");
+      TTF_Font *reference = get_font(size, "Roboto-Regular.ttf");
       int w = 0, ref_w = 0;
       TTF_SizeUTF8(font, sample, &w, nullptr);
       TTF_SizeUTF8(reference, sample, &ref_w, nullptr);
@@ -59,7 +59,7 @@ static TTF_Font* get_font(int size, string fontname) {
 
     // A system font can disappear while we're running
     if (!font && !bundled)
-      font = get_font(size, "FreeSans.ttf");
+      font = get_font(size, "Roboto-Regular.ttf");
 
     if (!font)
       throw LinthesiaSDLTTFError("unable to load font " + fontname + " from " + font_path);
@@ -90,7 +90,7 @@ TextWriter::TextWriter(int in_x, int in_y, Renderer &in_renderer,
   if (fontname.empty())
     fontname = Appearance::GetFont().path;
   if (fontname.empty())
-    fontname = "FreeSans.ttf";
+    fontname = "Roboto-Regular.ttf";
 
   // Rasterize at the on-screen size, so scaled text stays sharp
   const int pixel_size = static_cast<int>(lround(in_size * Compatible::GetPixelScale()));
@@ -124,12 +124,26 @@ static int SizeText(TTF_Font *font, const string &s, int *w, int *h) {
 int TextWriter::Width(const string &text, int size) {
   string fontname = Appearance::GetFont().path;
   if (fontname.empty())
-    fontname = "FreeSans.ttf";
+    fontname = "Roboto-Regular.ttf";
 
   // Measured like it's drawn
   const double scale = Compatible::GetPixelScale();
   int w = 0;
-  SizeText(get_font(max(1, static_cast<int>(lround(size * scale))), fontname), text, &w, nullptr);
+  TTF_Font *font = get_font(max(1, static_cast<int>(lround(size * scale))), fontname);
+
+  // Shaping text is slow with some fonts, and the same is measured each frame,
+  // many times over to wrap it
+  static map<pair<TTF_Font *, string>, int> widths;
+  const auto key = make_pair(font, text);
+  const auto known = widths.find(key);
+  if (known != widths.end())
+    w = known->second;
+  else {
+    SizeText(font, text, &w, nullptr);
+    if (widths.size() >= 20000)
+      widths.clear();
+    widths[key] = w;
+  }
   return static_cast<int>(ceil(w / scale));
 }
 

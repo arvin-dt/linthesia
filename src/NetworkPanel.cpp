@@ -10,6 +10,8 @@
 #include "Network.h"
 #include "Session.h"
 #include "Ensemble.h"
+#include "ProfilePanel.h"
+#include "UserSettings.h"
 #include "Renderer.h"
 #include "TextWriter.h"
 
@@ -23,6 +25,10 @@ const static int SwitchWidth = 70;
 const static int LineHeight = 20;
 const static int RowHeight = 46;
 const static int OptionHeight = 32, OptionsHeight = 3*OptionHeight + 8;
+const static int AddressHeight = LineHeight + 4 + 28 + 4;
+const static int JoinWidth = 70;
+const static size_t MaxAddressLength = 21;
+const static char *AddressKey = "network_address";
 
 // Switch, two lines about it, the heading of the list
 const static int TopHeight = 28 + 10 + 2*LineHeight + 12 + LineHeight + 6;
@@ -60,23 +66,46 @@ static bool HasStatus() {
   return Net::Enabled() && Net::LocalSession().Active();
 }
 
-// Those found, and the host joined even while it isn't heard: its Leave
-// stays there
+// Those found, and those in the session even while they aren't heard: the
+// ones that joined, and the host, whose Leave stays there
 static vector<Net::Peer> Rows() {
   vector<Net::Peer> rows = Net::Local().Peers();
   const Net::Session &session = Net::LocalSession();
+  for (const Net::Session::Member &member : session.Members())
+    if (none_of(rows.begin(), rows.end(), [&](const Net::Peer &p) { return p.id == member.id; })) {
+      Net::Peer joined;
+      joined.id = member.id;
+      joined.name = member.name;
+      joined.address = member.address;
+      rows.insert(rows.begin(), joined);
+    }
   if (session.GetRole() == Net::Session::Joined &&
       none_of(rows.begin(), rows.end(), [&](const Net::Peer &p) { return p.id == session.HostId(); })) {
     Net::Peer host;
     host.id = session.HostId();
     host.name = session.HostName();
+    host.address = session.HostAddress();
     rows.insert(rows.begin(), host);
   }
   return rows;
 }
 
+// Who plays on that one, if it's in the session and said
+static string ProfileOf(const Net::Peer &peer) {
+  const Net::Session &session = Net::LocalSession();
+  string profile;
+  if (session.GetRole() == Net::Session::Joined && peer.id == session.HostId())
+    profile = session.HostProfile();
+  for (const Net::Session::Member &member : session.Members())
+    if (member.id == peer.id)
+      profile = member.profile;
+  // Unnamed, it's the device's name: once is enough
+  return profile == peer.name ? "" : profile;
+}
+
 int NetworkPanel::RowsTop() const {
-  return m_panel.y + PanelPadding + TopHeight + (HasStatus() ? LineHeight + 4 + OptionsHeight : 0);
+  return m_panel.y + PanelPadding + TopHeight + (HasStatus() ? LineHeight + 4 + OptionsHeight : 0) +
+         (AsksAddress() ? AddressHeight : 0);
 }
 
 // Below the line on how it goes
@@ -85,7 +114,15 @@ int NetworkPanel::OptionsTop() const {
 }
 
 // Fewer, to leave room for the options
-int NetworkPanel::ShownRows() { return HasStatus() ? MaxRows - 2 : MaxRows; }
+int NetworkPanel::ShownRows() { return HasStatus() ? MaxRows - 2 : MaxRows - 1; }
+
+bool NetworkPanel::AsksAddress() { return Net::Enabled() && !HasStatus(); }
+
+void NetworkPanel::StopTyping() {
+  if (m_typing)
+    TextInput::End();
+  m_typing = false;
+}
 
 int NetworkPanel::PanelHeight() const {
   const size_t peers = Rows().size();
@@ -134,7 +171,7 @@ void NetworkPanel::Place(int x, int y, int width) {
   m_off = ButtonState(m_on.x - 6 - SwitchWidth, top, SwitchWidth, 28);
 }
 
-void NetworkPanel::Update(const MouseInfo &mouse) {
+void NetworkPanel::Update(const MouseInfo &mouse, bool enter) {
   m_tooltip = "";
 
   // Its height follows the list
@@ -176,6 +213,7 @@ void NetworkPanel::Update(const MouseInfo &mouse) {
     Net::SetEnabled(false);
 
   UpdateOptions(mouse);
+  UpdateAddress(mouse, enter);
 
   // Join or Leave, on the rows
   m_actions.clear();
@@ -199,6 +237,56 @@ void NetworkPanel::Update(const MouseInfo &mouse) {
     if (button.hit && action == Leave)
       Net::LocalSession().Leave();
   }
+}
+
+void NetworkPanel::UpdateAddress(const MouseInfo &mouse, bool enter) {
+  if (!AsksAddress()) {
+    StopTyping();
+    m_bad_address = false;
+    return;
+  }
+  const int x = m_panel.x + PanelPadding, width = m_panel.w - 2*PanelPadding;
+  const int y = RowsTop() - AddressHeight - LineHeight - 6 - 12 + LineHeight + 4;
+  m_address = ButtonState(x, y, width - JoinWidth - 6, 28);
+  m_join = ButtonState(x + width - JoinWidth, y, JoinWidth, 28);
+  m_address.Update(mouse);
+  m_join.Update(mouse);
+  if (m_address.hovering || m_join.hovering)
+    m_tooltip = "The address of a host that isn't listed, such as its VPN address.";
+
+  if (m_address.hit && !m_typing) {
+    TextInput::Begin(UserSetting::Get(AddressKey, ""), MaxAddressLength, true);
+    m_typing = true;
+  }
+  if (!m_join.hit && !(enter && m_typing))
+    return;
+  const string text = m_typing ? TextInput::Text() : UserSetting::Get(AddressKey, "");
+  Net::Peer host;
+  m_bad_address = !Net::ParseAddress(text, host);
+  if (m_bad_address)
+    return;
+  UserSetting::Set(AddressKey, text);
+  StopTyping();
+  Net::LocalSession().Join(host);
+}
+
+void NetworkPanel::DrawAddress(Renderer &renderer, int y) const {
+  const int x = m_panel.x + PanelPadding, width = m_panel.w - 2*PanelPadding;
+  {
+    TextWriter label(x, y, renderer, false, 13);
+    label << Text(m_bad_address ? "That isn't an address, such as 100.64.0.5" : "Or join by address, as over a VPN:",
+                  m_bad_address ? White : Gray);
+  }
+  const ButtonState box(x, y + LineHeight + 4, width - JoinWidth - 6, 28);
+  Layout::DrawButtonBox(renderer, box, m_typing && TextInput::IsSelected());
+  const string address = m_typing ? TextInput::Text() + (TextInput::IsSelected() ? "" : "_")
+                                  : UserSetting::Get(AddressKey, "");
+  {
+    TextWriter writer(box.x + 8, box.y + 5, renderer, false, 14);
+    writer << Shorten(address, box.w - 16, 14);
+  }
+  Layout::DrawTextButton(renderer, ButtonState(x + width - JoinWidth, box.y, JoinWidth, 28), "Join");
+  renderer.ForceTexture(0);
 }
 
 void NetworkPanel::UpdateOptions(const MouseInfo &mouse) {
@@ -319,7 +407,8 @@ void NetworkPanel::DrawPanel(Renderer &renderer) const {
     line("Turn it off and on to try again.", dim);
   } else if (on) {
     line("Others on this network see this device as", dim);
-    line("\"" + local.Name() + "\".", dim);
+    const int port = Net::LocalSession().Port();
+    line("\"" + local.Name() + "\"" + (port != Net::JoinPort ? ", on port " + to_string(port) : "") + ".", dim);
   } else {
     line("Find Linthesia on your other devices, to share", dim);
     line("and play together. They'll see this device's name.", dim);
@@ -353,6 +442,11 @@ void NetworkPanel::DrawPanel(Renderer &renderer) const {
     renderer.ForceTexture(0);
     y += OptionsHeight;
   }
+  if (AsksAddress()) {
+    y += 4;
+    DrawAddress(renderer, y);
+    y += AddressHeight - 4;
+  }
 
   y += 12;
   {
@@ -375,8 +469,11 @@ void NetworkPanel::DrawPanel(Renderer &renderer) const {
 
     // Its name, and below it what it is and where
     const string platform = PlatformName(peer.platform);
-    const string details = peer.address.empty() ? "Not heard on the network now" :
-                           platform.empty() ? peer.address : platform + " \u00B7 " + peer.address;
+    string details = peer.address.empty() ? "Not heard on the network now" :
+                     platform.empty() ? peer.address : platform + " \u00B7 " + peer.address;
+    const string profile = ProfileOf(peer);
+    if (!profile.empty())
+      details = profile + " \u00B7 " + details;
     {
       TextWriter name(x + 10, y + 4, renderer, false, 14);
       name << Shorten(peer.name, width - 20 - 80, 14);

@@ -932,6 +932,7 @@ namespace Ensemble {
   }
 
   void Update() {
+    Session().profile = OwnName();
     static Net::Session::Role s_role = Net::Session::Alone;
     static string s_host;
     const Net::Session::Role role = Session().GetRole();

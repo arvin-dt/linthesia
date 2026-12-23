@@ -23,7 +23,9 @@ public:
   void Resize(int width, int height);
   // Elsewhere than left of Exit: the button there, the panel below it
   void Place(int x, int y, int width);
-  void Update(const MouseInfo &mouse);
+  // enter joins the address that's being typed
+  void Update(const MouseInfo &mouse, bool enter = false);
+  ~NetworkPanel() { StopTyping(); }
 
   // Only the button. The panel goes on top of everything else.
   void Draw(Renderer &renderer) const;
@@ -31,7 +33,7 @@ public:
 
   // While it's open, nothing else should react to input
   bool IsOpen() const { return m_open; }
-  void Close() { m_open = false; m_pressed_outside = false; m_asking = Nothing; }
+  void Close() { m_open = false; m_pressed_outside = false; m_asking = Nothing; StopTyping(); }
 
   const std::string &Tooltip() const { return m_tooltip; }
 
@@ -54,6 +56,15 @@ private:
   static int ShownRows();
   Asking m_asking = Nothing;
   ButtonState m_see_off, m_see_on, m_hear_off, m_hear_on, m_wrong_off, m_wrong_on, m_turn_on, m_cancel;
+
+  // Alone: a host that isn't found, as over a VPN, joined by its address
+  static bool AsksAddress();
+  void UpdateAddress(const MouseInfo &mouse, bool enter);
+  void DrawAddress(Renderer &renderer, int y) const;
+  void StopTyping();
+  ButtonState m_address, m_join;
+  bool m_typing = false;
+  bool m_bad_address = false;
 
   int RowsTop() const;
   int PanelHeight() const;

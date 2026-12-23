@@ -239,7 +239,7 @@ namespace Net {
     vector<Member> list;
     for (const Link &link : members)
       if (!link.id.empty() && !link.visit)
-        list.push_back({ link.id, link.name, link.address, false });
+        list.push_back({ link.id, link.name, link.address, false, link.profile });
     for (const auto &gone : away)
       list.push_back(gone.second);
     return list;
@@ -320,6 +320,8 @@ namespace Net {
     Discovery &local = Local();
     Fields fields = { { "id", local.Id().empty() ? DeviceId() : local.Id() },
                       { "name", local.Name().empty() ? DeviceName() : local.Name() } };
+    if (!profile.empty())
+      fields["profile"] = profile;
     if (visit)
       fields["visit"] = "1";
     Send(link, Line("hello", fields));
@@ -403,9 +405,15 @@ namespace Net {
       const bool first = link.id.empty();
       link.id = Field(fields, "id");
       link.name = Field(fields, "name");
+      link.profile = Field(fields, "profile");
       link.visit = Field(fields, "visit") == "1";
       if (link.id.empty())
         return false;
+      // Joined by its address, this is where it's learned who it is
+      if (&link == &host && target.id.empty()) {
+        target.id = link.id;
+        target.name = link.name;
+      }
       if (!first || &link == &host || link.visit)
         return true;
       // One session at a time: joined to another, it can't host
@@ -604,7 +612,7 @@ namespace Net {
       }
       // Gone without a bye: kept for a while, in case it comes back
       if (!link.id.empty() && !link.ended && !link.visit) {
-        away[link.id] = { link.id, link.name, link.address, true };
+        away[link.id] = { link.id, link.name, link.address, true, link.profile };
         left_at[link.id] = now;
       }
       changed |= !link.id.empty() && !link.visit;

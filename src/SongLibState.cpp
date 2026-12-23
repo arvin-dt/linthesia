@@ -797,7 +797,7 @@ void SongLibState::Update() {
     // Open, it takes every click: one outside closes it
     const bool network_was_open = m_network.IsOpen();
     if (!m_profile.IsOpen() && !m_appearance.IsOpen())
-        m_network.Update(mouse);
+        m_network.Update(mouse, IsKeyPressed(KeyEnter));
     if (network_was_open || m_network.IsOpen()) {
         StopSample();
         if (IsKeyPressed(KeyEscape))

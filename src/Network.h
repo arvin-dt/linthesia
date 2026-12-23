@@ -28,6 +28,10 @@ namespace Net {
   // Where they listen and announce. The same on every device.
   const int DiscoveryPort = 47820;
 
+  // Where a host takes connections (TCP), if it's free: to join it by
+  // its address, where it isn't heard, as over a VPN
+  const int JoinPort = 47820;
+
   struct Peer {
     std::string id;        // Made once per install, kept in the settings
     std::string name;      // The device's, to show
@@ -96,6 +100,10 @@ namespace Net {
 
   // The device's name: the host name, the model on Android
   std::string DeviceName();
+
+  // "100.64.0.5", or "100.64.0.5:47820": the address and port of a Peer
+  // known by nothing else. False if it isn't an IPv4 address.
+  bool ParseAddress(const std::string &text, Peer &peer);
 
   // What the announcements carry, as text: "LINTHESIA 1" then key=value
   // lines. Unknown keys are skipped, so later versions can add some.

@@ -64,6 +64,36 @@ namespace Net {
     return id;
   }
 
+  bool ParseAddress(const string &text, Peer &peer) {
+    const size_t from = text.find_first_not_of(' '), to = text.find_last_not_of(' ');
+    if (from == string::npos)
+      return false;
+    string address = text.substr(from, to - from + 1);
+    int port = JoinPort;
+    const size_t colon = address.find(':');
+    if (colon != string::npos) {
+      const string number = address.substr(colon + 1);
+      if (number.empty() || number.size() > 5 || number.find_first_not_of("0123456789") != string::npos)
+        return false;
+      port = atoi(number.c_str());
+      address.erase(colon);
+    }
+    // All four numbers: GIO would take less on some systems
+    if (port <= 0 || port > 65535 || count(address.begin(), address.end(), '.') != 3)
+      return false;
+    GInetAddress *parsed = g_inet_address_new_from_string(address.c_str());
+    if (!parsed)
+      return false;
+    const bool four = g_inet_address_get_family(parsed) == G_SOCKET_FAMILY_IPV4;
+    g_object_unref(parsed);
+    if (!four)
+      return false;
+    peer = Peer();
+    peer.name = peer.address = address;
+    peer.port = port;
+    return true;
+  }
+
   Discovery &Local() {
     static Discovery local;
     return local;
@@ -87,7 +117,8 @@ namespace Net {
     if (Local().Running())
       return;
     // Its port is announced, for the others to join
-    LocalSession().Listen();
+    if (!LocalSession().Listen(JoinPort))
+      LocalSession().Listen();
     Local().Start(LocalSession().Port());
   }
 

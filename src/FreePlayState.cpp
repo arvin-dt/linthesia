@@ -1211,7 +1211,7 @@ void FreePlayState::Update() {
   // Open, it takes every click: one outside closes it
   m_tooltip = "";
   const bool network_was_open = m_network.IsOpen();
-  m_network.Update(Mouse());
+  m_network.Update(Mouse(), IsKeyPressed(KeyEnter));
   m_tooltip = m_network.Tooltip();
   if (network_was_open || m_network.IsOpen()) {
     if (IsKeyPressed(KeyEscape))

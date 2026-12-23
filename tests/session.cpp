@@ -131,11 +131,38 @@ static void TestNoHost() {
   CHECK(!guest.Active());
 }
 
+// By its address alone: who the host is, it says itself
+static void TestByAddress() {
+  Net::Peer peer;
+  CHECK(Net::ParseAddress(" 100.64.0.5 ", peer));
+  CHECK_SAME(peer.address, "100.64.0.5");
+  CHECK(peer.port == Net::JoinPort);
+  CHECK(Net::ParseAddress("192.168.1.2:5000", peer) && peer.port == 5000);
+  for (const char *wrong : { "", "host", "10.1", "1.2.3.400", "1.2.3.4:", "1.2.3.4:0", "1.2.3.4:70000", "::1" })
+    CHECK(!Net::ParseAddress(wrong, peer));
+
+  Net::Session host, guest;
+  REQUIRE(host.Listen());
+  host.profile = "Ada";
+  guest.profile = "Kim";
+  REQUIRE(Net::ParseAddress("127.0.0.1:" + to_string(host.Port()), peer));
+  REQUIRE(guest.Join(peer));
+  CHECK_SAME(guest.HostName(), "127.0.0.1");
+  CHECK(Until(host, guest, [&] { return guest.Connected() && guest.Synced(); }));
+  CHECK(!guest.HostId().empty());
+  CHECK_SAME(guest.HostName(), Net::DeviceName());
+  CHECK_SAME(guest.HostProfile(), "Ada");
+  CHECK(Until(host, guest, [&] { return host.Members().size() == 1; }));
+  CHECK_SAME(host.Members()[0].profile, "Kim");
+  CHECK_SAME(host.Members()[0].address, "127.0.0.1");
+}
+
 int main() {
   TestDir();
   UserSetting::Initialize();
   TestLines();
   TestJoin();
+  TestByAddress();
   TestComingBack();
   TestHostEnds();
   TestNoHost();

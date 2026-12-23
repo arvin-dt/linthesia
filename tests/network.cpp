@@ -2,6 +2,7 @@
 // the Network panel of the header. Over the loopback instead of broadcasts.
 
 #include "harness.h"
+#include "ProfilePanel.h"
 #include "Network.h"
 #include "Session.h"
 #include "SongLibState.h"
@@ -192,9 +193,37 @@ static void TestPanel() {
   }
   CHECK(host.Members().empty());
 
+  // One that isn't listed, by its address: typed, then Join
+  Frame();
+  Click(panel.m_address);
+  REQUIRE(TextInput::IsActive());
+  const string address = "127.0.0.1:" + to_string(host.Port());
+  SDL_Event typed = {};
+  typed.type = SDL_TEXTINPUT;
+  SDL_strlcpy(typed.text.text, address.c_str(), sizeof typed.text.text);
+  CHECK(TextInput::HandleEvent(typed));
+  Frame();
+  Screenshot("network-address");
+  Click(panel.m_join);
+  CHECK(!TextInput::IsActive());
+  CHECK(session.GetRole() == Net::Session::Joined);
+  for (int i = 0; i < 400 && !(session.Connected() && session.Synced()); ++i) {
+    host.Update();
+    session.Update();
+    g_usleep(5000);
+  }
+  CHECK(session.Connected() && !session.HostId().empty());
+  Frame();
+  Screenshot("network-by-address");
+  session.Leave();
+  Frame();
+  Click(panel.m_address);
+  CHECK(TextInput::IsActive());
+
   // A click outside closes it, and does nothing else
   Click(20, library->GetStateHeight() / 2);
   CHECK(!panel.IsOpen());
+  CHECK(!TextInput::IsActive());
 
   Click(panel.m_button);
   REQUIRE(panel.IsOpen());

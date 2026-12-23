@@ -36,6 +36,7 @@ namespace Net {
     int64_t heard = 0;         // Last time anything came
     bool ended = false;        // Said bye (or busy): not coming back
     bool visit = false;        // Only brings something, and goes: not in the session
+    std::string profile;       // Who plays there
   };
 
   class Session {
@@ -67,12 +68,18 @@ namespace Net {
     // Joined: the host, connected or being connected again
     const std::string &HostId() const { return target.id; }
     const std::string &HostName() const { return target.name; }
+    const std::string &HostAddress() const { return target.address; }
+    const std::string &HostProfile() const { return host.profile; }
+
+    // Who plays here, told to those connected from now on
+    std::string profile;
     bool Connected() const;
 
     // Hosting: who joined. Away ones dropped off and may come back.
     struct Member {
       std::string id, name, address;
       bool away = false;
+      std::string profile;
     };
     std::vector<Member> Members() const;
 

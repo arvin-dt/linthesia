@@ -167,9 +167,14 @@ namespace Ensemble {
   bool HearsWrong();
   void SetHearsWrong(bool on);
 
+  // In Free Play, the others a bar after they played: in time with the
+  // metronome, however long the way is
+  bool BarLate();
+  void SetBarLate(bool on);
+
   // A key pressed or released here (velocity 0), for the others. Those
-  // that hit a note of the song have its channel. In Free Play there's no
-  // position, and the instrument (General MIDI's program) goes with it.
+  // that hit a note of the song have its channel. In Free Play the position
+  // is the session's time (Now), and the instrument (General MIDI's program) goes with it.
   void Played(int note, int velocity, int channel, bool hit, int64_t position, int program = -1);
 
   // One that somebody else did. In the order they came.
@@ -178,7 +183,7 @@ namespace Ensemble {
     int color = 0;
     int note = 0, velocity = 0, channel = 0;
     bool hit = false;
-    int64_t position = 0;   // In the song, when it was played. 0: not known.
+    int64_t position = 0;   // When it was played: in the song, or Now() in Free Play. 0: not known.
     int program = -1;       // Played in Free Play, with that instrument. -1 in a song.
   };
   bool TakePress(Press &press);

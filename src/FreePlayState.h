@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <deque>
 #include <map>
 #include <set>
 #include <string>
@@ -21,6 +22,7 @@
 #include "VolumeSlider.h"
 #include "KeyboardDisplay.h"
 #include "Metronome.h"
+#include "Ensemble.h"
 #include "NetworkPanel.h"
 #include "Tape.h"
 #include "Devices.h"
@@ -160,6 +162,9 @@ private:
   bool FollowsHost() const;
   void UpdateTogether();
   void TakeOthers();
+  void PlayOther(const Ensemble::Press &press);
+  // Waiting for their bar to go by (Ensemble::BarLate)
+  std::deque<Ensemble::Press> m_late;
   void SilenceOthers();
   int OtherChannel(const std::string &player, int program);
   void DrawOthers(Renderer &renderer) const;

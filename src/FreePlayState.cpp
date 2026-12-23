@@ -440,7 +440,7 @@ void FreePlayState::NotePressed(int note, int velocity) {
     Write(0x80 | before->second, note, 0);
   m_key_channel[note] = channel;
   Write(0x90 | channel, note, VolumeSlider::Velocity(velocity, m_state.base_volume));
-  Ensemble::Played(note, velocity, channel, false, 0, Program(left));
+  Ensemble::Played(note, velocity, channel, false, Ensemble::Now(), Program(left));
   m_keyboard->SetKeyActive(MidiEvent::NoteName(note), true, Track::TangoSkyBlue);
   m_state.dpms_thread->handleKeyPress();
 
@@ -568,7 +568,7 @@ void FreePlayState::SoundOff(int note) {
   if (key != m_key_channel.end())
     m_key_channel.erase(key);
   Write(0x80 | channel, note, 0);
-  Ensemble::Played(note, 0, channel, false, 0, Program(channel == Channel(true)));
+  Ensemble::Played(note, 0, channel, false, Ensemble::Now(), Program(channel == Channel(true)));
 }
 
 // Sliding over the keys plays them one by one
@@ -1355,39 +1355,56 @@ void FreePlayState::UpdateTogether() {
 
 // What the others play in Free Play: lit above the keys, heard from the
 // output, as it's chosen (Network)
-void FreePlayState::TakeOthers() {
+void FreePlayState::PlayOther(const Ensemble::Press &press) {
   const static microseconds_t Shown = 200000;
-  const bool sees = Ensemble::Sees(), hears = Ensemble::Hears();
+  const OtherId key(press.player, press.note);
+  const auto sounding = m_other_sounding.find(key);
+  if (sounding != m_other_sounding.end()) {
+    Write(0x80 | sounding->second, press.note, 0);
+    m_other_sounding.erase(sounding);
+  }
+  if (Ensemble::Hears() && press.velocity > 0) {
+    const int channel = OtherChannel(press.player, press.program);
+    Write(0x90 | channel, press.note, VolumeSlider::Velocity(press.velocity, m_state.base_volume));
+    m_other_sounding[key] = channel;
+  }
+
+  const auto known = m_other_keys.find(key);
+  if (press.velocity == 0) {
+    if (known != m_other_keys.end()) {
+      known->second.held = false;
+      known->second.left = Shown;
+    }
+    return;
+  }
+  if (!Ensemble::Sees())
+    return;
+  OtherKey other;
+  other.color = press.color;
+  m_other_keys[key] = other;
+}
+
+void FreePlayState::TakeOthers() {
+  const bool sees = Ensemble::Sees();
   Ensemble::Press press;
   while (Ensemble::TakePress(press)) {
     // Those of a song aren't for here
-    if (press.program < 0)
-      continue;
-    const OtherId key(press.player, press.note);
-    const auto sounding = m_other_sounding.find(key);
-    if (sounding != m_other_sounding.end()) {
-      Write(0x80 | sounding->second, press.note, 0);
-      m_other_sounding.erase(sounding);
-    }
-    if (hears && press.velocity > 0) {
-      const int channel = OtherChannel(press.player, press.program);
-      Write(0x90 | channel, press.note, VolumeSlider::Velocity(press.velocity, m_state.base_volume));
-      m_other_sounding[key] = channel;
-    }
+    if (press.program >= 0)
+      m_late.push_back(press);
+  }
 
-    const auto known = m_other_keys.find(key);
-    if (press.velocity == 0) {
-      if (known != m_other_keys.end()) {
-        known->second.held = false;
-        known->second.left = Shown;
-      }
+  // At once, or a bar after they were played. More than two bars ahead
+  // isn't a time of this session.
+  const int64_t now = Ensemble::Now(), bar = m_metronome.BarLength();
+  const bool late = Ensemble::BarLate();
+  for (auto i = m_late.begin(); i != m_late.end();) {
+    const int64_t wait = i->position > 0 ? i->position + bar - now : 0;
+    if (late && wait > 0 && wait < 2*bar) {
+      ++i;
       continue;
     }
-    if (!sees)
-      continue;
-    OtherKey other;
-    other.color = press.color;
-    m_other_keys[key] = other;
+    PlayOther(*i);
+    i = m_late.erase(i);
   }
 
   // Who left doesn't release them any more
@@ -1403,6 +1420,8 @@ void FreePlayState::TakeOthers() {
     Write(0x80 | i->second, i->first.second, 0);
     i = m_other_sounding.erase(i);
   }
+  m_late.erase(remove_if(m_late.begin(), m_late.end(),
+                         [&](const Ensemble::Press &p) { return !there(p.player); }), m_late.end());
   for (auto &other : m_other_keys)
     if (other.second.held && !there(other.first.first)) {
       other.second.held = false;
@@ -1418,6 +1437,7 @@ void FreePlayState::SilenceOthers() {
   m_other_sounding.clear();
   m_other_keys.clear();
   m_other_channels.clear();
+  m_late.clear();
 }
 
 // One for each player's instrument, as long as there are: then the one

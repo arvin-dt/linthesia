@@ -25,14 +25,15 @@ namespace Net {
   // slept, or left the network without a word). Pings keep it busy.
   static const int64_t Quiet = 6 * G_USEC_PER_SEC;
 
-  // Pings: often at first, to know the clock soon, then now and then
+  // Pings, all the time: a phone on mobile data lets its radio doze between
+  // packets that are far apart, and what's played then waits for it
   static const int FastPings = 10;
   static const int64_t FastEvery = G_USEC_PER_SEC / 10;
-  static const int64_t SlowEvery = 2 * G_USEC_PER_SEC;
+  static const int64_t SlowEvery = G_USEC_PER_SEC / 10;
 
   // The clock goes by the quickest round trips of the last ones: those
   // waited least in queues on the way, so they're the most even
-  static const size_t KeptSamples = 16;
+  static const size_t KeptSamples = 320;   // half a minute of them
   static const size_t NeededSamples = 4;
 
   static const int64_t RetryEvery = 2 * G_USEC_PER_SEC;

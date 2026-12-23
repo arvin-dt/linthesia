@@ -24,7 +24,7 @@ const static int PanelPadding = 14;
 const static int SwitchWidth = 70;
 const static int LineHeight = 20;
 const static int RowHeight = 46;
-const static int OptionHeight = 32, OptionsHeight = 3*OptionHeight + 8;
+const static int OptionHeight = 32, OptionsHeight = 4*OptionHeight + 8;
 const static int AddressHeight = LineHeight + 4 + 28 + 4;
 const static int JoinWidth = 70;
 const static size_t MaxAddressLength = 21;
@@ -114,7 +114,7 @@ int NetworkPanel::OptionsTop() const {
 }
 
 // Fewer, to leave room for the options
-int NetworkPanel::ShownRows() { return HasStatus() ? MaxRows - 2 : MaxRows - 1; }
+int NetworkPanel::ShownRows() { return HasStatus() ? MaxRows - 3 : MaxRows - 1; }
 
 bool NetworkPanel::AsksAddress() { return Net::Enabled() && !HasStatus(); }
 
@@ -322,6 +322,13 @@ void NetworkPanel::UpdateOptions(const MouseInfo &mouse) {
     Ensemble::SetHearsWrong(false);
   if (m_wrong_on.hit && Ensemble::Hears())
     Ensemble::SetHearsWrong(true);
+  place(m_late_off, m_late_on, y + 3*OptionHeight);
+  if (m_late_off.hovering || m_late_on.hovering)
+    m_tooltip = "In Free Play, the others a bar after they play: in time with the metronome.";
+  if (m_late_off.hit)
+    Ensemble::SetBarLate(false);
+  if (m_late_on.hit)
+    Ensemble::SetBarLate(true);
   if (m_see_off.hovering || m_see_on.hovering)
     m_tooltip = "The keys the others press, lit above yours in their colors.";
   if (m_hear_off.hovering || m_hear_on.hovering)
@@ -363,6 +370,9 @@ void NetworkPanel::DrawOptions(Renderer &renderer) const {
   text("   Wrong notes too", y + 2*OptionHeight + 4, 14, hears ? White : Renderer::ToColor(0x88, 0x88, 0x88));
   Layout::DrawTextButton(renderer, m_wrong_off, "Off", hears && !Ensemble::HearsWrong(), hears);
   Layout::DrawTextButton(renderer, m_wrong_on, "On", hears && Ensemble::HearsWrong(), hears);
+  text("Others one bar late", y + 3*OptionHeight + 4, 14, White);
+  Layout::DrawTextButton(renderer, m_late_off, "Off", !Ensemble::BarLate());
+  Layout::DrawTextButton(renderer, m_late_on, "On", Ensemble::BarLate());
 }
 
 void NetworkPanel::Draw(Renderer &renderer) const {

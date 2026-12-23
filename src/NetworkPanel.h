@@ -55,7 +55,7 @@ private:
   int OptionsTop() const;
   static int ShownRows();
   Asking m_asking = Nothing;
-  ButtonState m_see_off, m_see_on, m_hear_off, m_hear_on, m_wrong_off, m_wrong_on, m_turn_on, m_cancel;
+  ButtonState m_see_off, m_see_on, m_hear_off, m_hear_on, m_wrong_off, m_wrong_on, m_late_off, m_late_on, m_turn_on, m_cancel;
 
   // Alone: a host that isn't found, as over a VPN, joined by its address
   static bool AsksAddress();

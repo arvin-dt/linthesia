@@ -295,6 +295,9 @@ namespace Ensemble {
 
   void SetHears(bool on) { UserSetting::Set(HEAR_ENSEMBLE_KEY, on ? "on" : "off"); }
 
+  bool BarLate() { return UserSetting::Get("ensemble_bar_late", "off") == "on"; }
+  void SetBarLate(bool on) { UserSetting::Set("ensemble_bar_late", on ? "on" : "off"); }
+
   void Played(int note, int velocity, int channel, bool hit, int64_t position, int program) {
     if (!Hosting() && !Following())
       return;

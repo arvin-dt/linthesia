@@ -2,6 +2,7 @@
 // guest. The other one is only a session here, over the loopback.
 
 #include "harness.h"
+#include <sstream>
 #include "Ensemble.h"
 #include "PlayingState.h"
 #include "Session.h"
@@ -740,6 +741,16 @@ static Fields Jam(bool on, int64_t at, int bpm = 120, int beats = 3) {
            { "at", to_string(at) } };
 }
 
+// What was told of a Free Play press, but for when it was: that's the
+// session's time (checked to be there)
+static string Untimed(const string &keys) {
+  istringstream in(keys);
+  string note, velocity, channel, hit, when, program;
+  if (!(in >> note >> velocity >> channel >> hit >> when >> program) || atoll(when.c_str()) <= 0)
+    return "";
+  return note + " " + velocity + " " + channel + " " + hit + " " + program;
+}
+
 // Free Play together, as a guest: it goes there with the host, keeps its
 // metronome's time, and sees and hears what the others play there
 static void TestFreePlayGuest() {
@@ -783,9 +794,9 @@ static void TestFreePlayGuest() {
   // What's played here goes to the others, with its instrument
   const FreePlayState::KeyId key(FreePlayState::Piano, 64);
   free->HoldKey(key, 64, 90);
-  CHECK(Until(host, [] { return Told("press")["keys"] == "64 90 0 0 0 0"; }));
+  CHECK(Until(host, [] { return Untimed(Told("press")["keys"]) == "64 90 0 0 0"; }));
   free->ReleaseKey(key);
-  CHECK(Until(host, [] { return Told("press")["keys"] == "64 0 0 0 0 0"; }));
+  CHECK(Until(host, [] { return Untimed(Told("press")["keys"]) == "64 0 0 0 0"; }));
 
   // What they play: seen and heard here, if it's chosen, each instrument on a channel of its own
   Ensemble::SetSees(true);
@@ -803,6 +814,17 @@ static void TestFreePlayGuest() {
   LeaveMouse();
   Screenshot("together-freeplay-guest");
   host.TellAll("pressed", { { "from", "host" }, { "keys", "60 0 0 0 0 52;43 0 1 0 0 32" } });
+  CHECK(Until(host, [&] { return free->m_other_sounding.empty() && free->m_other_keys.empty(); }));
+
+  // A bar late, as chosen: this one was played all but 0.4 s of a bar ago
+  Ensemble::SetBarLate(true);
+  const int64_t played = host.HostNow() - free->m_metronome.BarLength() + 400000;
+  host.TellAll("pressed", { { "from", "host" }, { "keys", "60 100 0 0 " + to_string(played) + " 52" } });
+  For(host, 0.15);
+  CHECK(free->m_other_keys.empty() && free->m_late.size() == 1);
+  CHECK(Until(host, [&] { return free->m_other_keys.size() == 1 && free->m_late.empty(); }));
+  Ensemble::SetBarLate(false);
+  host.TellAll("pressed", { { "from", "host" }, { "keys", "60 0 0 0 0 52" } });
   CHECK(Until(host, [&] { return free->m_other_sounding.empty() && free->m_other_keys.empty(); }));
   Ensemble::SetSees(false);
   Ensemble::SetHears(false);

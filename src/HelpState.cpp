@@ -282,7 +282,7 @@ static const vector<HelpTopic> &Topics() {
                         "Drag on the rainbow for any color." },
       { "Lightness", "Also there: pick a shade from black to white, or drag the slider. Dark and light each keep their own." },
       { "Font, size", "Also there. The button with the name of the font opens the list of fonts. The size is at its top right." },
-      { "Notes, on time", "Also with the theme: falling notes of ice, rock or lava, and what a note hit right on time bursts into, also at the end of a song played in time." },
+      { "Notes, on time", "Also with the theme: falling notes of ice, rock or lava, and what a note hit right on time bursts into, also at the end of a song played in time, and from keys you press in Free Play." },
       { "Your picture", "Choose Change picture where you choose who is playing." },
       { "Background", "Behind the falling notes, chosen there too: a color, a pattern or a picture of yours, dimmed as you like." },
       { "Full screen", "Press F11, or the button with four corners." },

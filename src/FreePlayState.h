@@ -24,6 +24,7 @@
 #include "NetworkPanel.h"
 #include "Tape.h"
 #include "Devices.h"
+#include "HitEffects.h"
 
 // Play without a song, and record it. Each hand may sound as another
 // instrument. In a session of the network (Ensemble), what the others play
@@ -227,6 +228,13 @@ private:
   std::map<int, microseconds_t> m_sounding;  // from the tape, until when
 
   TranslatedNoteSet m_shown;
+
+  // Keys pressed here burst as notes hit on time do in play, and send motes
+  // up while held
+  void LaunchEffect(int note, bool held);
+  void AdvanceEffects(microseconds_t delta);
+  HitEffects m_effects;
+  microseconds_t m_since_mote = 0;
   std::vector<microseconds_t> m_bar_lines;
 
   microseconds_t m_selection_start = 0, m_selection_end = 0;

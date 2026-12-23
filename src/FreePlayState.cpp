@@ -511,6 +511,36 @@ void FreePlayState::HoldKey(const KeyId &id, int note, int velocity) {
 
   m_held[id] = note;
   NotePressed(note, velocity);
+  LaunchEffect(note, false);
+}
+
+void FreePlayState::LaunchEffect(int note, bool held) {
+  // Not for one beyond the keys drawn
+  int middle = 0, width = 0;
+  if (!m_keyboard->NoteColumn(Layout::ScreenMarginX, note, middle, width))
+    return;
+  const Track::TrackColor color = !m_split_on ? Track::TangoSkyBlue :
+                                  IsLeftKey(note) ? Track::TangoOrange : Track::TangoChameleon;
+  const int top = m_keyboard->KeysTop(0);
+  if (held)
+    m_effects.Rise(Appearance::GetHitEffect(), middle, top, width, Track::ColorNoteWhite[color]);
+  else
+    m_effects.Launch(Appearance::GetHitEffect(), middle, top, width, Track::ColorNoteWhite[color]);
+}
+
+void FreePlayState::AdvanceEffects(microseconds_t delta) {
+  m_effects.Advance(delta);
+  m_since_mote += delta;
+  if (m_since_mote < 90000)
+    return;
+  m_since_mote = 0;
+
+  // One for each note held, however it's held
+  set<int> notes;
+  for (const auto &held : m_held)
+    notes.insert(held.second);
+  for (int note : notes)
+    LaunchEffect(note, true);
 }
 
 void FreePlayState::ReleaseKey(const KeyId &id) {
@@ -1129,6 +1159,7 @@ void FreePlayState::Update() {
     Advance(delta);
   m_last_update = now;
   FollowSplit();
+  AdvanceEffects(delta);
   Listen();
   if (!m_naming && !m_sound_open && !m_network.IsOpen())
     UpdatePointers();
@@ -1521,6 +1552,7 @@ void FreePlayState::Draw(Renderer &renderer) const {
   const TranslatedNoteSet none;
   m_keyboard->Draw(renderer, key_tex, Layout::ScreenMarginX, 0, IsRecording() ? none : m_shown,
                    m_show_duration, m_position, hands, m_bar_lines);
+  m_effects.Draw(renderer);
 
   if (m_split_on) {
     const int x = m_keyboard->KeyLeft(Layout::ScreenMarginX, m_split);

@@ -53,7 +53,8 @@ void HitEffects::Launch(const string &kind, double x, double y, double key_width
   const double s = max(1.3, min(2.8, key_width / 14.0));
   const auto add = [&](Kind k, double px, double py, double vx, double vy, double life, double size, SDL_Color c) {
     if (m_particles.size() < MaxParticles)
-      m_particles.push_back({ k, px, py, vx, vy, 0, life, size, c });
+      m_particles.push_back({ k, px, py, vx, vy, 0, life, size, c,
+                              k == Flame ? -90.0 : k == Flash ? 0.0 : 620.0 });
   };
   const SDL_Color white = Renderer::ToColor(255, 255, 255);
 
@@ -81,12 +82,39 @@ void HitEffects::Launch(const string &kind, double x, double y, double key_width
   }
 }
 
+void HitEffects::Rise(const string &kind, double x, double y, double key_width, SDL_Color color) {
+  if (kind == "off" || m_particles.size() >= MaxParticles)
+    return;
+  const auto between = [&](double low, double high) {
+    return uniform_real_distribution<double>(low, high)(m_random);
+  };
+  const double s = max(1.0, min(2.2, key_width / 18.0));
+  Particle p = { Spark, x + between(-0.4, 0.4) * key_width, y - between(0, 6), between(-35, 35) * s,
+                 -between(100, 190) * s, 0, between(0.9, 1.6), between(5, 8) * s,
+                 Mix(color, Renderer::ToColor(255, 255, 255), between(0, 0.5)), -30 };
+  if (kind == "fire") {
+    p.kind = Flame;
+    p.life = between(0.6, 1.1);
+    p.size = between(10, 17) * s;
+    p.vx *= 0.5;
+    p.pull = -70;
+  }
+  else if (kind == "drops") {
+    // Bubbles, slowing as they go
+    p.kind = Drop;
+    p.color = Mix(p.color, Renderer::ToColor(150, 215, 255), 0.55);
+    p.size = between(5, 9) * s;
+    p.pull = 45;
+  }
+  m_particles.push_back(p);
+}
+
 void HitEffects::Advance(microseconds_t delta) {
   // A long frame shouldn't throw them off the screen
   const double time = min(0.1, delta / 1000000.0);
   for (Particle &p : m_particles) {
     p.age += time;
-    p.vy += (p.kind == Flame ? -90 : p.kind == Flash ? 0 : 620) * time;
+    p.vy += p.pull * time;
     p.x += p.vx * time;
     p.y += p.vy * time;
   }

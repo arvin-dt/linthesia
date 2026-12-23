@@ -623,6 +623,22 @@ static void TestKeys() {
   CHECK(s_free->m_note_offset == 0);
 }
 
+static void TestEffects() {
+  const FreePlayState::KeyId key(FreePlayState::Piano, 60);
+  s_free->m_effects = HitEffects();
+  s_free->HoldKey(key, 60, 80);
+  const size_t burst = s_free->m_effects.Count();
+  CHECK(burst > 0);
+  // Held, it goes on sending them up
+  s_free->AdvanceEffects(100000);
+  CHECK(s_free->m_effects.Count() > burst);
+  Screenshot("freeplay-effects");
+  s_free->ReleaseKey(key);
+  for (int i = 0; i < 30; ++i)
+    s_free->AdvanceEffects(100000);
+  CHECK(s_free->m_effects.Count() == 0);
+}
+
 static void TestLeaving() {
   LeaveMouse();
   s_free->m_since_end = 1000000;
@@ -668,6 +684,7 @@ int main(int argc, char **argv) {
   TestNaming();
   TestSound();
   TestKeys();
+  TestEffects();
   TestLeaving();
   Finish();
 }

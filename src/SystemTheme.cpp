@@ -14,6 +14,11 @@
 #include <jni.h>
 #endif
 
+#ifdef __APPLE__
+#include <CoreFoundation/CoreFoundation.h>
+#include <SDL.h>
+#endif
+
 using namespace std;
 
 namespace SystemTheme {
@@ -43,6 +48,40 @@ namespace SystemTheme {
 
   static Scheme scheme = Unknown;
   static Uint32 asked = 0;
+
+  // It may change while the game runs, but needn't be asked every frame
+  void Poll() {
+    if (asked && SDL_GetTicks() - asked < 500)
+      return;
+    asked = SDL_GetTicks();
+    scheme = Ask();
+  }
+
+  Scheme Get() {
+    if (!asked)
+      Poll();
+    return scheme;
+  }
+
+#elif defined(__APPLE__)
+
+  static Scheme scheme = Unknown;
+  static Uint32 asked = 0;
+
+  // AppleInterfaceStyle is "Dark" in the dark appearance, and missing in the light one
+  static Scheme Ask() {
+    CFPreferencesAppSynchronize(kCFPreferencesAnyApplication);
+    CFPropertyListRef style = CFPreferencesCopyValue(CFSTR("AppleInterfaceStyle"), kCFPreferencesAnyApplication,
+                                                     kCFPreferencesCurrentUser, kCFPreferencesAnyHost);
+    Scheme answer = Light;
+    if (style) {
+      if (CFGetTypeID(style) == CFStringGetTypeID() &&
+          CFStringCompare(static_cast<CFStringRef>(style), CFSTR("Dark"), kCFCompareCaseInsensitive) == kCFCompareEqualTo)
+        answer = Dark;
+      CFRelease(style);
+    }
+    return answer;
+  }
 
   // It may change while the game runs, but needn't be asked every frame
   void Poll() {

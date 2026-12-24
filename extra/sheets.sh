@@ -32,7 +32,8 @@ sha256() {
 have() { cat "$OUT/.sha256" 2>/dev/null || true; }
 
 musescore_version() {
-  for p in ${LINTHESIA_MUSESCORE:-} musescore mscore musescore4 mscore4 mscore4portable; do
+  for p in ${LINTHESIA_MUSESCORE:-} musescore mscore musescore4 mscore4 mscore4portable \
+           "/Applications/MuseScore 4.app/Contents/MacOS/mscore" "$HOME/Applications/MuseScore 4.app/Contents/MacOS/mscore"; do
     if command -v "$p" >/dev/null 2>&1; then
       # "MuseScore4 4.6.5": the number after the name
       "$p" --version 2>/dev/null | sed -n 's/^MuseScore[^ ]* \([0-9][0-9.]*\).*/\1/p' | head -n 1
@@ -66,7 +67,13 @@ make)
   # The same files make the same archive
   mkdir -p "$packages"
   tmp=$packages/sheets.tar.gz
-  tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -cf - "$OUT" | gzip -n -9 > "$tmp"
+  if tar --version 2>/dev/null | grep -q GNU; then
+    tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -cf - "$OUT" | gzip -n -9 > "$tmp"
+  else
+    # bsdtar (macOS): no --sort or --mtime, so the order and the times are set here
+    find "$OUT" -exec env TZ=UTC touch -h -t 197001010000 {} +
+    find "$OUT" | LC_ALL=C sort | COPYFILE_DISABLE=1 tar --uid 0 --gid 0 --numeric-owner --no-recursion -cf - -T - | gzip -n -9 > "$tmp"
+  fi
   sum=$(sha256 "$tmp")
   name=sheets-$(echo "$sum" | cut -c1-12).tar.gz
   mv "$tmp" "$packages/$name"

@@ -12,9 +12,30 @@ repo=https://github.com/liebharc/homr
 spec="homr[cpu] @ git+$repo@$commit"
 
 say() { echo "$*"; }
+darwin() { [ "$(uname -s)" = Darwin ]; }
+
+# macOS has no timeout
+with_timeout() {
+  if command -v timeout >/dev/null 2>&1; then timeout "$@"
+  elif command -v gtimeout >/dev/null 2>&1; then gtimeout "$@"
+  else shift; "$@"; fi
+}
+
+need_brew() {
+  command -v brew >/dev/null 2>&1 || fail "There's no Homebrew here, so this can't install $1. Get it from https://brew.sh"
+}
 fail() { echo "$*" >&2; exit 1; }
 
 # The same programs as the game looks for (see SheetMusic.cpp and PhotoScan.cpp)
+musescore_at() {
+  path=$(command -v "$1" 2>/dev/null) || return 1
+  version=$(with_timeout 20 "$path" --version 2>/dev/null | sed -n 's/.*MuseScore[^ ]* \([0-9][0-9.]*\).*/\1/p' | head -n 1)
+  case $version in
+    ''|[0-3]|[0-3].*) return 1 ;;
+    *) echo "$path $version" ;;
+  esac
+}
+
 find_musescore() {
   if [ "${LINTHESIA_MUSESCORE+set}" ]; then
     names=$LINTHESIA_MUSESCORE
@@ -23,13 +44,14 @@ find_musescore() {
            /var/lib/flatpak/exports/bin/org.musescore.MuseScore"
   fi
   for name in $names; do
-    path=$(command -v "$name" 2>/dev/null) || continue
-    version=$(timeout 20 "$path" --version 2>/dev/null | sed -n 's/.*MuseScore[^ ]* \([0-9][0-9.]*\).*/\1/p' | head -n 1)
-    case $version in
-      ''|[0-3]|[0-3].*) ;;
-      *) echo "$path $version"; return 0 ;;
-    esac
+    musescore_at "$name" && return 0
   done
+  if darwin && [ "${LINTHESIA_MUSESCORE+set}" != set ]; then
+    # Where its installer puts it, which isn't in PATH (names may have spaces)
+    for apps in /Applications "$HOME/Applications"; do
+      musescore_at "$apps/MuseScore 4.app/Contents/MacOS/mscore" && return 0
+    done
+  fi
   return 1
 }
 
@@ -86,18 +108,30 @@ sheet_music() {
   fi
   [ -z "${LINTHESIA_MUSESCORE:-}" ] || fail "LINTHESIA_MUSESCORE is $LINTHESIA_MUSESCORE, which isn't MuseScore 4. Unset or correct it."
 
-  need_snap "MuseScore 4" "Get it from https://musescore.org"
-  say "Installing MuseScore 4 (sudo asks for your password)"
-  sudo snap install musescore
+  if darwin; then
+    need_brew "MuseScore 4"
+    say "Installing MuseScore 4 with Homebrew"
+    brew install --cask musescore
+  else
+    need_snap "MuseScore 4" "Get it from https://musescore.org"
+    say "Installing MuseScore 4 (sudo asks for your password)"
+    sudo snap install musescore
+  fi
   found=$(find_musescore) || fail "MuseScore was installed, but doesn't run. Maybe log out and in again, then: make extras-status"
   say "MuseScore: installed ($found)"
 }
 
 install_uv() {
   find_uv >/dev/null && return 0
-  need_snap uv "Get it from https://docs.astral.sh/uv and run this again."
-  say "Installing uv, which installs ${1:-homr} (sudo asks for your password)"
-  sudo snap install astral-uv --classic
+  if darwin; then
+    need_brew uv
+    say "Installing uv, which installs ${1:-homr}, with Homebrew"
+    brew install uv
+  else
+    need_snap uv "Get it from https://docs.astral.sh/uv and run this again."
+    say "Installing uv, which installs ${1:-homr} (sudo asks for your password)"
+    sudo snap install astral-uv --classic
+  fi
   find_uv >/dev/null || fail "uv was installed, but isn't found. Open a new terminal and run this again."
 }
 
@@ -202,10 +236,17 @@ audio() {
   trap 'rm -rf "${copy:?}"' EXIT
   trap 'exit 1' INT TERM
   cp "$dir/audio/linthesia_audio.py" "$dir/audio/linthesia_cover.py" "$dir/audio/linthesia_follow.py" "$dir/audio/pyproject.toml" "$dir/audio/versions.txt" "$dir/audio/overrides.txt" "$copy/"
-  # PyTorch without what's only for graphics cards, which is several GB
-  "$uv" tool install --force --reinstall-package linthesia-audio --python 3.12 \
-    --index https://download.pytorch.org/whl/cpu --index-strategy unsafe-best-match \
-    --constraints "$copy/versions.txt" --overrides "$copy/overrides.txt" "$copy"
+  if darwin; then
+    # PyPI's own PyTorch for the Mac, which has no "+cpu" versions and no graphics card parts
+    sed 's/+cpu$//' "$copy/versions.txt" > "$copy/versions.mac" && mv "$copy/versions.mac" "$copy/versions.txt"
+    "$uv" tool install --force --reinstall-package linthesia-audio --python 3.12 \
+      --constraints "$copy/versions.txt" --overrides "$copy/overrides.txt" "$copy"
+  else
+    # PyTorch without what's only for graphics cards, which is several GB
+    "$uv" tool install --force --reinstall-package linthesia-audio --python 3.12 \
+      --index https://download.pytorch.org/whl/cpu --index-strategy unsafe-best-match \
+      --constraints "$copy/versions.txt" --overrides "$copy/overrides.txt" "$copy"
+  fi
   path=$(find_audio) || fail "linthesia-audio was installed, but isn't found. Maybe it's in: $("$uv" tool dir --bin)"
   audio_models "$path"
   tool=$(audio_tool) && audio_source > "$tool/linthesia.version"
@@ -227,6 +268,9 @@ links() {
 
   if command -v ffmpeg >/dev/null 2>&1; then
     say "ffmpeg: already there"
+  elif darwin && command -v brew >/dev/null 2>&1; then
+    say "Installing ffmpeg, which yt-dlp needs, with Homebrew"
+    brew install ffmpeg
   elif command -v apt-get >/dev/null 2>&1; then
     say "Installing ffmpeg, which yt-dlp needs (sudo asks for your password)"
     sudo apt-get install -y ffmpeg
@@ -236,6 +280,8 @@ links() {
 }
 
 picker() {
+  # macOS has its own
+  if darwin; then say "File chooser: macOS has one"; return 0; fi
   if command -v zenity >/dev/null 2>&1 || command -v kdialog >/dev/null 2>&1; then
     say "File chooser: already there"
   elif command -v apt-get >/dev/null 2>&1; then
@@ -268,14 +314,15 @@ status() {
   else say "Links:        yt-dlp isn't there (make links)"; fi
   if ! command -v ffmpeg >/dev/null 2>&1; then say "              ffmpeg isn't there, which links need (make links)"; fi
   if uv=$(find_uv); then say "uv:           $uv"; else say "uv:           isn't there (make photos, or audio)"; fi
-  if chooser=$(command -v zenity || command -v kdialog); then say "File chooser: $chooser"
+  if darwin; then say "File chooser: macOS has one"
+  elif chooser=$(command -v zenity || command -v kdialog); then say "File chooser: $chooser"
   else say "File chooser: isn't there (make extras)"; fi
 }
 
 # Whether they still do what the game needs. Nothing is installed or changed.
 check() {
   found=$(find_musescore) || fail "There's no MuseScore 4 to check (make sheet-music)"
-  command -v python3 >/dev/null 2>&1 || fail "python3 is needed for this: sudo apt-get install python3"
+  command -v python3 >/dev/null 2>&1 || fail "python3 is needed for this: sudo apt-get install python3 (or brew install python)"
   homr=$(find_homr) || homr=
   code=0
   python3 "$dir/check/check.py" "${found% *}" ${homr:+"$homr"} || code=$?

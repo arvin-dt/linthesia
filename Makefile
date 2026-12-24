@@ -75,11 +75,31 @@ DRIVER = $(shell systemctl --user is-active --quiet pipewire.service && \
            fluidsynth -a help 2>&1 | grep -q "'pipewire'" && echo pipewire || echo pulseaudio)
 
 .DEFAULT_GOAL := help
-.PHONY: sheets sheets-publish sheets-fetch sheets-status android android-prereqs android-install android-deploy android-status android-clean android-uninstall clean uninstall install-user uninstall-user ci ci-status packages deb appimage dmg release release-build app app-uninstall macos-only sheet-music photos audio links audio-uninstall extras extras-status extras-check photos-uninstall help prereqs build test test-alsa install linux-only not-root service service-update \
+.PHONY: all full sheets sheets-publish sheets-fetch sheets-status android android-prereqs android-install android-deploy android-status android-clean android-uninstall clean uninstall install-user uninstall-user ci ci-status packages deb appimage dmg release release-build app app-uninstall macos-only sheet-music photos audio links audio-uninstall extras extras-status extras-check photos-uninstall help prereqs build test test-alsa install linux-only not-root service service-update \
         service-restart service-status service-uninstall salamander salamander-uninstall
 
 help: ## Show this help
 	@awk -F ':.*## ' '/^[a-z-]+:.*## / { printf "  make %-21s %s\n", $$1, $$2 }' Makefile
+
+all: ## Set up everything but the extras: prereqs, build, test, install, then the app (macOS) or the service (Linux, unless it's there)
+	@$(MAKE) --no-print-directory prereqs
+	@$(MAKE) --no-print-directory build
+	@$(MAKE) --no-print-directory test
+	@$(MAKE) --no-print-directory install
+ifneq ($(MACOS),)
+	@$(MAKE) --no-print-directory app
+else
+	@if test -f '$(OVERRIDE)' && grep -q 'make service' '$(OVERRIDE)'; then \
+	  echo "The FluidSynth service is installed already (make service to change it)."; \
+	else $(MAKE) --no-print-directory service; fi
+endif
+
+full: ## make all, and the extras: MuseScore, homr, audio, links, the sheet music, and a check of them
+	@$(MAKE) --no-print-directory all
+	@$(MAKE) --no-print-directory extras
+	@$(MAKE) --no-print-directory links
+	@$(MAKE) --no-print-directory extras-check
+	@$(MAKE) --no-print-directory sheets-fetch || echo "No sheet music fetched, but all else is done. Make it with make sheets, or SHEETS=none."
 
 prereqs: ## Install everything needed to build and play (uses sudo, or Homebrew on macOS)
 ifneq ($(MACOS),)
@@ -135,6 +155,15 @@ release: ## Tag the last commit with the version in meson.build and push it, for
 	@git diff --quiet HEAD || echo "Not in the release, as they aren't committed: $$(git diff --name-only HEAD | tr '\n' ' ')"
 	@! git rev-parse -q --verify 'refs/tags/v$(VERSION)' >/dev/null || \
 	  { echo "v$(VERSION) is tagged already. Raise the version in meson.build first."; exit 1; }
+	@# Not above the newest tag, here or on the remote: the version wasn't raised
+	@last=$$( { git tag -l 'v*'; git ls-remote --tags --refs '$(CI_REMOTE)' 2>/dev/null | sed 's#.*refs/tags/##'; } | grep -E '^v[0-9]' | sed 's/^v//' | sort -V | tail -n 1); \
+	  if test -n "$$last" && test "$$(printf '%s\n%s\n' "$$last" '$(VERSION)' | sort -V | tail -n 1)" != '$(VERSION)'; then \
+	    echo "The version is $(VERSION), but v$$last is tagged already. Raise it in meson.build first."; exit 1; fi
+	@# A tag of a commit GitHub doesn't have would build nothing
+	@git branch -r --contains HEAD 2>/dev/null | grep -q '^ *$(CI_REMOTE)/' || \
+	  { echo "This commit isn't on $(CI_REMOTE). Push it first (git push, or make ci)."; exit 1; }
+	@if test -f extra/sheets.version && test "$$(git log -1 --format=%ct -- music)" -gt "$$(git log -1 --format=%ct -- extra/sheets.version)" 2>/dev/null; then \
+	  echo "Warning: music/ changed after extra/sheets.version did. The packages may have old sheet music (make sheets, sheets-publish)."; fi
 	git tag -a 'v$(VERSION)' -m 'Linthesia $(VERSION)'
 	git push '$(CI_REMOTE)' 'v$(VERSION)'
 	@url=$$(git remote get-url '$(CI_REMOTE)' | sed -E 's#^git@github.com:#https://github.com/#; s#\.git$$##'); \
@@ -226,7 +255,7 @@ INSTALL_LIST := $(PREFIX)/share/linthesia/install-log.txt
 ANDROID := $(if $(SERIAL),ANDROID_SERIAL='$(SERIAL)' )sh extra/android.sh
 SHEETS_SH := sh extra/sheets.sh
 
-sheets: linux-only build ## (Linux only) Make the sheet music of all songs with MuseScore, for the packages (JOBS=4; takes a while)
+sheets: build ## Make the sheet music of all songs with MuseScore, for the packages (JOBS=4; takes a while)
 	$(SHEETS_SH) make '$(BUILD_DIR)' '$(CI_REMOTE)'
 
 sheets-publish: ## Put the sheet music make sheets made on GitHub, for packages to fetch (needs gh)
@@ -307,31 +336,31 @@ app-uninstall: macos-only ## (macOS only) Remove Linthesia from /Applications
 	rm -rf '$(APP)'
 
 # Optional programs. Only installed when asked for, and not if they're there.
-sheet-music: linux-only ## (Linux only) Optional: MuseScore 4, for sheet music and scores (uses sudo)
+sheet-music: ## Optional: MuseScore 4, for sheet music and scores (uses sudo; Homebrew on macOS)
 	@sh extra/extras.sh sheet-music
 
-photos: linux-only ## (Linux only) Optional: that and homr, to read photos (700 MB, uses sudo)
+photos: ## Optional: that and homr, to read photos (700 MB, uses sudo)
 	@FORCE='$(FORCE)' sh extra/extras.sh photos
 
-audio: linux-only ## (Linux only) Optional: to read recordings of a piano (1.2 GB, uses sudo if uv is missing)
+audio: ## Optional: to read recordings of a piano (1.2 GB, uses sudo if uv is missing)
 	@sh extra/extras.sh audio
 
-extras: linux-only ## (Linux only) Optional: all of those, and a file chooser (uses sudo)
+extras: ## Optional: all of those, and a file chooser (uses sudo)
 	@FORCE='$(FORCE)' sh extra/extras.sh all
 
-links: linux-only ## (Linux only) Optional: yt-dlp and ffmpeg, to add songs from links (uses sudo for ffmpeg)
+links: ## Optional: yt-dlp and ffmpeg, to add songs from links (uses sudo for ffmpeg)
 	@sh extra/extras.sh links
 
-extras-status: linux-only ## (Linux only) Show which optional programs are there
+extras-status: ## Show which optional programs are there
 	@sh extra/extras.sh status
 
-extras-check: linux-only ## (Linux only) Check that they still work, with a page whose notes are known
+extras-check: ## Check that they still work, with a page whose notes are known
 	@sh extra/extras.sh check
 
-photos-uninstall: linux-only ## (Linux only) Remove homr and its models
+photos-uninstall: ## Remove homr and its models
 	@sh extra/extras.sh uninstall-photos
 
-audio-uninstall: linux-only ## (Linux only) Remove linthesia-audio and its models
+audio-uninstall: ## Remove linthesia-audio and its models
 	@sh extra/extras.sh uninstall-audio
 
 # FluidSynth as a systemd service, and the ALSA sequencer, are Linux's

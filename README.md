@@ -25,7 +25,25 @@ With [Homebrew](https://brew.sh) and Xcode's command line tools (`xcode-select -
 
 MIDI goes through CoreMIDI. The sound is the *Built-in synth* (macOS's own General MIDI instruments), unless another output is chosen, so FluidSynth and `make service` aren't needed, and are only for Linux.
 
-Not done yet for macOS: the optional programs (sheet music, photos, recordings of a piano, links and the file chooser) are installed with snap and apt-get, so `make sheet-music`, `photos`, `audio`, `extras` and `links` are only for Linux. `make help` marks every target that is.
+The optional programs (sheet music, photos, recordings of a piano, links) are installed by the same `make sheet-music`, `photos`, `audio`, `extras` and `links` as on Linux, with Homebrew instead of snap and apt-get. macOS has its own file chooser. `make help` marks the targets that are only for one system.
+
+Everything, on Linux or macOS:
+
+    $ make all     # prereqs, build, test, install, then the app (macOS) or the FluidSynth service (Linux, if it isn't there)
+    $ make full    # that, and the extras: MuseScore, homr, linthesia-audio, yt-dlp, ffmpeg, the sheet music, and a check of them
+
+## Releases and CI
+
+`make ci` pushes the last commit to the `ci` branch, and `make release` tags the version in `meson.build` as `v<version>` and pushes the tag. Only those, and the Actions tab's button, start the build in `.github/workflows/build.yml`: pushes of other branches don't. It runs the same targets as here (`make build`, `test`, `deb`, `appimage`, `dmg`, `android`), and for a tag it makes a GitHub release of the packages. It doesn't run `make all` or `full`, which install on this computer.
+
+To release:
+
+    $ # raise the version in meson.build, and commit
+    $ make sheets sheets-publish   # only if the songs changed, then commit extra/sheets.version
+    $ git push
+    $ make release
+
+`make release` refuses if the version isn't above the newest tag, or if the commit isn't on GitHub yet. The packages carry the sheet music `extra/sheets.version` names, and it warns if `music/` changed since.
 
 ## Test
 
@@ -93,7 +111,7 @@ On Linux and macOS, invites need a library built first. It needs `cmake` and Ope
 
 With [MuseScore](https://musescore.org) 4 installed, Linthesia can write songs and recordings as sheet music, and show it while you play (F7). Scores (`.musicxml`, `.mxl`, `.mscz`, `.mscx`) dropped onto the window become songs in My Music. Everything else works without it.
 
-    $ make sheet-music    # or: sudo snap install musescore
+    $ make sheet-music    # snap on Linux, Homebrew on macOS (or install it yourself)
 
 The `musescore` and `musescore3` packages of Ubuntu are too old. For an AppImage, set `LINTHESIA_MUSESCORE` to its whole path, or to nothing to never use MuseScore. Help (the Sheet tab) tells whether it was found.
 
@@ -106,7 +124,7 @@ With [homr](https://github.com/liebharc/homr) and MuseScore 4 installed, photos 
     $ make extras-check      # whether they still work, such as after an update
     $ make photos-uninstall  # removes homr and its models
 
-It's for Ubuntu, as your own user, and skips what's there. Elsewhere, install MuseScore 4 and uv first. The version of homr is the one in `extra/homr.version`.
+It's for Ubuntu and macOS (with Homebrew), as your own user, and skips what's there. Elsewhere, install MuseScore 4 and uv first. The version of homr is the one in `extra/homr.version`.
 
 Set `LINTHESIA_HOMR` to the whole path of homr if it's elsewhere, or to nothing to never use it. Help (the Photos tab) tells whether it was found.
 

@@ -9,7 +9,7 @@
 
 #include <glib.h>
 
-// Whether the desktop is light or dark, from the settings portal, or on Android the phone's dark theme
+// Whether the desktop is light or dark, from the settings portal, or on Android the phone's dark theme, or on macOS its appearance
 namespace SystemTheme {
 
   enum Scheme { Unknown, Dark, Light };

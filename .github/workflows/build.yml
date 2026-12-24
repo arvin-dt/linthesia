@@ -31,8 +31,20 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y build-essential pkg-config meson ninja-build gettext \
-            gtk-update-icon-cache libegl1 libgl1-mesa-dri dpkg-dev \
+            gtk-update-icon-cache libegl1 libgl1-mesa-dri dpkg-dev cmake libssl-dev \
             $(grep -v '^ *#' BUILD-DEPENDS)
+
+      # Static libraries, which meson looks for in build-datachannel/prefix: without them, no invites.
+      # Kept between runs, until the script (and so its commit) or the system changes.
+      - uses: actions/cache@v5
+        id: datachannel
+        with:
+          path: build-datachannel/prefix
+          key: datachannel-linux-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('extra/datachannel.sh') }}
+
+      - name: libdatachannel
+        if: steps.datachannel.outputs.cache-hit != 'true'
+        run: make datachannel
 
       - name: Build
         run: make build
@@ -65,8 +77,20 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y build-essential pkg-config meson ninja-build gettext \
-            gtk-update-icon-cache file \
+            gtk-update-icon-cache file cmake libssl-dev \
             $(grep -v '^ *#' BUILD-DEPENDS)
+
+      # Static libraries, which meson looks for in build-datachannel/prefix: without them, no invites.
+      # Kept between runs, until the script (and so its commit) or the system changes.
+      - uses: actions/cache@v5
+        id: datachannel
+        with:
+          path: build-datachannel/prefix
+          key: datachannel-appimage-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('extra/datachannel.sh') }}
+
+      - name: libdatachannel
+        if: steps.datachannel.outputs.cache-hit != 'true'
+        run: make datachannel
 
       - name: AppImage
         run: make appimage
@@ -87,6 +111,18 @@ jobs:
         env:
           HOMEBREW_NO_AUTO_UPDATE: 1
           HOMEBREW_NO_INSTALL_CLEANUP: 1
+
+      # Static libraries, which meson looks for in build-datachannel/prefix: without them, no invites.
+      # Kept between runs, until the script (and so its commit) or the system changes.
+      - uses: actions/cache@v5
+        id: datachannel
+        with:
+          path: build-datachannel/prefix
+          key: datachannel-macos-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('extra/datachannel.sh') }}
+
+      - name: libdatachannel
+        if: steps.datachannel.outputs.cache-hit != 'true'
+        run: make datachannel
 
       - name: Build
         run: make build

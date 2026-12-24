@@ -21,6 +21,8 @@ fresh() {
   rm -rf "${dir:?}/bin" "${dir:?}/home" "${dir:?}/tools"
   mkdir -p "${bin:?}" "${dir:?}/home/.local/bin" "${dir:?}/tools"
   for p in sh cat sed head grep timeout readlink dirname mkdir mktemp cksum chmod rm cp ln printf; do
+    # macOS has no timeout
+    command -v $p >/dev/null 2>&1 || continue
     ln -s "$(command -v $p)" "${bin:?}/$p"
   done
   : > "$log"
@@ -102,7 +104,8 @@ run all
 check '! did apt-get'
 
 # Another version is left alone, unless told otherwise
-sed -i "s/$commit/0123456789012345678901234567890123456789/" "$dir"/tools/homr/lib/python3.12/site-packages/homr-1.dist-info/direct_url.json
+f="$dir"/tools/homr/lib/python3.12/site-packages/homr-1.dist-info/direct_url.json
+sed "s/$commit/0123456789012345678901234567890123456789/" "$f" > "$f.new" && mv "$f.new" "$f"
 : > "$log"
 run photos
 check '[ $code = 0 ] && has "left alone" && has "FORCE=1" && ! did "tool install"'

@@ -1,3 +1,9 @@
+This file covers graphics/Roboto-Regular.ttf (Roboto, version 2.137), the
+font Linthesia draws its text with. It is data that the program loads, kept
+apart from the program, which is under the GNU GPL version 2 (see COPYING).
+Roboto comes from https://github.com/googlefonts/roboto and stays under the
+Apache License below.
+
 Roboto-Regular.ttf
 Copyright 2011 Google Inc.
 Apache License, Version 2.0

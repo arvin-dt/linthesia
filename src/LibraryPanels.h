@@ -2,6 +2,7 @@
 
 // Linthesia
 
+// Copyright (C) 2026 rvn-d0t
 // See COPYING for license information
 
 #ifndef __LIBRARY_PANELS_H

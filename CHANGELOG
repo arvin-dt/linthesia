@@ -1,3 +1,19 @@
+linthesia (0.9.0) unstable; urgency=low
+
+  * Maintained fork of the inactive linthesia/linthesia
+  * Learn, split hands, sections, chunks, streaks, scores, Free Play, metronome
+  * Record playing and import audio, photos or sheet music into My Music
+  * Optional sheet music generation (MuseScore, homr) with a cache
+  * Profiles with progress, difficulty grades, avatars, and search
+  * Ensemble play and song sharing over LAN, VPN or the internet
+  * macOS support: CoreMIDI, the built-in synth, app bundle and dmg
+  * Android app: USB and BLE MIDI, built-in sound, APK build
+  * Themes, scalable fonts, keyboard navigation, in-game Help
+  * Bundled music reduced to what may be shared, with sources listed
+  * Settings keyfile on Android, GSettings elsewhere
+  * Test suite, Makefile targets, and CI that builds Linux, macOS and Android packages
+  * Fixes from upstream: keyboard offsets, volume indicator, SDL2 includes, meson install
+
 linthesia (0.8.0) unstable; urgency=low
 
   * Change music lib path from command line

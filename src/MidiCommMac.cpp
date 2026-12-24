@@ -2,6 +2,7 @@
 
 // Linthesia
 
+// Copyright (C) 2026 rvn-d0t
 // See COPYING for license information
 
 // MIDI through CoreMIDI, on macOS. Linux has ALSA's sequencer (MidiComm.cpp).

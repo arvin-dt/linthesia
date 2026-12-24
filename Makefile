@@ -75,7 +75,7 @@ DRIVER = $(shell systemctl --user is-active --quiet pipewire.service && \
            fluidsynth -a help 2>&1 | grep -q "'pipewire'" && echo pipewire || echo pulseaudio)
 
 .DEFAULT_GOAL := help
-.PHONY: all full sheets sheets-publish sheets-fetch sheets-status android android-prereqs android-install android-deploy android-status android-clean android-uninstall clean uninstall install-user uninstall-user ci ci-status packages deb appimage dmg release release-build app app-uninstall macos-only sheet-music photos audio links audio-uninstall extras extras-status extras-check photos-uninstall help prereqs build test test-alsa install linux-only not-root service service-update \
+.PHONY: all full sheets sheets-publish sheets-fetch sheets-status android android-prereqs android-install android-deploy android-status android-clean android-uninstall clean uninstall install-user uninstall-user ci ci-status packages deb rpm appimage dmg release release-build app app-uninstall macos-only sheet-music photos audio links audio-uninstall extras extras-status extras-check photos-uninstall help prereqs build test test-alsa install linux-only not-root service service-update \
         service-restart service-status service-uninstall salamander salamander-uninstall
 
 help: ## Show this help
@@ -206,6 +206,15 @@ $(LINUXDEPLOY):
 	@mkdir -p '$(dir $@)'
 	curl -fsSL -o '$@' '$(LINUXDEPLOY_URL)'
 	chmod +x '$@'
+
+rpm: linux-only ## (Linux only) Make an .rpm and its source .rpm, for Fedora and openSUSE (needs rpmbuild)
+	@command -v rpmbuild >/dev/null || { echo "rpmbuild is missing (rpm-build)."; exit 1; }
+	@rm -rf '$(RELEASE_DIR)/rpm'
+	@mkdir -p '$(RELEASE_DIR)/rpm' '$(PACKAGES)'
+	git archive --format=tar.gz --prefix='linthesia-$(VERSION)/' -o '$(RELEASE_DIR)/rpm/linthesia-$(VERSION).tar.gz' HEAD
+	rpmbuild -ba packaging/linthesia.spec --define '_topdir $(CURDIR)/$(RELEASE_DIR)/rpm' \
+	  --define '_sourcedir $(CURDIR)/$(RELEASE_DIR)/rpm' --define 'pkg_version $(VERSION)'
+	cp '$(RELEASE_DIR)'/rpm/RPMS/*/*.rpm '$(RELEASE_DIR)'/rpm/SRPMS/*.rpm '$(PACKAGES)/'
 
 appimage: linux-only release-build $(LINUXDEPLOY) ## (Linux only) Make an AppImage, which runs on most Linux systems
 	@rm -rf 'build-release/AppDir'

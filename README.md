@@ -1,15 +1,27 @@
 # linthesia
 
-![Build Status](https://github.com/linthesia/linthesia/actions/workflows/c-cpp.yml/badge.svg)
+![Build Status](https://github.com/arvin-dt/linthesia/actions/workflows/build.yml/badge.svg)
 
+Linthesia is a game for learning to play the piano. You play a MIDI keyboard (or your computer keyboard) along with a `.mid` file, and the notes fall toward the keys.
 
-Linthesia is a fork of the Windows/Mac game called Synthesia. It is a game of playing music using a MIDI keyboard (or your PC keyboard), following a .mid file.
+It began as a fork of Synthesia, which was open source up to version 0.6.1a.
 
-Synthesia up to version 0.6.1a is Open Source. This project uses the latest source from sourceforge.
+## About this fork
+
+This is a continuation of [linthesia/linthesia](https://github.com/linthesia/linthesia), whose last release was 0.8.0 (February 2022) and which is no longer maintained. It keeps the `linthesia` name, binary and desktop file, so it can replace the older version, and it stays under GPL version 2 only (see `COPYING`). Original copyright notices are kept; files added since 0.8.0 carry their own.
+
+What it adds since 0.8.0:
+
+- **Practice:** learn a song in parts, split hands, sections and chunks, streaks and scores, count-in, looping, difficulty grades, a Free Play mode, and a metronome.
+- **Your music:** record yourself, import audio, photos or sheet music (optional MuseScore, homr and AMT tools), and keep everything in My Music with progress per profile.
+- **Playing together:** share songs and play as an ensemble over LAN, VPN or the internet, with no server or account.
+- **Platforms:** macOS (CoreMIDI and the built-in synth) and Android (USB and BLE MIDI), besides Linux, with builds for AppImage, deb, dmg and APK.
+- **Interface:** scalable fonts, themes, avatars, keyboard navigation, an in-game Help, and a bundled library of music that may be shared (`music/SOURCES.md`).
+- **Project:** automated tests, and CI that builds and releases the packages.
 
 ## Build
 
-To compile, you need a basic c++ toolchain, and satisfy all dependences which are on BUILD-DEPENDS file. Then, just:
+To compile, you need a basic C++ toolchain and the dependencies listed in the `BUILD-DEPENDS` file. Then:
 
     $ meson --prefix /usr build
     $ ninja -C build
@@ -53,9 +65,9 @@ To release:
 The tests are in `tests/`, and only built to be run. They use a temporary folder instead of your settings and music. To see what they draw, set `LINTHESIA_TEST_SHOTS` to the whole path of a folder where the screenshots should be saved.
 
 ## How to use
-- In most case, just run `/usr/bin/linthesia` binary, and Enjoy :-)
-- Linthesia provides you with several musics that will be installed in `/usr/share/linthesia/music/` you can use `--lib-path` to define an other path when required. (read `linthesia -h` since last used path is preserved). Only music that may be shared is shipped: drills, songs arranged for each level from first steps to medium, holiday and old popular songs, classical pieces and ragtime in the public domain, and the Learning and Keyboard Classics songs. `music/SOURCES.md` says where each comes from.
-- Linthesia will use anything it finds to play sound. You might want to install `fluidsynth` or `TiMidity++` to run the midi server required for it to produce a sound. You keyboard might provide output that can (probably) be used too, if wanted.
+- In most cases, just run `/usr/bin/linthesia`.
+- Linthesia installs several songs in `/usr/share/linthesia/music/`. Use `--lib-path` to choose another folder (see `linthesia -h`; the last path used is remembered). Only music that may be shared is shipped: drills, songs arranged for each level from first steps to medium, holiday and old popular songs, classical pieces and ragtime in the public domain, and the Learning and Keyboard Classics songs. `music/SOURCES.md` says where each comes from.
+- Linthesia plays sound through whatever it finds. You may want to install `fluidsynth` or `TiMidity++` as the MIDI synthesizer it needs to make sound. Your keyboard's own sound output can also be used.
 
 ## Sound
 
@@ -149,8 +161,19 @@ Hands that were guessed wrong can be fixed in the song: pause it, press *Hands*,
 
 Run `make audio` again after updating the source. Set `LINTHESIA_AUDIO` to the whole path of linthesia-audio if it's elsewhere, or to nothing to never use it. Help (the Audio tab) tells whether it was found.
 
+## Third-party assets
+
+Linthesia is under the GNU GPL version 2 only (`COPYING`). These parts are not, and are kept apart from the program, as data or as tools it runs:
+
+| What | Where | License |
+|---|---|---|
+| Roboto font | `graphics/Roboto-Regular.ttf` | Apache 2.0, `graphics/Roboto-LICENSE.txt` |
+| Songs | `music/` | Public domain, or shared with their arranger's consent: `music/SOURCES.md` |
+| Salamander Grand Piano (optional, `make salamander`) | downloaded | CC BY 3.0, Alexander Holm |
+| TinySoundFont and GeneralUser GS (Android sound) | downloaded when building the APK | MIT, and the GeneralUser GS license |
+| libdatachannel (invites, optional) | built by `make datachannel` | MPL 2.0 |
+| MuseScore, homr, Transkun, beat_this, AMT-APC, yt-dlp, ffmpeg (optional) | installed by `make extras`, run as separate programs | Their own; the AMT-APC weights are CC BY-NC-SA |
+
 ## Credits
 
-Visit https://github.com/linthesia/linthesia for more info.
-
-Join the chat at https://gitter.im/linthesia/linthesia
+Maintained at https://github.com/arvin-dt/linthesia, a continuation of the original project at https://github.com/linthesia/linthesia. Thanks to its contributors, and to Nicholas Piegdon, author of Synthesia.

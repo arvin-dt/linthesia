@@ -2,6 +2,7 @@
 
 // Linthesia
 
+// Copyright (C) 2026 rvn-d0t
 // See COPYING for license information
 
 // MIDI on Android, through AMidi (Android 10). Linux has ALSA's sequencer

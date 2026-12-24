@@ -1,4 +1,4 @@
-# Builds on Linux and macOS, runs the tests on Linux, and makes the packages
+# Builds on Linux (also Fedora, Debian, openSUSE and Arch) and macOS, runs the tests on Linux, and makes the packages
 # (.deb, AppImage, .dmg, and the Android APK). Each has the sheet music of
 # the songs that extra/sheets.version names, if it names one (make
 # sheets-publish). Only for the ci branch and version tags:
@@ -171,10 +171,91 @@ jobs:
           name: apk
           path: build/packages/*.apk
 
+  # The .rpm and source .rpm, on Fedora
+  rpm:
+    runs-on: ubuntu-latest
+    container: fedora:latest
+    steps:
+      - name: Install dependencies
+        run: dnf install -y git make rpm-build dnf-plugins-core
+
+      - uses: actions/checkout@v7
+
+      - name: .rpm
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          dnf builddep -y packaging/linthesia.spec
+          make rpm
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: rpm
+          path: build/packages/*.rpm
+
+  # Build and test on other distributions, to find what fails there before their packagers do.
+  # Without libdatachannel (invites), as a distribution would first build it. They don't hold back the release.
+  distros:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    container: ${{ matrix.image }}
+    continue-on-error: ${{ matrix.rolling }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Fedora
+            image: fedora:latest
+            rolling: false
+            install: >-
+              dnf install -y gcc-c++ make git meson ninja-build gettext pkgconf-pkg-config
+              gtk-update-icon-cache glib2-devel alsa-lib-devel sqlite-devel SDL2-devel
+              SDL2_ttf-devel SDL2_image-devel mesa-dri-drivers mesa-libEGL
+          - name: Debian stable
+            image: debian:stable
+            rolling: false
+            install: >-
+              apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y build-essential
+              pkg-config meson ninja-build gettext git gtk-update-icon-cache libegl1 libgl1-mesa-dri
+              $(grep -v '^ *#' BUILD-DEPENDS)
+          - name: openSUSE Tumbleweed
+            image: opensuse/tumbleweed
+            rolling: true
+            install: >-
+              zypper --non-interactive install gcc-c++ make git meson ninja gettext-tools pkgconf
+              gtk3-tools glib2-devel glib2-tools alsa-devel sqlite3-devel libSDL2-devel
+              libSDL2_ttf-devel libSDL2_image-devel Mesa-dri Mesa-libEGL1
+          - name: Arch Linux
+            image: archlinux:latest
+            rolling: true
+            install: >-
+              pacman -Syu --noconfirm base-devel git meson ninja gettext gtk-update-icon-cache
+              glib2 alsa-lib sqlite sdl2 sdl2_ttf sdl2_image mesa
+    steps:
+      # Before the checkout, which wants git
+      - name: Install dependencies
+        run: ${{ matrix.install }}
+
+      - uses: actions/checkout@v7
+
+      - name: Build
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          make build
+
+      - name: Test
+        run: make test
+
+      - name: Test logs
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.name }}-testlog
+          path: build/meson-logs/
+
   # For a version tag: a release on GitHub, with all of them
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [ linux, appimage, macos, android ]
+    needs: [ linux, rpm, appimage, macos, android ]
     runs-on: ubuntu-latest
     permissions:
       contents: write

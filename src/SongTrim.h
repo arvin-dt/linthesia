@@ -2,6 +2,7 @@
 
 // Linthesia
 
+// Copyright (C) 2026 rvn-d0t
 // See COPYING for license information
 
 #ifndef __SONG_TRIM_H

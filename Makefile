@@ -23,9 +23,10 @@ ifneq ($(MACOS),)
 BREW        := $(shell command -v brew 2>/dev/null)
 BREW_PREFIX := $(if $(BREW),$(shell '$(BREW)' --prefix),/usr/local)
 PREFIX      ?= $(BREW_PREFIX)
-BREW_PKGS   := pkg-config meson ninja gettext glib sqlite sdl2 sdl2_ttf sdl2_image
+BREW_PKGS   := pkg-config meson ninja gettext glib sqlite sdl2 sdl2_ttf sdl2_image \
+               cmake openssl@3
 # Formulae that brew keeps out of its prefix, so pkg-config has to be told
-KEG_ONLY    := sqlite
+KEG_ONLY    := sqlite openssl@3
 EMPTY       :=
 SPACE       := $(EMPTY) $(EMPTY)
 # And its headers and libraries, such as gettext's, which the compiler doesn't look in
@@ -98,8 +99,12 @@ build: ## Build into build/
 	@test -f '$(BUILD_DIR)/build.ninja' || $(MESON_ENV) meson setup --prefix '$(PREFIX)' '$(BUILD_DIR)'
 	ninja -C '$(BUILD_DIR)'
 
-datachannel: ## Build libdatachannel, for playing over the internet by invite (needs libssl-dev, cmake)
+datachannel: ## Build libdatachannel, for playing over the internet by invite (needs cmake, and OpenSSL's headers)
+ifneq ($(MACOS),)
+	sh extra/datachannel.sh '$(CURDIR)/build-datachannel' -DOPENSSL_ROOT_DIR='$(BREW_PREFIX)/opt/openssl@3'
+else
 	sh extra/datachannel.sh
+endif
 	@if test -f '$(BUILD_DIR)/build.ninja'; then meson setup --reconfigure '$(BUILD_DIR)' >/dev/null; fi
 
 clean: ## Remove build/, so the next build sets it up again
@@ -198,9 +203,10 @@ dmg: macos-only release-build ## (macOS only) Make a .dmg with Linthesia.app, wh
 	cp -R '$(STAGE)/usr/local/share' '$(DMG_APP)/Contents/Resources/'
 	dylibbundler -of -b -x '$(DMG_APP)/Contents/MacOS/linthesia' -d '$(DMG_APP)/Contents/Frameworks' \
 	  -p @executable_path/../Frameworks/ -s '$(STAGE)/usr/local/lib' $(foreach f,$(KEG_ONLY),-s '$(BREW_PREFIX)/opt/$(f)/lib')
+	swift extra/macos-icon.swift graphics/linthesia.png '$(RELEASE_DIR)/linthesia-macos.png'
 	@for s in 16 32 128 256 512; do \
-	  sips -z $$s $$s graphics/linthesia.png --out '$(RELEASE_DIR)/linthesia.iconset/icon_'$$s'x'$$s'.png' >/dev/null && \
-	  sips -z $$((s*2)) $$((s*2)) graphics/linthesia.png --out '$(RELEASE_DIR)/linthesia.iconset/icon_'$$s'x'$$s'@2x.png' >/dev/null || exit 1; done
+	  sips -z $$s $$s '$(RELEASE_DIR)/linthesia-macos.png' --out '$(RELEASE_DIR)/linthesia.iconset/icon_'$$s'x'$$s'.png' >/dev/null && \
+	  sips -z $$((s*2)) $$((s*2)) '$(RELEASE_DIR)/linthesia-macos.png' --out '$(RELEASE_DIR)/linthesia.iconset/icon_'$$s'x'$$s'@2x.png' >/dev/null || exit 1; done
 	iconutil -c icns -o '$(DMG_APP)/Contents/Resources/linthesia.icns' '$(RELEASE_DIR)/linthesia.iconset'
 	@# Apple Silicon runs nothing unsigned: signed for no one in particular
 	codesign --force --deep --sign - '$(DMG_APP)'
@@ -289,9 +295,10 @@ app: macos-only install ## (macOS only) Add Linthesia to /Applications, for Laun
 	@printf '#!/bin/sh\n# Started from Finder, PATH has no Homebrew in it\nexport PATH="%s/bin:$$PATH"\nexec "%s/bin/linthesia" "$$@"\n' \
 	  '$(BREW_PREFIX)' '$(PREFIX)' > '$(APP)/Contents/MacOS/linthesia'
 	@chmod +x '$(APP)/Contents/MacOS/linthesia'
+	@swift extra/macos-icon.swift graphics/linthesia.png '$(BUILD_DIR)/linthesia-macos.png'
 	@for s in 16 32 128 256 512; do \
-	  sips -z $$s $$s graphics/linthesia.png --out '$(BUILD_DIR)/linthesia.iconset/icon_'$$s'x'$$s'.png' >/dev/null && \
-	  sips -z $$((s*2)) $$((s*2)) graphics/linthesia.png --out '$(BUILD_DIR)/linthesia.iconset/icon_'$$s'x'$$s'@2x.png' >/dev/null || exit 1; done
+	  sips -z $$s $$s '$(BUILD_DIR)/linthesia-macos.png' --out '$(BUILD_DIR)/linthesia.iconset/icon_'$$s'x'$$s'.png' >/dev/null && \
+	  sips -z $$((s*2)) $$((s*2)) '$(BUILD_DIR)/linthesia-macos.png' --out '$(BUILD_DIR)/linthesia.iconset/icon_'$$s'x'$$s'@2x.png' >/dev/null || exit 1; done
 	@iconutil -c icns -o '$(APP)/Contents/Resources/linthesia.icns' '$(BUILD_DIR)/linthesia.iconset'
 	@'$(LSREGISTER)' -f '$(APP)' 2>/dev/null || touch '$(APP)'
 	@echo "Added $(APP). It starts $(PREFIX)/bin/linthesia, so run make app again after moving Homebrew."

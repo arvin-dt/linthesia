@@ -161,11 +161,12 @@ namespace Appearance {
         hue = saved_hue;
       g_clear_error(&error);
 
-      // The font may have been uninstalled since
+      // The font may have been uninstalled since, or the setting may be
+      // from another machine or platform: always a path of our own, here
       char *path = g_key_file_get_string(file, Group, "font", nullptr);
       Font saved;
       string style;
-      if (path && *path && ReadFont(path, saved, style))
+      if (path && *path == '/' && ReadFont(path, saved, style))
         font = saved;
       g_free(path);
 

@@ -162,7 +162,6 @@ private:
   microseconds_t m_microsecond_lead_out;
   microseconds_t m_microsecond_dead_start_air;
 
-  double m_playback_speed;
   MidiTrackList m_tracks;
   MidiEventMicrosecondList m_bar_line_usecs;
   unsigned short m_pulses_per_quarter_note = 1;

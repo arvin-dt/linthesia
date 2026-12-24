@@ -243,32 +243,34 @@ void NetworkPanel::Update(const MouseInfo &mouse, bool enter) {
     Net::SetEnabled(false);
   }
 
+  // Join or Leave, on the rows. Done first, with the layout still the one
+  // that was drawn: joining or leaving below would move the rows under the
+  // same click otherwise, onto a button that wasn't there a moment ago.
+  m_actions.clear();
+  if (Net::Enabled()) {
+    const vector<Net::Peer> peers = Rows();
+    const int x = m_panel.x + PanelPadding, width = m_panel.w - 2*PanelPadding;
+    int y = RowsTop();
+    for (size_t i = 0; i < peers.size() && static_cast<int>(i) < ShownRows(); ++i, y += RowHeight) {
+      string label;
+      const Action action = ActionFor(peers[i], label);
+      m_actions.push_back(ActionButton(x, width, y));
+      ButtonState &button = m_actions.back();
+      if (action == None)
+        continue;
+      button.Update(mouse);
+      if (button.hovering)
+        m_tooltip = action == Join ? "Join it: play together, with its clock." : "Leave it.";
+      if (button.hit && action == Join)
+        Net::LocalSession().Join(peers[i]);
+      if (button.hit && action == Leave)
+        Net::LocalSession().Leave();
+    }
+  }
+
   UpdateOptions(mouse);
   UpdateAddress(mouse, enter);
   UpdateInvite(mouse, enter);
-
-  // Join or Leave, on the rows
-  m_actions.clear();
-  if (!Net::Enabled())
-    return;
-  const vector<Net::Peer> peers = Rows();
-  const int x = m_panel.x + PanelPadding, width = m_panel.w - 2*PanelPadding;
-  int y = RowsTop();
-  for (size_t i = 0; i < peers.size() && static_cast<int>(i) < ShownRows(); ++i, y += RowHeight) {
-    string label;
-    const Action action = ActionFor(peers[i], label);
-    m_actions.push_back(ActionButton(x, width, y));
-    ButtonState &button = m_actions.back();
-    if (action == None)
-      continue;
-    button.Update(mouse);
-    if (button.hovering)
-      m_tooltip = action == Join ? "Join it: play together, with its clock." : "Leave it.";
-    if (button.hit && action == Join)
-      Net::LocalSession().Join(peers[i]);
-    if (button.hit && action == Leave)
-      Net::LocalSession().Leave();
-  }
 }
 
 void NetworkPanel::UpdateAddress(const MouseInfo &mouse, bool enter) {

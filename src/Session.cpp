@@ -648,7 +648,7 @@ namespace Net {
     if (joined || !guest)
       return false;
     Link link;
-    link.pipe = move(guest);
+    link.pipe = std::move(guest);
     link.address = "by invite";
     link.heard = g_get_monotonic_time();
     Hello(link);
@@ -663,7 +663,7 @@ namespace Net {
     joined = true;
     target.name = "the host";
     target.address = "by invite";
-    host.pipe = move(way);
+    host.pipe = std::move(way);
     host.address = target.address;
     host.heard = g_get_monotonic_time();
     pings = 0;

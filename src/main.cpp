@@ -896,7 +896,10 @@ int main(int argc, char *argv[]) {
     if (image == nullptr)
       throw LinthesiaSDLImageError(_("Unable to load image ") + path + _("! SDL_image Error"));
 
+#ifndef __APPLE__
+    // On macOS this would replace the Dock's rounded .icns with the raw square
     SDL_SetWindowIcon(sdl_window, image);
+#endif
 
     // Init DHMS thread once for the whole program
     DpmsThread* dpms_thread = new DpmsThread();

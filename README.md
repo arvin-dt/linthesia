@@ -74,7 +74,7 @@ The first two send everything as plain text and let anyone who can reach the hos
 
 One invite is for one device. The codes hold your network addresses, so send them only to who you mean to play with. To learn its public address, each side asks a public STUN server (Google's). Some networks don't let two devices reach each other directly, and then an invite can't connect them: there's no relay server.
 
-Invites are for Linux and Android, not yet macOS. On Linux, build the library first (needs `libssl-dev` and `cmake`):
+On Linux and macOS, invites need a library built first. It needs `cmake` and OpenSSL: `libssl-dev` on Linux, and on macOS `make prereqs` installs both.
 
     $ make datachannel
     $ make build

@@ -348,13 +348,16 @@ static void TestGuest() {
   // song is here then, however late it came
   Ensemble::SetHears(true);
   const int64_t now = Where();
-  host.TellAll("pressed", { { "from", "kim" }, { "keys", STRING("62 80 0 1 " << now + 20000 << ";62 0 0 0 " << now + 100000) } });
-  Step(host);
+  // Enough ahead that neither is due yet once the message actually makes
+  // it over the loopback socket, which can take more than one Step()
+  const int64_t due1 = 200000, due2 = 280000;
+  host.TellAll("pressed", { { "from", "kim" }, { "keys", STRING("62 80 0 1 " << now + due1 << ";62 0 0 0 " << now + due2) } });
+  Until(host, [&] { return !playing->m_other_due.empty() || !playing->m_other_sounding.empty(); }, 0.5);
   CHECK(playing->m_other_sounding.empty() && playing->m_other_due.size() == 2);
   Until(host, [&] { return !playing->m_other_sounding.empty(); }, 0.5);
-  CHECK(Near(Where(), now + 20000 + PlayingState::HearBehind, 25000));
+  CHECK(Near(Where(), now + due1 + PlayingState::HearBehind, 25000));
   Until(host, [&] { return playing->m_other_sounding.empty(); }, 0.5);
-  CHECK(Near(Where(), now + 100000 + PlayingState::HearBehind, 25000));
+  CHECK(Near(Where(), now + due2 + PlayingState::HearBehind, 25000));
   // A wrong key isn't heard, unless it's wanted, and long overdue ones are left out
   host.TellAll("pressed", { { "from", "kim" }, { "keys", STRING("63 80 0 0 " << Where() << ";64 80 0 1 " << Where() - 2000000) } });
   For(host, 0.1);

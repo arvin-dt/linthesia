@@ -75,12 +75,13 @@ enum MidiErrorCode {
 class MidiError : public std::exception {
 public:
    MidiError(MidiErrorCode error) : m_error(error) { }
+   MidiError(const MidiError&) = default;
    std::string GetErrorDescription() const;
 
    const MidiErrorCode m_error;
 
 private:
-   MidiError operator =(const MidiError&);
+   MidiError &operator =(const MidiError&) = delete;
 };
 
 enum MidiEventType {

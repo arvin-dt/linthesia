@@ -46,3 +46,6 @@ ltmain.sh
 
 # make sheets, make sheets-fetch
 /sheets/
+
+# clangd index
+/.cache/

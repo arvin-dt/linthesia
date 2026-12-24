@@ -51,8 +51,8 @@ namespace Invite {
     return clean.empty() ? DefaultPrefix : clean;
   }
 
-  // Of a code that has been decoded
-  static string PrefixOf(const string &code) {
+  // Of a code that has been decoded. Only called with HAVE_DATACHANNEL.
+  __attribute__((unused)) static string PrefixOf(const string &code) {
     string clean;
     for (const char c : code)
       if (!g_ascii_isspace(c))
@@ -287,9 +287,9 @@ namespace Invite {
     const bool host = exchange.Hosts();
     unique_ptr<Net::Pipe> pipe = exchange.Take();
     if (host)
-      Net::LocalSession().Adopt(move(pipe));
+      Net::LocalSession().Adopt(std::move(pipe));
     else
-      Net::LocalSession().JoinPipe(move(pipe));
+      Net::LocalSession().JoinPipe(std::move(pipe));
   }
 
 #ifndef HAVE_DATACHANNEL

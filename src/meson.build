@@ -59,7 +59,7 @@ datachannel = meson.project_source_root() / 'build-datachannel' / 'prefix' / 'li
 if host_machine.system() == 'android'
   datachannel = meson.get_external_property('libraries', [''])[0]
 endif
-if (host_machine.system() == 'linux' or host_machine.system() == 'android') and import('fs').is_file(datachannel / 'libdatachannel-static.a')
+if ['linux', 'android', 'darwin'].contains(host_machine.system()) and import('fs').is_file(datachannel / 'libdatachannel-static.a')
   cpp = meson.get_compiler('cpp')
   dependencies += declare_dependency(
     compile_args: ['-DHAVE_DATACHANNEL', '-DRTC_STATIC', '-isystem', datachannel / '..' / 'include'],

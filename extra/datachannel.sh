@@ -3,7 +3,7 @@
 # without a server or a VPN. Fetched at a fixed commit and built here, as
 # static libraries in build-datachannel/prefix, where meson looks. Without
 # them the game builds too, only without invites. Needs git, cmake, ninja
-# and OpenSSL's headers (libssl-dev).
+# and OpenSSL's headers (libssl-dev, or Homebrew's openssl@3).
 #   datachannel.sh [WORK [CMAKE_OPTIONS...]]   for Android (extra/android.sh):
 #                                              into WORK/prefix
 set -eu

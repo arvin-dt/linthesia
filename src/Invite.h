@@ -73,7 +73,8 @@ namespace Invite {
     State state = Idle;
     bool host = false;
     std::string code, why;
-    int64_t since = 0;
+    // Only used with HAVE_DATACHANNEL
+    int64_t since __attribute__((unused)) = 0;
   };
 
   // The game's own

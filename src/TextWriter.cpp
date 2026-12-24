@@ -57,8 +57,9 @@ static TTF_Font* get_font(int size, string fontname) {
       }
     }
 
-    // A system font can disappear while we're running
-    if (!font && !bundled)
+    // A font can disappear while we're running, or a saved choice may not
+    // be one this machine has (another platform's path, or just its name)
+    if (!font && fontname != "Roboto-Regular.ttf")
       font = get_font(size, "Roboto-Regular.ttf");
 
     if (!font)

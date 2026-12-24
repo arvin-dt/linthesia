@@ -122,6 +122,9 @@ struct SharedState {
   bool from_library = false;
   // Or a part of it, by the Learn page
   bool from_learn = false;
+  // The songs of a playlist still to come, the next first. Left by going back to the library.
+  std::vector<std::string> queue;
+  std::string queue_name;
   Keyboard keyboard;
 };
 

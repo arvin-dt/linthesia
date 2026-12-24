@@ -725,6 +725,36 @@ static void TestPlaylists() {
   library = Is<SongLibState>();
   REQUIRE(library && library->m_in_playlists && library->m_playlist == "Warm-up");
 
+  // Play on a song of it goes on with the songs after it, when it's over
+  ClickOn(library->m_song_tiles[0], library->m_song_tiles[0].ButtonPlay());
+  REQUIRE(Is<PlayingState>());
+  CHECK(Is<PlayingState>()->m_state.song_path == first);
+  CHECK(Is<PlayingState>()->m_state.queue == vector<string>(1, second));
+  Is<PlayingState>()->m_state.midi->GoTo(Is<PlayingState>()->m_state.midi->GetSongLengthInMicroseconds() + 1000000);
+  Frame();
+  Frame();
+  REQUIRE(Is<PlayingState>());
+  CHECK(Is<PlayingState>()->m_state.song_path == second && Is<PlayingState>()->m_state.queue.empty());
+
+  // Home leaves the playlist. Its own Play begins with its first song.
+  Press(KeyHome);
+  library = Is<SongLibState>();
+  REQUIRE(library && library->IsHome() && library->m_state.queue.empty());
+  library->m_focus = -1;
+  ClickOn(*Tile(SongTile::Playlists, ""), Tile(SongTile::Playlists, "")->WholeTile());
+  REQUIRE(library->m_in_playlists && library->m_playlist.empty() && library->m_song_tiles.size() == 1);
+  ClickOn(library->m_song_tiles[0], library->m_song_tiles[0].ButtonPlay());
+  REQUIRE(Is<PlayingState>());
+  CHECK(Is<PlayingState>()->m_state.song_path == first);
+  CHECK(Is<PlayingState>()->m_state.queue == vector<string>(1, second));
+  Press(KeyHome);
+  library = Is<SongLibState>();
+  REQUIRE(library && library->m_state.queue.empty());
+  library->m_focus = -1;
+  ClickOn(*Tile(SongTile::Playlists, ""), Tile(SongTile::Playlists, "")->WholeTile());
+  ClickOn(library->m_song_tiles[0], library->m_song_tiles[0].WholeTile());
+  REQUIRE(library->m_in_playlists && library->m_playlist == "Warm-up");
+
   // Exported in order, with a list of them
   string folder;
   CHECK(Playlists::Export("Warm-up", folder).empty());

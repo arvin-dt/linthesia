@@ -94,6 +94,9 @@ public:
 
   const string &GetName() const { return m_name; }
 
+  // Of a playlist: plays its songs one after the other
+  void SetPlayAll(bool playall) { m_playall = playall; }
+
   // Of a playlist: copies its songs out of the game
   void SetExport(bool exports) { m_export = exports; }
   const ButtonState ButtonExport() const { return button_export; }
@@ -198,6 +201,7 @@ private:
   List m_list = NoList;
   ButtonState button_export;
   bool m_export = false;
+  bool m_playall = false;
   bool m_rename = false;
   ButtonState button_version;
   int m_version = -1;

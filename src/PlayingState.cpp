@@ -3097,9 +3097,16 @@ void PlayingState::Update() {
     if (m_state.midi_in)
       m_state.midi_in->Reset();
 
+    // The others don't follow a playlist
+    if (m_together != Solo)
+      m_state.queue.clear();
+
     // Also those that only listened see how it went
     if ((m_state.midi_in && m_any_you_play_tracks) || (m_state.stats.together && !Ensemble::Scores().empty()))
       ChangeState(new StatsState(m_state));
+
+    else if (!m_state.queue.empty() && SongLibState::PlayNext(m_state))
+      ChangeState(new PlayingState(m_state));
 
     else if (m_state.from_library)
       ChangeState(new SongLibState(m_state));

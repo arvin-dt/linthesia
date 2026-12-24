@@ -191,7 +191,7 @@ static const vector<HelpTopic> &Topics() {
                   "The buttons above the songs find only those that are as hard, with or without words; All, or the same one again, finds every song. The button after them leaves out songs shorter than 40 seconds, such as drills, or than a few minutes. "
                   "Down chooses among the songs, and Enter opens one. Back, or Escape, leaves it. A song you open from it leads back to it." },
       { "Playlists", "Add, below Play in Search, puts a song in a playlist, or a new one. Playlists, at the bottom and beside Search, has them, for every profile. "
-                     "Remove takes a song out, Delete the playlist, but not its songs. Export copies its songs into Music, Linthesia Playlists, in order, with an .m3u file." },
+                     "Play, on a playlist, plays its songs one after the other, and on one of its songs, that and those after it. After each song, Back goes on to the next, and Home leaves the playlist. Remove takes a song out, Delete the playlist, but not its songs. Export copies its songs into Music, Linthesia Playlists, in order, with an .m3u file." },
       { "Again", "A song of My Music dropped onto the game again is asked about: a simpler or fuller version of it, its recording read as a piano, "
                  "or matched to a recording: see Match in Audio." },
       { "Uploads", "In My Music: what was added and when, how it went, and what to check. Open goes to the song, and Folder to "

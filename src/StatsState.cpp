@@ -131,7 +131,9 @@ void StatsState::Update() {
 
   const int piano = PianoCommand();
   if (IsKeyPressed(KeyEscape) || m_back_button.hit || piano == 3) {
-    if (m_state.from_library)
+    if (!m_state.queue.empty() && SongLibState::PlayNext(m_state))
+      ChangeState(new PlayingState(m_state));
+    else if (m_state.from_library)
       ChangeState(new SongLibState(m_state));
     else
       ChangeState(new TrackSelectionState(m_state));
@@ -159,7 +161,8 @@ void StatsState::Update() {
     m_tooltip = "Go to the song library.";
 
   if (m_back_button.hovering)
-    m_tooltip = m_state.from_library ? "Return to the song library." : "Return to the track selection screen.";
+    m_tooltip = !m_state.queue.empty() ? "Play the next song of " + m_state.queue_name + ". Home leaves the playlist." :
+              m_state.from_library ? "Return to the song library." : "Return to the track selection screen.";
 
   if (m_continue_button.hovering)
     m_tooltip = Ensemble::Hosting() || Ensemble::CanCue(m_state.song_path) ? "Counts in and starts it again on every device." :

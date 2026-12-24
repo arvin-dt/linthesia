@@ -451,6 +451,7 @@ void SongLibState::UpdatePlaylistTiles() {
             m_song_tiles.back().SetGrade(LibrarySearch::CountText(static_cast<int>(Playlists::Songs(name).size())));
             m_song_tiles.back().SetList(SongTile::ListDelete);
             m_song_tiles.back().SetExport(true);
+            m_song_tiles.back().SetPlayAll(true);
         }
         return;
     }
@@ -1053,6 +1054,15 @@ void SongLibState::Update() {
                 return;
             }
 
+            if (m_song_tiles[i].GetAction() == SongTile::Playlist && m_song_tiles[i].ButtonPlay().hit) {
+                const vector<string> songs = Playlists::Songs(m_song_tiles[i].GetName());
+                if (songs.empty())
+                    m_message = "The playlist " + m_song_tiles[i].GetName() + " has no songs";
+                else
+                    PlayPlaylist(m_song_tiles[i].GetName(), songs.front());
+                return;
+            }
+
             if (m_song_tiles[i].GetList() != SongTile::NoList && m_song_tiles[i].ButtonList().hit) {
                 ListButton(i);
                 return;
@@ -1083,7 +1093,10 @@ void SongLibState::Update() {
                 m_song_tiles[i].ButtonPlay().hit) {
                 // A copy, since opening it may replace the tiles
                 const string path = m_song_tiles[i].GetPath();
-                PlaySong(path);
+                if (m_in_playlists && !m_playlist.empty())
+                    PlayPlaylist(m_playlist, path);
+                else
+                    PlaySong(path);
                 return;
             }
 
@@ -1545,6 +1558,29 @@ bool SongLibState::OpenSong(SharedState &state, const string &path) {
 void SongLibState::OpenSongScreen(string path) {
     if (OpenSong(m_state, path))
         ChangeState(new TrackSelectionState(m_state));
+}
+
+bool SongLibState::PlayNext(SharedState &state) {
+    Midi *old = state.midi;
+    while (!state.queue.empty()) {
+        const string path = state.queue.front();
+        state.queue.erase(state.queue.begin());
+        if (StartSong(state, path)) {
+            delete old;
+            return true;
+        }
+    }
+    return false;
+}
+
+void SongLibState::PlayPlaylist(const string &name, const string &first) {
+    const vector<string> songs = Playlists::Songs(name);
+    const auto at = find(songs.begin(), songs.end(), first);
+    if (at == songs.end())
+        return;
+    m_state.queue.assign(at + 1, songs.end());
+    m_state.queue_name = name;
+    PlaySong(first);
 }
 
 bool SongLibState::StartSong(SharedState &state, const string &path) {

@@ -9,6 +9,8 @@
 # ANDROID_HOME is the SDK (Android Studio's ~/Android/Sdk if it isn't set).
 # The JDK and Gradle go in ANDROID_HOME/linthesia, only for this. The
 # libraries are built in build-android/, which make clean leaves alone.
+# ANDROID_JDK is the home of a JDK 17 to use instead of downloading one, such as
+# $(brew --prefix openjdk@17)/libexec/openjdk.jdk/Contents/Home on macOS.
 set -eu
 
 src=$(cd "$(dirname "$0")/.." && pwd)
@@ -34,6 +36,10 @@ esac
 
 jdk_home=$tools/jdk-$JDK
 [ "$os" = mac ] && jdk_home=$jdk_home/Contents/Home
+if [ -n "${ANDROID_JDK:-}" ]; then
+  [ -x "$ANDROID_JDK/bin/java" ] || { echo "ANDROID_JDK has no bin/java: $ANDROID_JDK" >&2; exit 1; }
+  jdk_home=$ANDROID_JDK
+fi
 gradle=$tools/gradle-$GRADLE/bin/gradle
 sdkmanager=$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager
 ndk=$ANDROID_HOME/ndk/$NDK

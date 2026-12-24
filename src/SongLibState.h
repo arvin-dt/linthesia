@@ -35,7 +35,12 @@ public:
     SongLibState(const SharedState &state, bool home = false):
     m_home(home),
     m_state(state){
+        m_state.queue.clear();
+        m_state.queue_name.clear();
     }
+
+    // Starts the next song of the queue, skipping those that can't be read. False if there's none.
+    static bool PlayNext(SharedState &state);
 
     // Null, after telling the user, if it can't be read
     static Midi *ReadSong(const std::string &path);
@@ -115,6 +120,8 @@ private:
 
     // The playlists, or the songs of one (shared by all profiles). Back leads up from them.
     void OpenPlaylists(const std::string &playlist);
+    // Plays a song of a playlist, and the songs after it one by one
+    void PlayPlaylist(const std::string &name, const std::string &first);
     void UpdatePlaylistTiles();
     // Add, Remove or Delete, below Play
     void ListButton(size_t tile);

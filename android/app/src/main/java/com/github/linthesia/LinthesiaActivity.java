@@ -14,7 +14,12 @@ import android.bluetooth.le.ScanFilter;
 import android.bluetooth.le.ScanResult;
 import android.bluetooth.le.ScanSettings;
 import android.content.Context;
+import android.content.Intent;
 import android.content.res.Configuration;
+import android.net.Uri;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.InputStream;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.location.LocationManager;
@@ -102,6 +107,8 @@ public class LinthesiaActivity extends SDLActivity {
     private static native void midiOpened(int id, MidiDevice device);
     private static native void midiRemoved(int id);
     private static native void midiBluetoothState(int state, int id);
+    private static native void fileChosen(String path);
+    private static native void setBottomInset(int px);
 
     private static MidiManager midi;
     private static Handler handler;
@@ -426,6 +433,86 @@ public class LinthesiaActivity extends SDLActivity {
             midiChanged();
             midiBluetoothState(Bluetooth.IDLE, searched ? id : -1);
         }, handler);
+    }
+
+    // Report bottom window inset (gesture zone) to the game on start and config changes
+    private void reportBottomInset() {
+        android.view.View view = getWindow().getDecorView();
+        if (android.os.Build.VERSION.SDK_INT >= 29) {
+            android.view.WindowInsets insets = view.getRootWindowInsets();
+            if (insets != null)
+                setBottomInset(insets.getSystemWindowInsetBottom());
+        }
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        reportBottomInset();
+    }
+
+    // File picker: ACTION_OPEN_DOCUMENT, one or more files, copied to the cache
+    private static final int REQUEST_FILE = 1001;
+    private static boolean pickerPicture = false;
+
+    static void openFilePicker(boolean picture) {
+        pickerPicture = picture;
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("*/*");
+        String[] mimeTypes = picture
+            ? new String[]{"image/jpeg", "image/png", "image/webp", "image/bmp"}
+            : new String[]{
+                "audio/midi", "audio/x-midi",
+                "application/octet-stream",
+                "image/jpeg", "image/png",
+                "audio/mpeg", "audio/wav", "audio/flac", "audio/ogg",
+                "audio/x-flac", "audio/x-wav"};
+        intent.putExtra(Intent.EXTRA_MIME_TYPES, mimeTypes);
+        if (!picture)
+            intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+        LinthesiaActivity activity = (LinthesiaActivity) SDL.getContext();
+        activity.startActivityForResult(Intent.createChooser(intent, picture ? "Choose a picture" : "Add music"), REQUEST_FILE);
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode != REQUEST_FILE || resultCode != RESULT_OK || data == null)
+            return;
+        android.content.ClipData clip = data.getClipData();
+        java.util.List<Uri> uris = new java.util.ArrayList<>();
+        if (clip != null)
+            for (int i = 0; i < clip.getItemCount(); i++)
+                uris.add(clip.getItemAt(i).getUri());
+        else if (data.getData() != null)
+            uris.add(data.getData());
+
+        final File cacheDir = new File(getCacheDir(), "picked");
+        cacheDir.mkdirs();
+        for (Uri uri : uris) {
+            try {
+                String name = "picked";
+                android.database.Cursor cursor = getContentResolver().query(uri,
+                    new String[]{android.provider.OpenableColumns.DISPLAY_NAME}, null, null, null);
+                if (cursor != null) {
+                    if (cursor.moveToFirst())
+                        name = cursor.getString(0);
+                    cursor.close();
+                }
+                File out = new File(cacheDir, name);
+                try (InputStream in = getContentResolver().openInputStream(uri);
+                     FileOutputStream fos = new FileOutputStream(out)) {
+                    byte[] buf = new byte[65536];
+                    int n;
+                    while ((n = in.read(buf)) > 0)
+                        fos.write(buf, 0, n);
+                }
+                fileChosen(out.getAbsolutePath());
+            } catch (Exception e) {
+                e.printStackTrace();
+            }
+        }
     }
 
     private static void remember(String address) {

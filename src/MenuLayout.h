@@ -140,6 +140,10 @@ namespace Layout {
   const static int ScreenMarginX = 16;
   const static int ScreenMarginY = 86;
 
+  // Extra bottom margin to clear Android's gesture navigation zone (0 elsewhere)
+  int BottomInset();
+  void SetBottomInset(int px);
+
   const static int TitleFontSize = 20;
   const static int ScoreFontSize = 30;
   const static int ButtonFontSize = 16;

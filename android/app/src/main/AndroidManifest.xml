@@ -34,7 +34,10 @@
         android:icon="@mipmap/ic_launcher"
         android:allowBackup="true"
         android:theme="@style/AppTheme"
-        android:hardwareAccelerated="true">
+        android:hardwareAccelerated="true"
+        android:enableOnBackInvokedCallback="false">
+        <!-- SDL traps Back via the legacy onBackPressed(); opt out of predictive
+             back (default on from targetSdk 35) so the trap keeps working -->
 
         <activity android:name=".LinthesiaActivity"
             android:label="@string/app_name"

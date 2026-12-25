@@ -7,9 +7,13 @@ config = configure_file(output : 'config.h',
                         configuration : conf_data)
 
 # The commit it's built from, shown in Help: made again at each build, so it
-# stays right without setting up again. "-dirty" with changes not committed.
-commit = vcs_tag(command : ['git', '-C', meson.project_source_root(), 'describe', '--always', '--dirty',
-                            '--abbrev=7', '--exclude=*'],
+# stays right without setting up again. When there are uncommitted changes, the
+# build timestamp is shown instead of "-dirty", so each build is identifiable.
+commit = vcs_tag(command : ['sh', '-c',
+                            'cd "$1" && hash=$(git describe --always --abbrev=7 --exclude="*" 2>/dev/null || echo unknown); ' +
+                            'if git diff --quiet HEAD 2>/dev/null; then echo "$hash"; ' +
+                            'else echo "$hash-$(date +%Y%m%d-%H%M)"; fi', '_',
+                            meson.project_source_root()],
                  input : 'Commit.h.in',
                  output : 'Commit.h',
                  fallback : 'unknown')

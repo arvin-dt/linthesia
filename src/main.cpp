@@ -680,6 +680,12 @@ int main(int argc, char *argv[]) {
 
   try {
 
+#ifdef __ANDROID__
+    // Deliver the back button (and the back gesture) as an AC_BACK key event,
+    // handled as Escape to go back a screen, instead of letting Android quit the app
+    SDL_SetHint(SDL_HINT_ANDROID_TRAP_BACK_BUTTON, "1");
+#endif
+
     if (SDL_Init(SDL_INIT_VIDEO) != 0)
       throw LinthesiaSDLError(_("error initializing SDL"));
 

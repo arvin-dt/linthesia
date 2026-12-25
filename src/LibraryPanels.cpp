@@ -342,6 +342,7 @@ void SongPanel::Draw(Renderer &renderer, int width, int) const {
 // ---- Recording ----
 
 void RecordPanel::Open() {
+  AudioCapture::Refresh();
   m_open = true;
   m_message = m_path = "";
 }

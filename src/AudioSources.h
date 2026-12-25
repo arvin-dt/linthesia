@@ -19,8 +19,15 @@ namespace AudioCapture {
   enum Source { Playback, Microphone };
 
   // The programs that can record from it, the first one that's there first:
-  // pw-record, parecord, ffmpeg, and for a microphone also arecord.
+  // pw-record, parecord, ffmpeg, and for a microphone also arecord. On a Mac,
+  // ffmpeg only, and for what the computer plays only with a loopback device
+  // (such as BlackHole) installed.
   std::vector<std::string> Tools(Source source);
+
+  // Looks at the sound devices again (a Mac's): when the recording panel opens
+  void Refresh();
+  // Clears the device cache so the next call re-scans (macOS only, for tests)
+  void ResetDevices();
 
   // What to install when there's none
   std::string Missing(Source source);

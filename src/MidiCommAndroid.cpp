@@ -37,6 +37,7 @@
 
 #include "BuiltInSynth.h"
 #include "MidiComm.h"
+#include "MenuLayout.h"
 #include "Synths.h"
 
 using namespace std;
@@ -160,6 +161,10 @@ static void ClosePorts(int device, bool all) {
 }
 
 extern "C" {
+
+JNIEXPORT void JNICALL Java_com_github_linthesia_LinthesiaActivity_setBottomInset(JNIEnv *, jclass, jint px) {
+  Layout::SetBottomInset(static_cast<int>(px));
+}
 
 JNIEXPORT void JNICALL Java_com_github_linthesia_LinthesiaActivity_midiChanged(JNIEnv *, jclass) {
   devices_changed = true;

@@ -75,7 +75,7 @@ DRIVER = $(shell systemctl --user is-active --quiet pipewire.service && \
            fluidsynth -a help 2>&1 | grep -q "'pipewire'" && echo pipewire || echo pulseaudio)
 
 .DEFAULT_GOAL := help
-.PHONY: all full sheets sheets-publish sheets-fetch sheets-status android android-prereqs android-install android-deploy android-status android-clean android-uninstall clean uninstall install-user uninstall-user ci ci-status packages deb rpm appimage dmg release release-build app app-uninstall macos-only sheet-music photos audio links audio-uninstall extras extras-status extras-check photos-uninstall help prereqs build test test-alsa install linux-only not-root service service-update \
+.PHONY: all full sheets sheets-publish sheets-fetch sheets-status android android-prereqs android-install android-deploy android-status android-clean android-uninstall clean uninstall install-user uninstall-user ci ci-status packages deb rpm appimage dmg release release-build app app-uninstall macos-only sheet-music photos audio links loopback audio-uninstall extras extras-status extras-check photos-uninstall help prereqs build test test-alsa install linux-only not-root service service-update \
         service-restart service-status service-uninstall salamander salamander-uninstall
 
 help: ## Show this help
@@ -359,6 +359,9 @@ extras: ## Optional: all of those, and a file chooser (uses sudo)
 
 links: ## Optional: yt-dlp and ffmpeg, to add songs from links (uses sudo for ffmpeg)
 	@sh extra/extras.sh links
+
+loopback: macos-only ## (macOS only) Optional: BlackHole and ffmpeg, to record what the Mac plays (asks for your password)
+	@sh extra/extras.sh loopback
 
 extras-status: ## Show which optional programs are there
 	@sh extra/extras.sh status

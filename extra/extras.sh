@@ -279,6 +279,38 @@ links() {
   fi
 }
 
+# Where a Mac's own sound can be recorded from: a driver that shows up as an input
+have_loopback() {
+  ls -d /Library/Audio/Plug-Ins/HAL/BlackHole*.driver /Library/Audio/Plug-Ins/HAL/Loopback*.driver \
+        /Library/Audio/Plug-Ins/HAL/Soundflower*.driver >/dev/null 2>&1
+}
+
+# macOS only: what Record audio needs to record what the computer plays
+loopback() {
+  darwin || fail "A loopback device is only needed on a Mac. Linux records what it plays by itself."
+  command -v brew >/dev/null 2>&1 || fail "Homebrew is missing. Get it from https://brew.sh"
+  if ! command -v ffmpeg >/dev/null 2>&1; then
+    say "Installing ffmpeg, which records from it, with Homebrew"
+    brew install ffmpeg
+  fi
+  if have_loopback; then
+    say "A loopback device is already there"
+  else
+    say "Installing BlackHole, with Homebrew (the installer asks for your password)"
+    brew install --cask blackhole-2ch
+  fi
+  cat <<'TEXT'
+
+BlackHole is installed. To record what the computer plays:
+  1. Open Audio MIDI Setup, press + at the bottom left, and choose Create Multi-Output Device.
+  2. Tick your speakers (first) and BlackHole 2ch.
+  3. Choose that Multi-Output Device as the sound output (System Settings, Sound, Output).
+  4. In Linthesia: My Music, Record audio, What this plays.
+Its volume can't be changed with the keys while it's the output: use the volume of Linthesia.
+If BlackHole isn't listed yet, restart the Mac (or: sudo killall coreaudiod).
+TEXT
+}
+
 picker() {
   # macOS has its own
   if darwin; then say "File chooser: macOS has one"; return 0; fi
@@ -314,7 +346,10 @@ status() {
   else say "Links:        yt-dlp isn't there (make links)"; fi
   if ! command -v ffmpeg >/dev/null 2>&1; then say "              ffmpeg isn't there, which links need (make links)"; fi
   if uv=$(find_uv); then say "uv:           $uv"; else say "uv:           isn't there (make photos, or audio)"; fi
-  if darwin; then say "File chooser: macOS has one"
+  if darwin; then
+    if have_loopback; then say "Loopback:     there, for recording what the Mac plays"
+    else say "Loopback:     none, to record what the Mac plays (make loopback)"; fi
+    say "File chooser: macOS has one"
   elif chooser=$(command -v zenity || command -v kdialog); then say "File chooser: $chooser"
   else say "File chooser: isn't there (make extras)"; fi
 }
@@ -354,6 +389,7 @@ case ${1:-} in
   photos) sheet_music; photos ;;
   audio) audio ;;
   links) links ;;
+  loopback) loopback ;;
   all) sheet_music; photos; audio; picker ;;
   status) status ;;
   check) check ;;

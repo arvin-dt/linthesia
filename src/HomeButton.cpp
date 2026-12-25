@@ -6,6 +6,7 @@
 // See COPYING for license information
 
 #include "HomeButton.h"
+#include "MenuLayout.h"
 #include "Appearance.h"
 #include "Renderer.h"
 #include "TextWriter.h"

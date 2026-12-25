@@ -17,6 +17,12 @@
 using namespace std;
 
 namespace Layout {
+  static int s_bottom_inset = 0;
+  int BottomInset() { return s_bottom_inset; }
+  void SetBottomInset(int px) { s_bottom_inset = px; }
+}
+
+namespace Layout {
 
   void DrawTitle(Renderer &renderer, const string &title) {
 
@@ -40,8 +46,9 @@ namespace Layout {
   }
 
   ButtonState BottomLeft(int index, int state_height) {
+    // The whole bottom row lifts above Android's gesture zone together (0 elsewhere)
     return ButtonState(ScreenMarginX + HomeButtonWidth + BottomButtonGap + index * (BottomButtonWidth + BottomButtonGap),
-                       state_height - ScreenMarginY/2 - BottomButtonHeight/2,
+                       state_height - BottomInset() - ScreenMarginY/2 - BottomButtonHeight/2,
                        BottomButtonWidth, BottomButtonHeight);
   }
 

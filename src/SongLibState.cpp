@@ -908,7 +908,13 @@ void SongLibState::Update() {
         return;
     }
 
-    if (m_exit_button.hit) {
+    // On Android the back gesture arrives as Escape; from the home screen it
+    // leaves the app, as Android expects (within the app it goes back a screen)
+    bool back_out = false;
+#ifdef __ANDROID__
+    back_out = IsHome() && IsKeyPressed(KeyEscape);
+#endif
+    if (m_exit_button.hit || back_out) {
         StopSample();
         delete m_state.midi_out;
         m_state.midi_out = 0;
@@ -1336,6 +1342,12 @@ void SongLibState::StartImport(const MyMusic::Result &result) {
 // Those that are missing are told first
 void SongLibState::AddMusic() {
     StopSample();
+    // If the file picker works, open it straight away. Missing tools are shown
+    // per-file after import, so the panel doesn't block the picker.
+    if (FilePicker::Available()) {
+        ChooseFiles();
+        return;
+    }
     if (MissingPanel::IsNeeded(true, true, true))
         m_missing.Open();
     else
@@ -1759,7 +1771,7 @@ void SongLibState::Draw(Renderer &renderer) const {
     // Or above them, if they leave too little space
     const bool fits = TextWriter::Width(m_message, message_size) <= message_right - message_left;
     TextWriter message(fits ? (message_left + message_right) / 2 : GetStateWidth() / 2,
-                       GetStateHeight() - (fits ? Layout::ScreenMarginY/2 + 9 : Layout::ScreenMarginY + 20),
+                       GetStateHeight() - Layout::BottomInset() - (fits ? Layout::ScreenMarginY/2 + 9 : Layout::ScreenMarginY + 20),
                        renderer, true, fits ? message_size : 14);
     message << m_message;
 

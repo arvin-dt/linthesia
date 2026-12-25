@@ -27,6 +27,8 @@
 #endif
 #include <sys/stat.h>
 #include <sys/wait.h>
+#include <algorithm>
+#include <sstream>
 #include <thread>
 #include <unistd.h>
 
@@ -65,8 +67,81 @@ namespace AudioCapture {
     vector<string> arguments;
   };
 
+#ifdef __APPLE__
+  // The sound devices ffmpeg sees, by AVFoundation: an index and a name each
+  struct Device { int index; string name; bool loopback; };
+  static vector<Device> s_devices;
+  static bool s_devices_known = false;
+
+  static bool IsLoopback(const string &name) {
+    gchar *lower = g_ascii_strdown(name.c_str(), -1);
+    const string text = lower;
+    g_free(lower);
+    for (const char *known : { "blackhole", "loopback", "soundflower", "vb-cable", "ground control" })
+      if (text.find(known) != string::npos)
+        return true;
+    return false;
+  }
+
+  void Refresh() {
+    s_devices.clear();
+    s_devices_known = true;
+    const string ffmpeg = FindProgram("ffmpeg");
+    if (ffmpeg.empty())
+      return;
+    const gchar *argv[] = { ffmpeg.c_str(), "-hide_banner", "-f", "avfoundation", "-list_devices", "true", "-i", "", 0 };
+    gchar *out = nullptr, *err = nullptr;
+    gint status = 0;
+    if (!g_spawn_sync(0, const_cast<gchar **>(argv), 0, G_SPAWN_STDIN_FROM_DEV_NULL, 0, 0, &out, &err, &status, 0)) {
+      g_free(out);
+      g_free(err);
+      return;
+    }
+    // The list comes on stderr: the video devices, then "AVFoundation audio devices:" and theirs
+    const string text = string(err ? err : "") + string(out ? out : "");
+    g_free(out);
+    g_free(err);
+    bool audio = false;
+    istringstream lines(text);
+    for (string line; getline(lines, line);) {
+      if (line.find("AVFoundation audio devices") != string::npos) {
+        audio = true;
+        continue;
+      }
+      const size_t open = line.find("] [");
+      if (!audio || open == string::npos)
+        continue;
+      const size_t close = line.find("] ", open + 3);
+      if (close == string::npos)
+        continue;
+      // Only a real "...] [<n>] <name>" line is a device; the format may change,
+      // so anything without a numeric index and a name is skipped, not guessed at
+      const string number = line.substr(open + 3, close - open - 3);
+      const string name = close + 2 < line.size() ? line.substr(close + 2) : "";
+      if (number.empty() || number.find_first_not_of("0123456789") != string::npos || name.empty())
+        continue;
+      Device device;
+      device.index = atoi(number.c_str());
+      device.name = name;
+      device.loopback = IsLoopback(name);
+      s_devices.push_back(device);
+    }
+  }
+
+  static const vector<Device> &Devices() {
+    if (!s_devices_known)
+      Refresh();
+    return s_devices;
+  }
+
+  void ResetDevices() { s_devices_known = false; }
+#else
+  void Refresh() {}
+  void ResetDevices() {}
+#endif
+
   // In the order they're tried
-  static vector<Way> Ways(Source source) {
+  static vector<Way> UnixWays(Source source) {
     if (source == Playback)
       return {
         { "pw-record", { "--raw", "--rate", "44100", "--channels", "2", "--format", "s16", "-P", "{ stream.capture.sink = true }", "-" } },
@@ -83,6 +158,27 @@ namespace AudioCapture {
       { "ffmpeg", { "-nostdin", "-loglevel", "error", "-f", "avfoundation", "-i", ":0", "-ac", "2", "-ar", "44100", "-f", "s16le", "-" } },
 #endif
     };
+  }
+
+  static vector<Way> Ways(Source source) {
+    vector<Way> ways = UnixWays(source);
+#ifdef __APPLE__
+    // There's no PulseAudio on a Mac: ffmpeg records its devices instead. What the computer
+    // plays goes through a loopback device, which has to be installed and be where the sound is sent.
+    ways.erase(remove_if(ways.begin(), ways.end(), [](const Way &w) {
+      return find(w.arguments.begin(), w.arguments.end(), "pulse") != w.arguments.end() ||
+             find(w.arguments.begin(), w.arguments.end(), "avfoundation") != w.arguments.end();
+    }), ways.end());
+    for (const Device &device : Devices())
+      if (device.loopback == (source == Playback)) {
+        ways.push_back({ "ffmpeg", { "-nostdin", "-loglevel", "error", "-f", "avfoundation", "-i", ":" + to_string(device.index),
+                                     "-ac", "2", "-ar", "44100", "-f", "s16le", "-" } });
+        // One microphone is enough
+        if (source == Microphone)
+          break;
+      }
+#endif
+    return ways;
   }
 
   // One recording. The thread that reads it has it too, and may outlive the panel.
@@ -114,12 +210,19 @@ namespace AudioCapture {
   vector<string> Tools(Source source) {
     vector<string> found;
     for (const Way &w : Ways(source))
-      if (!FindProgram(w.tool).empty())
+      if (!FindProgram(w.tool).empty() && find(found.begin(), found.end(), w.tool) == found.end())
         found.push_back(w.tool);
     return found;
   }
 
   string Missing(Source source) {
+#ifdef __APPLE__
+    if (FindProgram("ffmpeg").empty())
+      return "Recording needs ffmpeg: brew install ffmpeg";
+    return source == Playback ? "A Mac records what it plays only with a loopback device, such as BlackHole (brew install blackhole-2ch), "
+                                "and its sound sent to it (a Multi-Output device in Audio MIDI Setup)."
+                              : "No microphone, or other sound input, was found on this Mac.";
+#endif
     return source == Playback ? "Recording what the computer plays needs pw-record (PipeWire), parecord (PulseAudio) or ffmpeg."
                               : "Recording a microphone needs pw-record (PipeWire), parecord (PulseAudio), ffmpeg or arecord (ALSA).";
   }
@@ -368,6 +471,11 @@ namespace AudioCapture {
       s_session = s;
       return "";
     }
+#ifdef __APPLE__
+    if (any)
+      return "None of the programs that record could start: " + Join(Tools(source)) + ". Is the game allowed to use the microphone? "
+             "Check System Settings, Privacy and Security, Microphone.";
+#endif
     return any ? "None of the programs that record could start: " + Join(Tools(source)) + ". Is there sound on this computer?"
                : Missing(source);
   }

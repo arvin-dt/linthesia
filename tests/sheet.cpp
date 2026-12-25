@@ -2686,6 +2686,7 @@ static void TestEasyAndSources() {
   for (const char *tool : { "sh", "nice", "cp", "head", "sleep", "cat", "printf" })
     symlink(g_find_program_in_path(tool), (bin + "/" + tool).c_str());
   setenv("PATH", bin.c_str(), 1);
+  AudioCapture::ResetDevices();
   CHECK(AudioCapture::Tools(AudioCapture::Playback).empty() && AudioCapture::Tools(AudioCapture::Microphone).empty());
   CHECK(AudioCapture::Start(AudioCapture::Playback, dir, "x") == AudioCapture::Missing(AudioCapture::Playback));
   Program(bin + "/arecord", "exit 1\n");

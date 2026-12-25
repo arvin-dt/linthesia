@@ -633,21 +633,28 @@ namespace Ensemble {
            MyMusic::ReadMidi(s_path, shared) && there == shared;
   }
 
-  static bool IsIn(const string &folder, const string &name, const string &data, int depth) {
+  // The path of a file called name with exactly this data, under folder, or empty
+  static string FindIn(const string &folder, const string &name, const string &data, int depth) {
     GDir *dir = depth > 0 ? g_dir_open(folder.c_str(), 0, nullptr) : nullptr;
     if (!dir)
-      return false;
-    bool found = false;
-    while (const gchar *entry = found ? nullptr : g_dir_read_name(dir)) {
+      return "";
+    string found;
+    for (const gchar *entry; found.empty() && (entry = g_dir_read_name(dir));) {
       const string path = folder + "/" + entry;
       string there;
-      if (name == entry)
-        found = MyMusic::ReadMidi(path, there) && there == data;
+      if (name == entry) {
+        if (MyMusic::ReadMidi(path, there) && there == data)
+          found = path;
+      }
       else if (!strchr(entry, '.') || g_file_test(path.c_str(), G_FILE_TEST_IS_DIR))
-        found = IsIn(path, name, data, depth - 1);
+        found = FindIn(path, name, data, depth - 1);
     }
     g_dir_close(dir);
     return found;
+  }
+
+  static bool IsIn(const string &folder, const string &name, const string &data, int depth) {
+    return !FindIn(folder, name, data, depth).empty();
   }
 
   bool IsSongOfGame() {
@@ -1085,9 +1092,15 @@ namespace Ensemble {
         if (!MyMusic::ReadMidi(path, midi))
           continue;
         gchar *base = g_path_get_basename(path.c_str());
-        MyMusic::Result result;
-        const string kept = MyMusic::Add(midi, base, MyMusic::Where(), result);
+        const string song = base;
         g_free(base);
+        // A song that's already in the game's library is kept referenced there,
+        // not copied into My Music. My Music itself is deduplicated by Add.
+        string kept = FindIn(DataPaths::Music(), song, midi, 5);
+        if (kept.empty()) {
+          MyMusic::Result result;
+          kept = MyMusic::Add(midi, song, MyMusic::Where(), result);
+        }
         if (kept.empty())
           continue;
         Playlists::Add(name, kept);

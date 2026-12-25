@@ -438,6 +438,9 @@ bool DrawingArea::on_key_press(SDL_KeyboardEvent& event) {
 
   // Holding it down goes back only one step
   case SDLK_ESCAPE:
+#ifdef __ANDROID__
+  case SDLK_AC_BACK:
+#endif
     if (!event.repeat)
       state_manager->KeyPress(KeyEscape);
     break;

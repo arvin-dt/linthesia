@@ -217,17 +217,39 @@ namespace Ensemble {
   // A song sent to one on the network, with its sheet music if it has some:
   // in a session or not
   void SendSong(const Net::Peer &peer, const std::string &path);
+
+  // A device that can be sent to: found on the network, or in the session
+  // (which also takes those that joined by invite, with no address of their own)
+  struct Recipient {
+    std::string id, name;
+    Net::Peer peer;
+    bool in_session = false;
+  };
+  // All of them, the session's first
+  std::vector<Recipient> Recipients();
+  // One by its address, such as over a VPN. False if it isn't one.
+  bool AtAddress(const std::string &text, Recipient &recipient);
+
+  // Songs, with their sheet music, to each of them. Of a playlist (named), they
+  // come as one, to keep with the playlist.
+  void SendTo(const std::vector<Recipient> &to, const std::vector<std::string> &paths, const std::string &list = "");
+
   // "Sending it to X...", "Sent to X.", "X couldn't be reached." Empty: none.
+  // To several: how many, and who couldn't be reached.
   std::string Sending();
 
   // One that came, to be kept or not. In the order they came.
   struct Gift {
     std::string from, device, name, path;   // who, and on which
     bool sheet = false;
+    // Of a playlist: its name, and where its songs are (path is the first)
+    std::string list;
+    std::vector<std::string> paths;
   };
   bool PeekGift(Gift &gift);
   void DropGift();
-  // Into My Music: where it is now, or empty if it couldn't be kept
+  // Into My Music: where it is now, or empty if it couldn't be kept. A playlist's
+  // songs all are, and the playlist is made too: the first song is returned.
   std::string KeepGift();
 
   // Free Play together: what each one plays is seen and heard by the

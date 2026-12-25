@@ -141,8 +141,8 @@ public:
   // Can be sent to another device: a small button left of the others
   void SetShare(bool share) {
     m_share = share;
-    // Beside the sheet music's, or else Sample
-    button_share.x = (m_sheet ? button_sheet : button_sample).x - 6 - button_share.w;
+    // Beside the sheet music's, or else Sample. A playlist's: beside its Play.
+    button_share.x = (m_playall ? button_play : m_sheet ? button_sheet : button_sample).x - 6 - button_share.w;
   }
   const ButtonState ButtonShare() const { return button_share; }
 

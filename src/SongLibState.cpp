@@ -161,14 +161,6 @@ struct songtile_less_than_key
 // Whether an action of My Music can't be used, as a program it needs isn't
 // there: what it needs, shown on its tile, and why, when it's opened
 static bool Unavailable(SongTile::Action action, const string &name, string &needs, string &why) {
-#ifdef __ANDROID__
-    // A file picker, recording and yt-dlp are programs of a desktop
-    (void)action;
-    const string url = DESKTOP_URL;
-    needs = "In Linthesia for desktop";
-    why = name + " is in Linthesia for desktop" + (url.empty() ? "." : ": " + url);
-    return true;
-#else
     (void)name;
     // A recording, or a link's, is read by linthesia-audio
     const bool reads_audio = !AudioScan::Program().empty();
@@ -177,7 +169,7 @@ static bool Unavailable(SongTile::Action action, const string &name, string &nee
         if (FilePicker::Available())
             return false;
         needs = "Needs zenity or kdialog";
-        why = "Drop files onto this window, or install zenity or kdialog to choose them";
+        why = "Drop files onto this window, or install zenity or kdialog to add them";
         return true;
     case SongTile::RecordAudio:
         if (AudioCapture::Tools(AudioCapture::Microphone).empty() && AudioCapture::Tools(AudioCapture::Playback).empty()) {
@@ -206,7 +198,6 @@ static bool Unavailable(SongTile::Action action, const string &name, string &nee
     default:
         return false;
     }
-#endif
 }
 
 static vector<string> FolderNames(const string &path, const string &my_music) {
@@ -371,7 +362,9 @@ void SongLibState::StartSearch(const string &query, int level, size_t length) {
     m_current_page = 0;
 
     vector<LibrarySearch::Root> roots(1, LibrarySearch::Root{ m_base_path, "" });
-    if (!m_my_music.empty())
+    // Only as its own root when it's apart from the library, or every song in it
+    // would be listed twice: once bundled, once under My Music (as at home)
+    if (!m_my_music.empty() && m_my_music != m_base_path)
         roots.push_back(LibrarySearch::Root{ m_my_music, "My Music" });
     m_all_songs = LibrarySearch::AllSongs(roots, m_my_music + "/Sheet Music");
 
@@ -771,7 +764,8 @@ void SongLibState::Update() {
     // A song can go to another device
     const bool share = SharePanel::CanShare();
     for (SongTile &tile : m_song_tiles)
-        tile.SetShare(share && tile.GetAction() == SongTile::OpensFile && !tile.GetPath().empty());
+        tile.SetShare(share && ((tile.GetAction() == SongTile::OpensFile && !tile.GetPath().empty()) ||
+                                (tile.GetAction() == SongTile::Playlist && !Playlists::Songs(tile.GetName()).empty())));
 
     MouseInfo mouse = Mouse();
 
@@ -1054,6 +1048,13 @@ void SongLibState::Update() {
                 return;
             }
 
+            if (m_song_tiles[i].GetAction() == SongTile::Playlist && m_song_tiles[i].ButtonShare().hit) {
+                StopSample();
+                m_skip_next_mouse_up = true;
+                m_share.OpenPlaylist(m_song_tiles[i].GetName(), Playlists::Songs(m_song_tiles[i].GetName()));
+                return;
+            }
+
             if (m_song_tiles[i].GetAction() == SongTile::Playlist && m_song_tiles[i].ButtonPlay().hit) {
                 const vector<string> songs = Playlists::Songs(m_song_tiles[i].GetName());
                 if (songs.empty())
@@ -1136,13 +1137,11 @@ bool SongLibState::OpenTile(size_t i, bool by_key) {
         string needs, why;
         const bool unavailable = Unavailable(action, tile.GetName(), needs, why);
         tile.SetUnavailable(needs, why);
-#ifndef __ANDROID__
         // Files can still be dropped, and what else is missing is told
         if (unavailable && action == SongTile::AddMusic) {
             AddMusic();
             return true;
         }
-#endif
         if (unavailable) {
             m_message = why;
             return true;
@@ -1354,14 +1353,22 @@ bool SongLibState::UpdatePanels() {
     MouseInfo mouse = Mouse();
 
     // Sending a song, or one that came: over everything else
-    m_share.Update(mouse, GetStateWidth(), GetStateHeight());
+    // Home closes the share panel and also navigates home; Escape only closes it
+    const bool sharing = m_share.IsOpen();
+    if (sharing && (IsKeyPressed(KeyHome) || IsKeyPressed(KeyEscape)))
+        m_share.Close();
+    m_share.Update(mouse, GetStateWidth(), GetStateHeight(), IsKeyPressed(KeyEnter), IsKeyPressed(KeyEscape));
     string opened;
     if (m_share.TakeOpened(opened)) {
         OpenSongScreen(opened);
         return true;
     }
-    if (m_share.IsOpen())
+    if (m_share.IsOpen() || (sharing && IsKeyPressed(KeyEscape)))
         return true;
+    if (sharing && IsKeyPressed(KeyHome)) {
+        ChangeState(new SongLibState(m_state, true));
+        return true;
+    }
     if (m_skip_next_mouse_up && AnyPanelOpen()) {
         mouse.released.left = false;
         m_skip_next_mouse_up = false;
@@ -1627,6 +1634,10 @@ void SongLibState::StartMatching(MyMusic::Result result) {
 }
 
 bool SongLibState::AnyPanelOpen() const {
+    // The share panel is an overlay, like appearance and network: it's drawn by
+    // itself over the library, not through the dispatch below, and handled at
+    // the top of UpdatePanels. Listing it here would make Draw fall through to
+    // m_missing.Draw, showing the "Something is missing" panel instead.
     return m_missing.IsOpen() || m_rename.IsOpen() || m_audio.IsOpen() || m_songs.IsOpen() ||
            m_record.IsOpen() || m_link.IsOpen() || m_playlist_panel.IsOpen();
 }

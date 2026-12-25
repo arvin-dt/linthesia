@@ -185,13 +185,15 @@ void UploadsState::Update() {
   PlaySample(static_cast<microseconds_t>(GetDeltaMicroseconds()));
 
   // Sending a song, or one that came: over everything else
-  m_share.Update(mouse, GetStateWidth(), GetStateHeight());
+  // Escape closing it isn't also Escape leaving here
+  const bool sharing = m_share.IsOpen();
+  m_share.Update(mouse, GetStateWidth(), GetStateHeight(), IsKeyPressed(KeyEnter), IsKeyPressed(KeyEscape));
   string opened;
   if (m_share.TakeOpened(opened)) {
     OpenSong(opened);
     return;
   }
-  if (m_share.IsOpen())
+  if (m_share.IsOpen() || (sharing && IsKeyPressed(KeyEscape)))
     return;
 
   if (m_version != Uploads::Version())

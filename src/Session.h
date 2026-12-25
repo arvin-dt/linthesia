@@ -118,6 +118,9 @@ namespace Net {
     // Visiting, Delivered or Failed, by the id given.
     enum Visit { Visiting, Delivered, Failed };
     void VisitWith(const Peer &peer, const std::string &verb, const Fields &fields);
+    // Says several things, one after the other, in the same visit
+    typedef std::vector<std::pair<std::string, Fields> > Says;
+    void VisitWithAll(const Peer &peer, const Says &says);
     std::map<std::string, Visit> Visits() const { return visited; }
 
     // What came, in order. "joined" is told by the session itself, each

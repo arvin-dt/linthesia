@@ -439,6 +439,10 @@ namespace Net {
   }
 
   void Session::VisitWith(const Peer &peer, const string &verb, const Fields &fields) {
+    VisitWithAll(peer, Says(1, make_pair(verb, fields)));
+  }
+
+  void Session::VisitWithAll(const Peer &peer, const Says &says) {
     Outgoing out;
     out.id = peer.id;
     out.started = g_get_monotonic_time();
@@ -468,7 +472,8 @@ namespace Net {
     if (error)
       g_error_free(error);
     Hello(out.link, true);
-    Send(out.link, Line(verb, fields));
+    for (const auto &say : says)
+      Send(out.link, Line(say.first, say.second));
     Send(out.link, Line("bye", {}));
     visiting.push_back(out);
   }

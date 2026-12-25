@@ -117,6 +117,7 @@ On Linux and macOS, invites need a library built first. It needs `cmake` and Ope
 - The Network button is grey when off, blue when on, green when connected, and flashes green while someone takes a break or the song is paused.
 - A banner tells when a connection goes quiet, and counts down: 10 seconds, or 25 by invite, before giving up. A phone that switched to another app is given 60 seconds.
 - **Taking a break**, in the Network panel, tells the others and allows 5 minutes of silence. It doesn't pause the song, and a locked phone may still be disconnected.
+- **Sharing songs and playlists:** with the Network on, the share button on a song, or on a playlist, sends it (with its sheet music, if there is some) to one device, to everyone, or to an address typed under *Or an address*, such as a VPN's (`100.64.0.5`). The devices are those found on the network and those in the session, which includes ones that joined by invite. The other device is asked first, and keeps a playlist's songs in My Music with a playlist of the same name. The other device needs its Network on too.
 - **Others one bar late** (Free Play) delays what the others play by a bar, so a slow connection doesn't pull the beat apart.
 
 ## Sheet music (optional)

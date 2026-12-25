@@ -709,6 +709,19 @@ static void TestPlaylists() {
   CHECK(library->m_song_tiles[0].m_grade == "2 songs");
   LeaveMouse();
   Screenshot("playlists");
+
+  // With the network on, it can be sent to others
+  UserSetting::Set(NETWORK_KEY, "on");
+  Frame();
+  CHECK(library->m_song_tiles[0].m_share);
+  Screenshot("playlists-share");
+  ClickOn(library->m_song_tiles[0], library->m_song_tiles[0].ButtonShare());
+  REQUIRE(library->m_share.IsOpen());
+  Press(KeyEscape);
+  CHECK(!library->m_share.IsOpen() && library->m_in_playlists);
+  UserSetting::Set(NETWORK_KEY, "off");
+  Frame();
+  CHECK(!library->m_song_tiles[0].m_share);
   ClickOn(library->m_song_tiles[0], library->m_song_tiles[0].WholeTile());
   REQUIRE(library->m_playlist == "Warm-up" && library->m_song_tiles.size() == 2);
   CHECK(library->m_song_tiles[0].GetPath() == first && library->m_song_tiles[1].GetPath() == second);

@@ -10,6 +10,7 @@
 #include "UserSettings.h"
 #include "Progress.h"
 #include "MyMusic.h"
+#include "Playlists.h"
 #include "DataPaths.h"
 #include "SheetPages.h"
 #include "SheetView.h"
@@ -60,7 +61,11 @@ namespace Ensemble {
 
   static map<string, int> s_roles;  // This device's part, by hand
   static deque<Gift> s_gifts;        // Songs sent here
-  static string s_sending_to, s_sending_name;  // The last one sent from here
+  // Those the last was sent to from here, and whether through the session
+  struct Sent { string id, name; bool in_session; };
+  static vector<Sent> s_sent;
+  // Playlists that are still coming, song by song, by who sent them
+  static map<string, Gift> s_lists;
   static Player s_own;               // What's played here
   static map<string, Player> s_parts;  // Host: by member
   static string s_presses;           // Not told yet
@@ -818,17 +823,17 @@ namespace Ensemble {
   }
 
   // The song and, if it was made, its sheet: as a song of the session goes
-  void SendSong(const Net::Peer &peer, const string &path) {
+  static bool GiftFields(const string &path, Fields &fields) {
     gchar *contents = nullptr;
     gsize length = 0;
     if (!g_file_get_contents(path.c_str(), &contents, &length, nullptr))
-      return;
+      return false;
     const string data(contents, length);
     g_free(contents);
     gchar *name = g_path_get_basename(path.c_str());
     gchar *text = g_base64_encode(reinterpret_cast<const guchar *>(data.data()), data.size());
-    Fields fields = { { "name", name }, { "midi", text }, { "from", OwnName() },
-                      { "device", Net::Local().Name().empty() ? Net::DeviceName() : Net::Local().Name() } };
+    fields = { { "name", name }, { "midi", text }, { "from", OwnName() },
+               { "device", Net::Local().Name().empty() ? Net::DeviceName() : Net::Local().Name() } };
     g_free(name);
     g_free(text);
 
@@ -855,27 +860,136 @@ namespace Ensemble {
       }
     }
     catch (const exception &) {
-      return;
+      return false;
     }
+    return true;
+  }
 
-    s_sending_to = peer.id;
-    s_sending_name = peer.name;
-    Session().VisitWith(peer, "gift", fields);
+  // A playlist can't be longer, nor can one be received longer
+  static const int64_t MostSongs = 200;
+
+  void SendTo(const vector<Recipient> &to, const vector<string> &paths, const string &list) {
+    s_sent.clear();
+    vector<Fields> gifts;
+    for (const string &path : paths) {
+      Fields fields;
+      if (gifts.size() < static_cast<size_t>(MostSongs) && GiftFields(path, fields))
+        gifts.push_back(fields);
+    }
+    if (gifts.empty())
+      return;
+    if (!list.empty())
+      for (size_t i = 0; i < gifts.size(); ++i) {
+        gifts[i]["list"] = list;
+        gifts[i]["pos"] = to_string(i + 1);
+        gifts[i]["count"] = to_string(gifts.size());
+      }
+
+    Net::Session &session = Session();
+    for (const Recipient &r : to) {
+      s_sent.push_back({ r.id, r.name, r.in_session });
+      if (r.in_session) {
+        for (const Fields &gift : gifts) {
+          if (session.GetRole() == Net::Session::Hosting)
+            session.TellMember(r.id, "gift", gift);
+          else
+            session.TellHost("gift", gift);
+        }
+        continue;
+      }
+      Net::Session::Says says;
+      for (const Fields &gift : gifts)
+        says.push_back(make_pair(string("gift"), gift));
+      Net::Peer peer = r.peer;
+      peer.id = r.id;
+      session.VisitWithAll(peer, says);
+    }
+  }
+
+  void SendSong(const Net::Peer &peer, const string &path) {
+    Recipient r;
+    r.id = peer.id;
+    r.name = peer.name;
+    r.peer = peer;
+    SendTo(vector<Recipient>(1, r), vector<string>(1, path));
+  }
+
+  vector<Recipient> Recipients() {
+    vector<Recipient> found;
+    const auto known = [&](const string &id) {
+      return any_of(found.begin(), found.end(), [&](const Recipient &r) { return r.id == id; });
+    };
+    const Net::Session &session = Session();
+    if (session.GetRole() == Net::Session::Hosting)
+      for (const Net::Session::Member &member : session.Members()) {
+        if (member.away || known(member.id))
+          continue;
+        Recipient r;
+        r.id = member.id;
+        r.name = member.name;
+        r.in_session = true;
+        found.push_back(r);
+      }
+    if (session.GetRole() == Net::Session::Joined && session.Connected() && !session.HostId().empty()) {
+      Recipient r;
+      r.id = session.HostId();
+      r.name = session.HostName();
+      r.in_session = true;
+      found.push_back(r);
+    }
+    for (const Net::Peer &peer : Net::Local().Peers()) {
+      if (peer.port <= 0 || known(peer.id))
+        continue;
+      Recipient r;
+      r.id = peer.id;
+      r.name = peer.name;
+      r.peer = peer;
+      found.push_back(r);
+    }
+    return found;
+  }
+
+  bool AtAddress(const string &text, Recipient &recipient) {
+    Net::Peer peer;
+    if (!Net::ParseAddress(text, peer))
+      return false;
+    peer.id = "address:" + peer.address + ":" + to_string(peer.port);
+    recipient = Recipient();
+    recipient.id = peer.id;
+    recipient.name = peer.name;
+    recipient.peer = peer;
+    return true;
   }
 
   string Sending() {
-    if (s_sending_to.empty())
+    if (s_sent.empty())
       return "";
     const auto visits = Session().Visits();
-    const auto visit = visits.find(s_sending_to);
-    if (visit == visits.end())
-      return "";
-    switch (visit->second) {
-    case Net::Session::Visiting: return "Sending it to " + s_sending_name + "...";
-    case Net::Session::Delivered: return "Sent to " + s_sending_name + ".";
-    case Net::Session::Failed: return s_sending_name + " couldn't be reached.";
+    size_t waiting = 0, failed = 0;
+    string unreached;
+    for (const Sent &sent : s_sent) {
+      if (sent.in_session)
+        continue;
+      const auto visit = visits.find(sent.id);
+      if (visit == visits.end() || visit->second == Net::Session::Visiting)
+        ++waiting;
+      else if (visit->second == Net::Session::Failed) {
+        ++failed;
+        unreached += (unreached.empty() ? "" : ", ") + sent.name;
+      }
     }
-    return "";
+    if (s_sent.size() == 1) {
+      const Sent &sent = s_sent[0];
+      if (!sent.in_session && visits.find(sent.id) == visits.end())
+        return "";
+      return waiting ? "Sending it to " + sent.name + "..." : failed ? sent.name + " couldn't be reached." : "Sent to " + sent.name + ".";
+    }
+    const string count = to_string(s_sent.size()) + " devices";
+    if (waiting)
+      return "Sending it to " + count + "...";
+    if (!failed)
+      return "Sent to " + count + ".";
+    return "Sent to " + to_string(s_sent.size() - failed) + " of " + count + ". Couldn't reach " + unreached + ".";
   }
 
   // As a song of the session, but kept apart until it's chosen
@@ -896,8 +1010,17 @@ namespace Ensemble {
     gift.name = SafeName(Value(fields, "name"));
     gift.from = Value(fields, "from").substr(0, 60);
     gift.device = Value(fields, "device").substr(0, 60);
-    const string folder = string(g_get_user_cache_dir()) + "/linthesia/received";
+    string folder = string(g_get_user_cache_dir()) + "/linthesia/received";
     g_mkdir_with_parents(folder.c_str(), 0700);
+    const string list = Value(fields, "list").substr(0, 60);
+    const int64_t pos = Number(fields, "pos"), count = Number(fields, "count");
+    if (!list.empty()) {
+      if (count < 1 || count > MostSongs || pos < 1 || pos > count)
+        return;
+      // Each in a folder of its own: songs of a playlist may have the same name
+      folder += "/" + Checksum(gift.from + "\n" + gift.device + "\n" + list) + "/" + to_string(pos);
+      g_mkdir_with_parents(folder.c_str(), 0700);
+    }
     gift.path = folder + "/" + gift.name;
     if (!g_file_set_contents(gift.path.c_str(), data.data(), data.size(), nullptr))
       return;
@@ -913,6 +1036,26 @@ namespace Ensemble {
       }
       gift.sheet = SheetJob::Keep(Value(fields, "key"), files);
     }
+    if (!list.empty()) {
+      const string key = gift.from + "\n" + gift.device + "\n" + list;
+      // A few at once at most
+      if (s_lists.size() > 3 && !s_lists.count(key))
+        s_lists.clear();
+      Gift &whole = s_lists[key];
+      if (whole.paths.empty()) {
+        whole = gift;
+        whole.list = list;
+      }
+      whole.sheet = whole.sheet || gift.sheet;
+      whole.paths.resize(static_cast<size_t>(count));
+      whole.paths[static_cast<size_t>(pos - 1)] = gift.path;
+      if (any_of(whole.paths.begin(), whole.paths.end(), [](const string &path) { return path.empty(); }))
+        return;
+      whole.path = whole.paths[0];
+      gift = whole;
+      s_lists.erase(key);
+    }
+
     // A few at most, the last ones
     s_gifts.push_back(gift);
     while (s_gifts.size() > 5)
@@ -934,6 +1077,27 @@ namespace Ensemble {
   string KeepGift() {
     Gift gift;
     string data;
+    if (PeekGift(gift) && !gift.list.empty()) {
+      const string name = Playlists::Check(gift.list).empty() ? gift.list : "Shared playlist";
+      string first;
+      for (const string &path : gift.paths) {
+        string midi;
+        if (!MyMusic::ReadMidi(path, midi))
+          continue;
+        gchar *base = g_path_get_basename(path.c_str());
+        MyMusic::Result result;
+        const string kept = MyMusic::Add(midi, base, MyMusic::Where(), result);
+        g_free(base);
+        if (kept.empty())
+          continue;
+        Playlists::Add(name, kept);
+        if (first.empty())
+          first = kept;
+      }
+      if (!first.empty())
+        DropGift();
+      return first;
+    }
     if (!PeekGift(gift) || !MyMusic::ReadMidi(gift.path, data))
       return "";
     DropGift();

@@ -253,13 +253,15 @@ void ProgressState::Update() {
   m_sample.Update(m_state, static_cast<microseconds_t>(GetDeltaMicroseconds()));
 
   // Sending a song, or one that came: over everything else
-  m_share.Update(mouse, GetStateWidth(), GetStateHeight());
+  // Escape closing it isn't also Escape leaving here
+  const bool sharing = m_share.IsOpen();
+  m_share.Update(mouse, GetStateWidth(), GetStateHeight(), IsKeyPressed(KeyEnter), IsKeyPressed(KeyEscape));
   string opened;
   if (m_share.TakeOpened(opened) && SongLibState::OpenSong(m_state, opened)) {
     ChangeState(new TrackSelectionState(m_state));
     return;
   }
-  if (m_share.IsOpen())
+  if (m_share.IsOpen() || (sharing && IsKeyPressed(KeyEscape)))
     return;
 
   m_fullscreen.PlaceInHeader(GetStateWidth());

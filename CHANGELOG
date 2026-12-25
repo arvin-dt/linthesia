@@ -5,6 +5,7 @@ linthesia (0.9.0) unstable; urgency=low
   * Record playing and import audio, photos or sheet music into My Music
   * Optional sheet music generation (MuseScore, homr) with a cache
   * Play a playlist, or from one of its songs on, one song after the other
+  * Share a song or a playlist to a device, to all, or to an address such as a VPN's
   * Profiles with progress, difficulty grades, avatars, and search
   * Ensemble play and song sharing over LAN, VPN or the internet
   * macOS support: CoreMIDI, the built-in synth, app bundle and dmg

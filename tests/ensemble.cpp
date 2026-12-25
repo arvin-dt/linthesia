@@ -10,6 +10,7 @@
 #include "SheetPages.h"
 #include "SheetView.h"
 #include "MyMusic.h"
+#include "Playlists.h"
 #include "SharePanel.h"
 #include "Progress.h"
 #include "ProgressState.h"
@@ -931,7 +932,8 @@ static void TestShare() {
   // Only while somebody else is there
   UserSetting::Set(NETWORK_KEY, "on");
   Net::Local().peers.clear();
-  CHECK(!SharePanel::CanShare());
+  // An address can be typed, so it's there with nobody found
+  CHECK(SharePanel::CanShare());
   Net::Peer peer;
   peer.id = "other";
   peer.name = "Kim's tablet";
@@ -961,6 +963,41 @@ static void TestShare() {
   CHECK(!gift.fields["from"].empty() && !gift.fields["device"].empty());
   Click(progress->m_share.m_close);
   CHECK(!progress->m_share.IsOpen());
+
+  // A playlist goes as its songs, each told which it is, to one that's found
+  progress->m_share.OpenPlaylist("Warm-up", { Song(Clementi), Song(Sonatina) });
+  both(0.1);
+  LeaveMouse();
+  Screenshot("share-playlist");
+  REQUIRE(progress->m_share.m_send.size() == 1);
+  Click(progress->m_share.m_send[0]);
+  both(0.5);
+  CHECK_SAME(Ensemble::Sending(), "Sent to Kim's tablet.");
+  vector<Net::Session::Message> list;
+  while (other.Take(gift))
+    if (gift.verb == "gift")
+      list.push_back(gift);
+  REQUIRE(list.size() == 2);
+  CHECK(list[0].fields["list"] == "Warm-up" && list[0].fields["pos"] == "1" && list[0].fields["count"] == "2");
+  CHECK(list[1].fields["pos"] == "2" && list[1].fields["name"] == "Sonatina_in_G.mid");
+  Click(progress->m_share.m_close);
+
+  // Or to an address, such as a VPN's, where nothing was found
+  Net::Local().peers.clear();
+  progress->m_share.OpenPlaylist("Warm-up", { Song(Clementi) });
+  both(0.1);
+  Ensemble::Recipient there;
+  CHECK(!Ensemble::AtAddress("not an address", there));
+  REQUIRE(Ensemble::AtAddress("127.0.0.1:" + to_string(other.Port()), there));
+  Ensemble::SendTo(vector<Ensemble::Recipient>(1, there), vector<string>(1, Song(Clementi)), "Warm-up");
+  both(0.5);
+  CHECK_SAME(Ensemble::Sending(), "Sent to 127.0.0.1.");
+  came = false;
+  while (other.Take(gift))
+    came = came || (gift.verb == "gift" && gift.fields["count"] == "1");
+  CHECK(came);
+  Click(progress->m_share.m_close);
+  Net::Local().peers = { peer };
 
   // One comes, also while this one is in a session: it's offered
   Net::Peer host_peer = peer;
@@ -994,6 +1031,30 @@ static void TestShare() {
   both(0.2);
   CHECK(Contents(MyMusic::Where() + "/A gift.mid") == Contents(Song(Clementi)));
   CHECK(Is<TrackSelectionState>() && Is<TrackSelectionState>()->m_state.song_path == MyMusic::Where() + "/A gift.mid");
+
+  // A playlist comes as one: its songs are kept with a playlist of the name
+  Start(new SongLibState(NewState()));
+  both(0.1);
+  library = Is<SongLibState>();
+  REQUIRE(library);
+  Fields one = SongOf(Song(Clementi), "One.mid"), two = SongOf(Song(Sonatina), "Two.mid");
+  for (Fields *f : { &one, &two }) {
+    (*f)["from"] = "Kim";
+    (*f)["device"] = "Kim's tablet";
+    (*f)["list"] = "From Kim";
+    (*f)["count"] = "2";
+  }
+  one["pos"] = "1";
+  two["pos"] = "2";
+  other.VisitWithAll(here, { make_pair(string("gift"), one), make_pair(string("gift"), two) });
+  both(0.5);
+  REQUIRE(library->m_share.IsOpen());
+  LeaveMouse();
+  Screenshot("share-playlist-offered");
+  Click(library->m_share.m_keep_open);
+  both(0.2);
+  CHECK(Playlists::Songs("From Kim") == vector<string>({ MyMusic::Where() + "/One.mid", MyMusic::Where() + "/Two.mid" }));
+  CHECK(Contents(MyMusic::Where() + "/Two.mid") == Contents(Song(Sonatina)));
 
   // Nobody there: it says so
   Net::Peer gone = peer;

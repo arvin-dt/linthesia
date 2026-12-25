@@ -378,6 +378,8 @@ private:
   void updateOthers(microseconds_t frame_time);
   void silenceOthers();
   void drawOthers(Renderer &renderer) const;
+  // Whether this device hosts the together session or follows another, shown in a corner
+  void drawTogetherRole(Renderer &renderer) const;
   void tellScore(bool over);
 
   // Keys the others hold, by who and which, and those just released, which

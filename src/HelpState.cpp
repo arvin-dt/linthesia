@@ -53,11 +53,10 @@ static const vector<HelpTopic> &Topics() {
       { "Sound", "FluidSynth, an output, plays the piano and other instruments on the computer's speakers: make service, "
                  "in the folder of the source, sets it up. A piano with sounds of its own can be the output instead." },
 #endif
-      { "Voices", "A voice chosen on the piano's panel is heard for your notes on the output too. A Yamaha P-155 also shows "
-                  "the instrument of your part on its panel, the nearest of its voices, and as the output plays each track with "
-                  "them; its Function F7.2 (MIDI receive channel) has to be ALL. Its other settings come from the last ones it sent: "
-                  "run its Function F7.6 once, with them as you like. "
-                  "A keyboard without sound, such as a MiniLab, isn't an output: the output plays every key you press on it, "
+      { "Voices", "A voice chosen on the piano's panel is heard for your notes on the output too. Some pianos also show "
+                  "the instrument of each part on their own panel, the nearest of their voices, as the output plays it; "
+                  "a piano with its own voices may need its MIDI receive channel set to ALL. "
+                  "A keyboard without sound isn't an output: the output plays every key you press on it, "
                   "wrong ones too." },
       { "No piano?", "Without one, songs play automatically, and what you chose is kept for when it's connected. "
                      "Learn and You Play need a piano: the computer's keyboard, the mouse and touch are for Free Play." },
@@ -70,7 +69,7 @@ static const vector<HelpTopic> &Topics() {
       { "Bottom line", "While playing, shows how each hand or track is played, next to the color of its notes." },
       { "Hands", "Before your first note, and while paused, the keys of your next notes are marked in their colors, "
                  "with the key of the song and where each hand goes." },
-      { "Small keyboard", "A controller known by its name (MiniLab, Launchkey 37, MPK249...) sets the size of the keys. "
+      { "Small keyboard", "A controller known by its name (Launchkey 37, MPK249...) sets the size of the keys. "
                           "A song starts in the octave where most of your notes are; the others are played for you. "
                           ", and . move it, and the keys shown move along." },
       { "Piano keys", "While playing, hold the piano's lowest key and press the next white key to pause or go on, the second "
@@ -175,7 +174,11 @@ static const vector<HelpTopic> &Topics() {
                  "A lost invite needs a new one: the others come back by themselves." },
       { "Break", "Taking a break, in the Network panel, tells the others, who then wait up to 5 minutes through silence. "
                  "It doesn't pause the song." },
-      { "One bar late", "In Free Play, hears the others a bar later, so a slow connection doesn't pull the beat apart." } } },
+      { "One bar late", "In Free Play, hears the others a bar later, so a slow connection doesn't pull the beat apart." },
+      { "Hear and see", "In a song together each part is played once: by the host's device, so the others, nearby, hear it from there. "
+                        "On another device, turn on Hear in the Network panel to play the parts there too; See lights the keys the others press, in their colors. "
+                        "Over a VPN or an invite, where the host's device isn't nearby, Hear comes on by itself." },
+      { "Who leads", "Playing together, a tag in the top corner shows whether this device hosts or follows, and whom it follows." } } },
 
     { "Library", {
       { "Drills", "Scales, arpeggios, chords, progressions and five finger exercises, in every key. Jazz has blues, bebop and pentatonic "

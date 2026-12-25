@@ -115,6 +115,7 @@ namespace Ensemble {
 
   bool Hosting() { return Session().GetRole() == Net::Session::Hosting; }
   bool Following() { return Session().GetRole() == Net::Session::Joined; }
+  bool Remote() { return Session().Remote(); }
   string HostName() { return Session().HostName(); }
 
   static int64_t Number(const Fields &fields, const char *key) {
@@ -1127,6 +1128,11 @@ namespace Ensemble {
       s_role = role;
       s_host = Session().HostId();
       Reset();
+      // Joining a remote session (Invite or VPN), this device plays the parts
+      // itself by default, as the host's own output isn't nearby to be heard.
+      // Still adjustable with Hear in the Network panel.
+      if (role == Net::Session::Joined && Session().Remote())
+        SetHears(true);
     }
 
     Net::Session::Message message;
@@ -1267,6 +1273,7 @@ namespace Ensemble {
   bool IsPaused() { return s_clock.paused; }
   bool SongPaused() { return Session().Active() && s_clock.playing && s_clock.paused; }
   int Speed() { return s_clock.speed; }
+  bool ClockKnown() { return Session().ClockKnown(); }
   int Run() { return s_clock.run; }
 
   int64_t Position() {

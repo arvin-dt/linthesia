@@ -84,6 +84,10 @@ namespace Net {
     const std::string &HostAddress() const { return target.address; }
     const std::string &HostProfile() const { return host.profile; }
 
+    // Joined over the internet (Invite) or a VPN, rather than the local
+    // network: the host's own device can't be heard, so this one plays for itself
+    bool Remote() const;
+
     // Who plays here, told to those connected from now on
     std::string profile;
     bool Connected() const;
@@ -190,6 +194,7 @@ namespace Net {
     Peer target;            // where the host is
     Link host;
     bool joined = false;    // wants to be in the host's session
+    bool host_busy = false; // the host turned us away: it's in another session
     int64_t dropped = 0;    // when the connection went, 0 while up
     int64_t retry = 0;      // next attempt at connecting again
     int64_t pinged = 0;

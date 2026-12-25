@@ -988,8 +988,8 @@ void PlayingState::drawPlayers(Renderer &renderer) const {
   if (m_together == Solo || isSheetFull())
     return;
   const size_t count = m_state.track_properties.size();
-  // Below Home and Back, while they're shown there
-  int y = notesTop() + (m_cursor_visible ? 48 : 12), rows = 0;
+  // Below Home and Back, while they're shown there, and the role tag above
+  int y = notesTop() + (m_cursor_visible ? 48 : 12) + 24, rows = 0;
   for (size_t i = 0; i < count && rows < 6; ++i) {
     const vector<Ensemble::Player> players = Ensemble::PlayersOf(i, count);
     if (players.empty())
@@ -1013,6 +1013,21 @@ void PlayingState::drawPlayers(Renderer &renderer) const {
     y += 24;
     ++rows;
   }
+}
+
+// Who leads the together session, from this device's view: it hosts or follows
+// another, and whether the host lets anyone pause and start for all
+void PlayingState::drawTogetherRole(Renderer &renderer) const {
+  if (m_together == Solo || (m_sheet.IsShown() && m_sheet.IsOnly()))
+    return;
+  renderer.ForceTexture(0);
+  string text = m_together == Host ? "Hosting"
+              : "Following " + (Ensemble::HostName().empty() ? "the host" : Ensemble::HostName());
+  // The host can grant that anyone start, pause and resume for all
+  if (Ensemble::AnyoneStarts())
+    text += m_together == Host ? "  · anyone can pause" : "  · you can pause";
+  const int y = notesTop() + (m_cursor_visible ? 48 : 12);
+  Layout::DrawTag(renderer, Layout::ScreenMarginX, y, text, Layout::PlayerColor(Ensemble::OwnColor()), 340);
 }
 
 void PlayingState::drawCountIn(Renderer &renderer) const {
@@ -2701,7 +2716,10 @@ void PlayingState::drawControls(Renderer &renderer) const {
     Layout::DrawButtonBox(renderer, m_slower, false, false);
     Layout::DrawButtonBox(renderer, m_faster, false, false);
   }
-  Layout::DrawTextButton(renderer, m_speed_box, STRING(m_state.song_speed << "% Speed"), false, leads);
+  // Following, the host's tempo: held until its clock is known, not the default
+  const bool tempo_known = m_together != Guest || Ensemble::ClockKnown();
+  Layout::DrawTextButton(renderer, m_speed_box,
+                         tempo_known ? STRING(m_state.song_speed << "% Speed") : "--% Speed", false, leads);
   Layout::DrawTextButton(renderer, m_collapse_button, m_collapsed ? "More" : "Less");
   if (m_collapsed)
     return;
@@ -3238,6 +3256,7 @@ void PlayingState::Draw(Renderer &renderer) const {
     drawModes(renderer);
   }
 
+  drawTogetherRole(renderer);
   drawOthers(renderer);
   drawCountIn(renderer);
   drawPlayers(renderer);

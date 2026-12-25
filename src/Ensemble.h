@@ -98,6 +98,8 @@ namespace Ensemble {
   // Where the song is now by the clock, how fast, and which time through it
   int64_t Position();
   int Speed();
+  // Following: whether the host's clock (and so its tempo) is known yet
+  bool ClockKnown();
   bool IsPaused();
   // The song of the session is under way, and paused
   bool SongPaused();
@@ -162,6 +164,10 @@ namespace Ensemble {
 
   // Host: somebody did, and who (an id). True once.
   bool TakePause(bool &pause, std::string &by);
+
+  // The session is remote (over Invite or a VPN), not the local network: a
+  // follower hears the parts itself, as the host's own device isn't nearby.
+  bool Remote();
 
   // What the others play is shown on the keys here, or heard from the
   // output here. Each device chooses. Kept in the settings.

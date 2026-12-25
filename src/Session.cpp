@@ -8,6 +8,7 @@
 #include "Session.h"
 
 #include <algorithm>
+#include <cstdio>
 #include <iostream>
 
 #include <gio/gio.h>
@@ -227,6 +228,7 @@ namespace Net {
     host = Link();
     target = Peer();
     joined = false;
+    host_busy = false;
     dropped = 0;
     samples.clear();
     pings = 0;
@@ -579,6 +581,8 @@ namespace Net {
 
     // Hosting someone else, or not taking joins
     if (verb == "busy") {
+      if (&link == &host)
+        host_busy = true;
       link.ended = true;
       return false;
     }
@@ -660,6 +664,23 @@ namespace Net {
     Hello(link);
     members.push_back(link);
     return true;
+  }
+
+  // A private or link-local IPv4 (the local network), not a VPN or the internet
+  static bool IsPrivateLan(const string &address) {
+    int a = 0, b = 0, c = 0, d = 0;
+    if (sscanf(address.c_str(), "%d.%d.%d.%d", &a, &b, &c, &d) != 4)
+      return false;  // not a plain IPv4 (e.g. "by invite"): not the local network
+    return a == 10 || a == 127 || (a == 192 && b == 168) ||
+           (a == 172 && b >= 16 && b <= 31) || (a == 169 && b == 254);
+  }
+
+  bool Session::Remote() const {
+    if (!joined)
+      return false;
+    if (host.pipe)                         // Invite, over the internet
+      return true;
+    return !IsPrivateLan(target.address);  // a VPN or public address, not the LAN
   }
 
   bool Session::JoinPipe(unique_ptr<Pipe> way) {
@@ -819,7 +840,11 @@ namespace Net {
       changed |= had_id != !host.id.empty() || was_synced != Synced();
       if (!alive && host.ended) {
         // A bye, or a busy host: that's the end of it
+        const bool busy = host_busy;
+        const string name = target.name;
         Leave();
+        if (busy)
+          Notice((name.empty() ? "That device" : name) + " is already in a session with another host.");
         return true;
       }
       if (!alive) {
